@@ -1,0 +1,13 @@
+# Private: keys, wallets, your trades. Never commit these.
+.env
+keys/
+data/
+logs/
+memory/
+exports/
+*.sqlite3*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
