@@ -1,0 +1,268 @@
+"""Helius (or public) Solana WebSocket at ``processed`` commitment.
+
+Per watched bonding curve:
+* ``accountSubscribe(curve)`` - the raw curve account on every change (reserves for pricing, raw
+  bytes for LiteSVM forks, and the primary anti-rug reflex: a large reserve drop from *any* signer);
+* ``logsSubscribe(mentions=[curve])`` - every transaction touching the curve; ``TradeEvent``s are
+  decoded from the ``Program data:`` lines (trader, size, fees) for per-trade features.
+
+Optional ``logsSubscribe`` on wallets (creator / whales) and ``slotSubscribe`` for a slot clock.
+Every received byte is metered against the Helius credit budget (2 credits per 0.1 MB).
+
+The stream keeps a *desired* set of subscriptions; after any reconnect it re-subscribes everything.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import itertools
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+import orjson
+from solders.pubkey import Pubkey
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from chain.constants import bonding_curve_pda
+from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
+from rpc.budget import CreditBudget
+
+logger = logging.getLogger("trench.helius_ws")
+
+
+def _unsubscribe_method(key: str) -> str:
+    if key.startswith("acct:"):
+        return "accountUnsubscribe"
+    if key == "slot":
+        return "slotUnsubscribe"
+    return "logsUnsubscribe"
+
+CurveHandler = Callable[[Pubkey, int, BondingCurveAccount, bytes, int], Awaitable[None]]  # mint, slot, decoded, raw, lamports
+TradesHandler = Callable[[list[TradeTick], int, str, str], Awaitable[None]]  # ticks, slot, signature, watch key
+SlotHandler = Callable[[int], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Sub:
+    key: str  # "acct:<mint>" | "logs:<mint>" | "wallet:<addr>" | "slot"
+    method: str
+    params: tuple[Any, ...]
+    unsubscribe: str
+
+
+class HeliusStream:
+    def __init__(
+        self,
+        ws_url: str,
+        budget: CreditBudget,
+        *,
+        name: str,
+        on_curve: CurveHandler,
+        on_trades: TradesHandler,
+        on_slot: SlotHandler | None = None,
+    ) -> None:
+        self._url = ws_url
+        self._budget = budget
+        self.name = name
+        self._on_curve = on_curve
+        self._on_trades = on_trades
+        self._on_slot = on_slot
+        self._desired: dict[str, _Sub] = {}
+        self._mint_of_key: dict[str, Pubkey] = {}
+        self._active: dict[int, str] = {}  # subscription id -> key
+        self._key_to_sub_id: dict[str, int] = {}
+        self._pending: dict[int, str] = {}  # request id -> key
+        self._ids = itertools.count(1)
+        self._ws: ClientConnection | None = None
+        self._send_lock = asyncio.Lock()
+        self.connected = asyncio.Event()
+        self.last_slot = 0
+        self.bytes_received = 0
+        self.stall_timeout_s = 30.0
+        self.stalls = 0
+
+    # ------------------------------------------------------------------ desired subscriptions
+
+    @property
+    def watched_curves(self) -> set[Pubkey]:
+        return {m for k, m in self._mint_of_key.items() if k.startswith("acct:")}
+
+    @property
+    def logged_curves(self) -> set[Pubkey]:
+        return {m for k, m in self._mint_of_key.items() if k.startswith("logs:")}
+
+    async def _ensure(self, sub: _Sub, mint: Pubkey) -> None:
+        if sub.key not in self._desired:
+            self._desired[sub.key] = sub
+            self._mint_of_key[sub.key] = mint
+            await self._subscribe(sub)
+
+    async def watch_account(self, mint: Pubkey, curve: Pubkey) -> None:
+        """Curve account updates only (~0.6 KB per change): reserves, progress, reflex triggers."""
+        await self._ensure(_Sub(f"acct:{mint}", "accountSubscribe", (str(curve), {"encoding": "base64", "commitment": "processed"}), "accountUnsubscribe"), mint)
+
+    async def watch_logs(self, mint: Pubkey, curve: Pubkey) -> None:
+        """Full transaction logs (~5 KB per trade): trader identity and exact amounts per trade."""
+        await self._ensure(_Sub(f"logs:{mint}", "logsSubscribe", ({"mentions": [str(curve)]}, {"commitment": "processed"}), "logsUnsubscribe"), mint)
+
+    async def unwatch_account(self, mint: Pubkey) -> None:
+        await self._drop(f"acct:{mint}")
+
+    async def unwatch_logs(self, mint: Pubkey) -> None:
+        await self._drop(f"logs:{mint}")
+
+    async def watch_curve(self, mint: Pubkey, curve: Pubkey, *, logs: bool = True) -> None:
+        await self.watch_account(mint, curve)
+        if logs:
+            await self.watch_logs(mint, curve)
+
+    async def unwatch_curve(self, mint: Pubkey) -> None:
+        await self.unwatch_account(mint)
+        await self.unwatch_logs(mint)
+
+    async def watch_wallet(self, wallet: Pubkey) -> None:
+        sub = _Sub(f"wallet:{wallet}", "logsSubscribe", ({"mentions": [str(wallet)]}, {"commitment": "processed"}), "logsUnsubscribe")
+        if sub.key not in self._desired:
+            self._desired[sub.key] = sub
+            await self._subscribe(sub)
+
+    async def unwatch_wallet(self, wallet: Pubkey) -> None:
+        await self._drop(f"wallet:{wallet}")
+
+    async def watch_slots(self) -> None:
+        sub = _Sub("slot", "slotSubscribe", (), "slotUnsubscribe")
+        if sub.key not in self._desired:
+            self._desired[sub.key] = sub
+            await self._subscribe(sub)
+
+    async def _drop(self, key: str) -> None:
+        sub = self._desired.pop(key, None)
+        self._mint_of_key.pop(key, None)
+        if sub is None:
+            return
+        sub_id = self._key_to_sub_id.pop(key, None)
+        if sub_id is not None:
+            self._active.pop(sub_id, None)
+            await self._send({"jsonrpc": "2.0", "id": next(self._ids), "method": sub.unsubscribe, "params": [sub_id]})
+
+    async def _subscribe(self, sub: _Sub) -> None:
+        if self._ws is None:
+            return
+        request_id = next(self._ids)
+        self._pending[request_id] = sub.key
+        await self._send({"jsonrpc": "2.0", "id": request_id, "method": sub.method, "params": list(sub.params)})
+
+    async def _send(self, message: dict[str, Any]) -> None:
+        ws = self._ws
+        if ws is None:
+            return
+        async with self._send_lock:
+            with contextlib.suppress(ConnectionClosed):
+                await ws.send(orjson.dumps(message).decode())
+
+    # ------------------------------------------------------------------ main loop
+
+    async def run(self) -> None:
+        backoff = 1.0
+        while True:
+            try:
+                async with connect(self._url, max_size=2**24, ping_interval=20, ping_timeout=20, open_timeout=10, compression=None) as ws:
+                    self._ws = ws
+                    self._active.clear()
+                    self._key_to_sub_id.clear()
+                    self._pending.clear()
+                    for sub in list(self._desired.values()):
+                        await self._subscribe(sub)
+                    self.connected.set()
+                    backoff = 1.0
+                    logger.info("%s WebSocket connected (%d subscriptions).", self.name, len(self._desired))
+                    while True:
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=self.stall_timeout_s)
+                        except TimeoutError:
+                            # The slot subscription alone produces ~2.5 messages/s; silence means a dead socket.
+                            self.stalls += 1
+                            logger.warning("%s WebSocket silent for %.0fs; reconnecting.", self.name, self.stall_timeout_s)
+                            break
+                        size = len(raw)
+                        self.bytes_received += size
+                        self._budget.record_ws_bytes(size)
+                        await self._dispatch(raw)
+            except asyncio.CancelledError:
+                raise
+            except (ConnectionClosed, InvalidStatus, OSError, TimeoutError) as exc:
+                logger.warning("%s WebSocket disconnected (%s); reconnecting in %.0fs.", self.name, type(exc).__name__, backoff)
+            finally:
+                self._ws = None
+                self.connected.clear()
+            await asyncio.sleep(backoff)
+            backoff = min(30.0, backoff * 2)
+
+    async def _dispatch(self, raw: str | bytes) -> None:
+        try:
+            message = orjson.loads(raw)
+        except orjson.JSONDecodeError:
+            return
+        if "id" in message and "result" in message:
+            key = self._pending.pop(int(message["id"]), None)
+            if key is not None and isinstance(message["result"], int):
+                if key in self._desired:
+                    self._active[message["result"]] = key
+                    self._key_to_sub_id[key] = message["result"]
+                else:  # unwatched while the subscribe was in flight: cancel it right away
+                    await self._send({"jsonrpc": "2.0", "id": next(self._ids), "method": _unsubscribe_method(key), "params": [message["result"]]})
+            return
+        if "error" in message:
+            key = self._pending.pop(int(message.get("id", -1)), None) if "id" in message else None
+            logger.warning("%s subscription error for %s: %s", self.name, key, message["error"])
+            return
+        method = message.get("method")
+        params = message.get("params") or {}
+        key = self._active.get(params.get("subscription", -1))
+        result = params.get("result") or {}
+        try:
+            if method == "slotNotification":
+                slot = int(result.get("slot", 0))
+                self.last_slot = max(self.last_slot, slot)
+                if self._on_slot is not None:
+                    await self._on_slot(slot)
+            elif method == "accountNotification" and key is not None:
+                await self._handle_account(key, result)
+            elif method == "logsNotification" and key is not None:
+                await self._handle_logs(key, result)
+        except Exception:
+            logger.exception("%s handler failed for %s", self.name, method)
+
+    async def _handle_account(self, key: str, result: dict[str, Any]) -> None:
+        mint = self._mint_of_key.get(key)
+        value = result.get("value") or {}
+        data_field = value.get("data")
+        if mint is None or not isinstance(data_field, list):
+            return
+        raw = base64.b64decode(data_field[0])
+        slot = int((result.get("context") or {}).get("slot", 0))
+        self.last_slot = max(self.last_slot, slot)
+        curve = BondingCurveAccount.decode(bonding_curve_pda(mint), raw)
+        await self._on_curve(mint, slot, curve, raw, int(value.get("lamports", 0)))
+
+    async def _handle_logs(self, key: str, result: dict[str, Any]) -> None:
+        value = result.get("value") or {}
+        if value.get("err") is not None:
+            return  # failed transactions changed nothing
+        events = pump_codec().decode_log_events(value.get("logs") or [])
+        ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
+        if not ticks:
+            return
+        slot = int((result.get("context") or {}).get("slot", 0))
+        self.last_slot = max(self.last_slot, slot)
+        await self._on_trades(ticks, slot, str(value.get("signature", "")), key)
+
+    async def close(self) -> None:
+        if self._ws is not None:
+            with contextlib.suppress(Exception):
+                await self._ws.close()

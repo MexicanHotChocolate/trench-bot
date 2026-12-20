@@ -1,0 +1,742 @@
+"""Market process: the token universe and every data feed, published onto the bus.
+
+Tiers decide how much (paid) attention a token gets:
+
+    COLD      every young token, scanned for free via DEX Screener (est. progress from market cap)
+    WARM      est. progress >= ~30%: exact curve state via getMultipleAccounts (100 curves / credit)
+    HOT       exact progress >= ~55%, or pinned by a position/candidate: Helius accountSubscribe +
+              logsSubscribe at processed (per-trade TradeEvents), plus a one-off on-chain audit
+    MIGRATED  graduated to PumpSwap: scanned for the second-leg strategy for a few hours
+    DEAD      dropped
+
+Outputs: tick records (trades + curve states) and events (new token, tier, audit, scan, migration,
+wallet trade). Inputs: WATCH / UNWATCH / TRACK_WALLETS / AUDIT_REQUEST commands from other processes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import time
+from collections import OrderedDict, defaultdict, deque
+from dataclasses import dataclass, field
+from enum import IntEnum
+from typing import Any
+
+from solders.pubkey import Pubkey
+
+from chain.constants import bonding_curve_pda
+from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
+from chain.pump_state import BondingCurveAccount, TradeTick
+from config import Settings
+from db.schema import open_reader
+from filters.token_audit import TokenAuditor
+from ipc.status_file import write_status
+from ipc.bus import Bus, MsgKind, MultiCursor, publish
+from ipc.records import tick_record
+from ipc.shm_ring import (
+    SRC_HELIUS_ACCOUNT,
+    SRC_HELIUS_LOGS,
+    SRC_POLLER,
+    SRC_PUMPPORTAL,
+    TICK_DEV_WALLET,
+    TICK_IS_BUY,
+    TICK_MAYHEM,
+    TICK_MIGRATION,
+    TICK_NEW_MINT,
+    TICK_STATE_ONLY,
+    TICK_TRACKED_WALLET,
+)
+from math_engine.bonding_curve import CurveState, progress_pct
+from rpc.helius_client import SolanaRpc
+from streams.curve_band_ws import PUBLIC_WS, CurveBandStream
+from streams.curve_poller import CurvePoller
+from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
+from streams.helius_processed_ws import HeliusStream
+from streams.pumpportal_ws import PumpPortalStream
+
+logger = logging.getLogger("trench.universe")
+
+ROLE = "market"
+# A graduated coin's PumpSwap pool is read on-chain at these seconds after graduation (GRAD_SAMPLE -> grad_samples): the price path the
+# replay needs to value a post-graduation hold coin by coin. Dexscreener lists a new pool a median 3.7 min late, after the hold is over.
+GRAD_SAMPLE_OFFSETS_S = (30, 60, 120, 180, 300)
+GRAD_SAMPLE_HEADROOM = 500.0  # poll credits always left for the curve poller
+GRAD_SAMPLE_MAX_OPEN = 40
+
+
+def token_amount(account: object | None) -> int | None:
+    """An SPL token account's balance (u64 at byte 64; the same layout for Token-2022), None if missing or short."""
+    data = getattr(account, "data", None)
+    if not data or len(data) < 72:
+        return None
+    return int.from_bytes(data[64:72], "little")
+_STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
+_VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
+
+
+class _FreeBudget:
+    """The public RPC costs no Helius credits: count nothing."""
+
+    def record_ws_bytes(self, size: int) -> None:  # noqa: D102
+        return None
+
+
+class Tier(IntEnum):
+    COLD = 0
+    WARM = 1
+    HOT = 2  # curve account stream only (~0.6 KB per change)
+    FOCUS = 3  # account + full logs (~5 KB per trade): entry window and open positions
+    MIGRATED = 4
+    DEAD = 5
+
+
+@dataclass(frozen=True, slots=True)
+class UniverseConfig:
+    cold_max_age_s: float = 3 * 3600
+    warm_promote_est_pct: float = 30.0
+    warm_promote_buys_m5: int = 25
+    warm_demote_pct: float = 18.0
+    warm_demote_after_s: float = 600.0
+    hot_promote_pct: float = 55.0
+    hot_demote_pct: float = 45.0
+    hot_demote_after_s: float = 180.0
+    focus_promote_pct: float = 68.0
+    focus_demote_pct: float = 60.0
+    focus_demote_after_s: float = 120.0
+    hot_max_age_s: float = 12 * 3600
+    max_focus: int = 3  # free Helius plan: ~3 coins with full per-trade logs
+    max_hot: int = 12
+    ws_pressure_limit: float = 1.15  # shrink tiers when WS credit use runs >15% ahead of the clock
+    max_warm: int = 200
+    migrated_track_s: float = 3 * 3600
+    dead_after_s: float = 24 * 3600
+    registry_retention_s: float = 48 * 3600
+    scanner_max_targets: int = 3000
+    track_mayhem: bool = False
+    dex_publish_interval_s: float = 30.0
+
+
+def estimated_progress_from_mcap_sol(mcap_sol: float) -> float:
+    """Progress of a *standard* SOL curve from its market cap (inverts x*y=k with 30 SOL / 1.073B start)."""
+    if mcap_sol <= 0:
+        return 0.0
+    v_sol = math.sqrt(_STANDARD_K_SOL_TOKENS * mcap_sol / 1_000_000_000.0)
+    return max(0.0, min(100.0, (v_sol - 30.0) / 85.005359 * 100.0))
+
+
+@dataclass(slots=True)
+class TokenRecord:
+    mint: Pubkey
+    curve: Pubkey
+    created_ts: float
+    creator: Pubkey | None = None
+    name: str = ""
+    symbol: str = ""
+    uri: str = ""
+    dev_initial_tokens: int = 0
+    is_mayhem: bool = False
+    sol_paired: bool = True
+    tier: Tier = Tier.COLD
+    tier_since: float = 0.0
+    below_since: float | None = None
+    state: CurveState | None = None
+    state_exact: bool = False  # True once the state came from chain (Helius / poller), not PumpPortal floats
+    state_slot: int = 0
+    state_ts: float = 0.0
+    progress: float = 0.0
+    est_progress: float = 0.0
+    dex: dict[str, Any] | None = None
+    dex_ts: float = 0.0
+    dex_published_ts: float = 0.0
+    sticky: set[str] = field(default_factory=set)
+    lead_until: float = 0.0  # a social lead keeps the coin at least HOT (free public logs) until then
+    audit_requested: bool = False
+    audited: bool = False
+    migrated_ts: float | None = None
+    last_trade_ts: float = 0.0
+
+    def best_progress(self, now: float) -> float:
+        """Exact on-chain progress while fresh; otherwise the better of stale state and the DEX estimate."""
+        if self.state is not None and self.state_exact and now - self.state_ts < 300:
+            return self.progress
+        return max(self.progress, self.est_progress)
+
+    def identity(self) -> dict[str, Any]:
+        return {
+            "mint": str(self.mint),
+            "curve": str(self.curve),
+            "creator": str(self.creator) if self.creator else "",
+            "created_ts": self.created_ts,
+            "name": self.name[:40],
+            "symbol": self.symbol[:16],
+            "dev_buy": self.dev_initial_tokens,
+            "mayhem": self.is_mayhem,
+        }
+
+
+class MarketService:
+    def __init__(self, settings: Settings, bus: Bus, rpc: SolanaRpc, *, config: UniverseConfig | None = None) -> None:
+        self.settings = settings
+        self.bus = bus
+        self.rpc = rpc
+        self.cfg = config or UniverseConfig()
+        self.records: dict[Pubkey, TokenRecord] = {}
+        self.creator_launches: dict[Pubkey, deque[float]] = defaultdict(deque)
+        self.tracked_wallets: set[Pubkey] = set()
+        self.image_owners: dict[str, set[str]] = defaultdict(set)
+        self.handle_owners: dict[str, set[str]] = defaultdict(set)
+        self.slot = 0
+        self._grad_sampling: set[Pubkey] = set()
+        self.pumpportal = PumpPortalStream(
+            settings.pumpportal_ws_url,
+            has_api_key=bool(settings.pumpportal_api_key.get_secret_value()),
+            daily_sol_cap=settings.pumpportal_daily_sol_cap,
+            counters=bus.counters,
+            role=ROLE,
+            on_new_token=self._on_new_token,
+            on_migration=self._on_migration,
+            on_trade=self._on_pumpportal_trade,
+        )
+        self.helius = HeliusStream(settings.ws_url, rpc.budget, name="market", on_curve=self._on_curve_ws, on_trades=self._on_trades, on_slot=self._on_slot)
+        self.poller = CurvePoller(rpc, on_curve=self._on_curve_polled, on_missing=self._on_missing)
+        self.scanner = DexScreenerScanner(on_snapshot=self._on_snapshot)
+        self.curve_to_mint: dict[Pubkey, Pubkey] = {}
+        # Free per-trade logs from the public RPC for every HOT and FOCUS coin (Helius keeps the top FOCUS coins as a
+        # second, faster source). Trades seen on both feeds are dropped by signature.
+        self.public_logs = HeliusStream(PUBLIC_WS, _FreeBudget(), name="public-logs", on_curve=self._on_curve_ws, on_trades=self._on_trades,
+                                        on_slot=self._on_slot)
+        self._seen_sigs: OrderedDict[str, None] = OrderedDict()
+        self.band = CurveBandStream(self._on_curve_band, known_mint=self._mint_for_curve)  # free: public RPC, 55-100% curves
+        self.auditor = TokenAuditor(rpc)
+        self._audit_queue: asyncio.Queue[Pubkey] = asyncio.Queue()
+        self._commands = MultiCursor(bus.commands.values())
+
+    # ------------------------------------------------------------------ lifecycle
+
+    def restore_registry(self) -> int:
+        """Re-learn recent coins and creator launch history from the ledger after a restart.
+
+        Without this, a restarted market process would only ever see coins launched after the
+        restart, silently losing hours of the coins most likely to reach the final stretch.
+        """
+        if not self.settings.db_path.exists():
+            return 0
+        now = time.time()
+        conn = open_reader(self.settings.db_path)
+        try:
+            rows = conn.execute(
+                "SELECT mint_address, creator_address, creation_ts, symbol, name, metadata_uri, dev_initial_buy_tokens, is_mayhem "
+                "FROM token_audit_cache WHERE creation_ts >= ? AND graduated_to_dex = 0",
+                (int(now - self.cfg.cold_max_age_s),),
+            ).fetchall()
+            launches = conn.execute(
+                "SELECT creator_address, creation_ts FROM token_audit_cache WHERE creation_ts >= ? AND creator_address IS NOT NULL ORDER BY creation_ts",
+                (int(now - 72 * 3600),),
+            ).fetchall()
+        finally:
+            conn.close()
+        restored = 0
+        for row in rows:
+            try:
+                mint = Pubkey.from_string(row["mint_address"])
+                creator = Pubkey.from_string(row["creator_address"]) if row["creator_address"] else None
+            except ValueError:
+                continue
+            if mint in self.records:
+                continue
+            mayhem = bool(row["is_mayhem"])
+            self.records[mint] = TokenRecord(
+                mint=mint, curve=bonding_curve_pda(mint), created_ts=float(row["creation_ts"]), creator=creator,
+                name=row["name"] or "", symbol=row["symbol"] or "", uri=row["metadata_uri"] or "",
+                dev_initial_tokens=int(row["dev_initial_buy_tokens"] or 0), is_mayhem=mayhem,
+                tier=Tier.DEAD if mayhem and not self.cfg.track_mayhem else Tier.COLD, tier_since=now,
+            )
+            restored += 1
+        for row in launches:
+            try:
+                self.creator_launches[Pubkey.from_string(row["creator_address"])].append(float(row["creation_ts"]))
+            except ValueError:
+                continue
+        logger.info("Restored %d recent coins and %d creators from the ledger", restored, len(self.creator_launches))
+        return restored
+
+    async def run(self) -> None:
+        self.bus.counters.claim(ROLE)
+        self.restore_registry()
+        await self.helius.watch_slots()
+        await self.public_logs.watch_slots()  # keeps the public socket's stall detector fed
+        await asyncio.gather(
+            self.public_logs.run(),
+            self.pumpportal.run(),
+            self.helius.run(),
+            self.poller.run(),
+            self.scanner.run(),
+            self.band.run(),
+            self._tier_loop(),
+            self._command_loop(),
+            self._audit_loop(),
+            self._heartbeat_loop(),
+        )
+
+    async def aclose(self) -> None:
+        await self.pumpportal.close()
+        await self.helius.close()
+        await self.public_logs.close()
+        await self.scanner.aclose()
+        await self.auditor.aclose()
+
+    # ------------------------------------------------------------------ publishing helpers
+
+    def _event(self, kind: MsgKind, payload: dict[str, Any]) -> None:
+        publish(self.bus.events, kind, payload)
+        self.bus.counters.add(ROLE, "events", 1)
+
+    def _tick(self, rec: TokenRecord, *, slot: int, state: CurveState, trader: Pubkey | None = None, sol: int = 0, tokens: int = 0, flags: int = 0, source: int = 0) -> None:
+        if rec.is_mayhem:
+            flags |= TICK_MAYHEM
+        self.bus.ticks.publish(
+            tick_record(ts_ns=time.time_ns(), mint=rec.mint, trader=trader, slot=slot, state=state, sol_amount=sol, token_amount=tokens, flags=flags, source=source)
+        )
+
+    # ------------------------------------------------------------------ PumpPortal (free discovery)
+
+    async def _on_new_token(self, msg: dict[str, Any]) -> None:
+        mint = Pubkey.from_string(msg["mint"])
+        if mint in self.records:
+            return
+        curve = Pubkey.from_string(msg["bondingCurveKey"]) if msg.get("bondingCurveKey") else bonding_curve_pda(mint)
+        creator = Pubkey.from_string(msg["traderPublicKey"]) if msg.get("traderPublicKey") else None
+        now = time.time()
+        rec = TokenRecord(
+            mint=mint,
+            curve=curve,
+            created_ts=now,
+            creator=creator,
+            name=str(msg.get("name", "")),
+            symbol=str(msg.get("symbol", "")),
+            uri=str(msg.get("uri", "")),
+            dev_initial_tokens=int(round(float(msg.get("initialBuy") or 0) * 1_000_000)),
+            is_mayhem=bool(msg.get("is_mayhem_mode", False)),
+            tier_since=now,
+        )
+        v_sol = int(round(float(msg.get("vSolInBondingCurve") or 0) * 1_000_000_000))
+        v_tok = int(round(float(msg.get("vTokensInBondingCurve") or 0) * 1_000_000))
+        if v_sol > 0 and v_tok > _VIRTUAL_TOKEN_OFFSET:
+            state = CurveState(v_tok, v_sol, v_tok - _VIRTUAL_TOKEN_OFFSET, 0 if rec.is_mayhem else max(0, v_sol - 30_000_000_000), 1_000_000_000_000_000, False, rec.is_mayhem)
+            rec.state, rec.state_ts, rec.progress = state, now, (0.0 if rec.is_mayhem else progress_pct(state))
+            self._tick(rec, slot=self.slot, state=state, trader=creator, flags=TICK_NEW_MINT | TICK_STATE_ONLY, source=SRC_PUMPPORTAL)
+        if rec.is_mayhem and not self.cfg.track_mayhem:
+            rec.tier = Tier.DEAD
+        self.records[mint] = rec
+        if creator is not None:
+            launches = self.creator_launches[creator]
+            launches.append(now)
+            while launches and now - launches[0] > 72 * 3600:
+                launches.popleft()
+        self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": str(msg.get("signature", ""))[:90], "creator_launches_72h": len(self.creator_launches[creator]) if creator else 0})
+
+    async def _on_migration(self, msg: dict[str, Any]) -> None:
+        mint_str = msg.get("mint")
+        if not mint_str:
+            return
+        mint = Pubkey.from_string(mint_str)
+        rec = self.records.get(mint)
+        if rec is None:
+            rec = TokenRecord(mint=mint, curve=bonding_curve_pda(mint), created_ts=time.time() - 3600, tier_since=time.time())
+            self.records[mint] = rec
+        await self._set_tier(rec, Tier.MIGRATED)
+        rec.migrated_ts = time.time()
+        self._event(MsgKind.MIGRATION, {"mint": mint_str, "sig": str(msg.get("signature", ""))[:90], "pool": str(msg.get("pool", ""))[:60]})
+        self._start_grad_sampler(mint, rec.migrated_ts)
+        if rec.state is not None:
+            self._tick(rec, slot=self.slot, state=rec.state, flags=TICK_MIGRATION | TICK_STATE_ONLY, source=SRC_PUMPPORTAL)
+
+    async def _on_pumpportal_trade(self, msg: dict[str, Any]) -> None:
+        """Paid stream: tracked-wallet activity (+ backup ticks for pinned tokens)."""
+        trader = msg.get("traderPublicKey")
+        mint_str = msg.get("mint")
+        if not trader or not mint_str:
+            return
+        trader_key = Pubkey.from_string(trader)
+        if trader_key in self.tracked_wallets:
+            self._event(
+                MsgKind.WALLET_TRADE,
+                {
+                    "wallet": trader,
+                    "mint": mint_str,
+                    "side": msg.get("txType"),
+                    "sol": float(msg.get("solAmount") or 0),
+                    "tokens": float(msg.get("tokenAmount") or 0),
+                    "mcap_sol": float(msg.get("marketCapSol") or 0),
+                    "pool": str(msg.get("pool", "")),
+                    "sig": str(msg.get("signature", ""))[:90],
+                    "ts": time.time(),
+                },
+            )
+
+    # ------------------------------------------------------------------ Helius / poller (exact state)
+
+    async def _on_slot(self, slot: int) -> None:
+        self.slot = max(self.slot, slot)
+
+    async def _on_curve_ws(self, mint: Pubkey, slot: int, decoded: BondingCurveAccount, _raw: bytes, _lamports: int) -> None:
+        await self._update_curve(mint, slot, decoded, SRC_HELIUS_ACCOUNT)
+
+    async def _on_curve_polled(self, mint: Pubkey, slot: int, decoded: BondingCurveAccount, _raw: bytes, _lamports: int) -> None:
+        await self._update_curve(mint, slot, decoded, SRC_POLLER)
+
+    def _mint_for_curve(self, curve: Pubkey) -> Pubkey | None:
+        mint = self.curve_to_mint.get(curve)
+        if mint is None and len(self.curve_to_mint) != len(self.records):
+            self.curve_to_mint = {rec.curve: m for m, rec in self.records.items()}
+            mint = self.curve_to_mint.get(curve)
+        return mint
+
+    async def _on_curve_band(self, mint: Pubkey, curve: Pubkey, slot: int, decoded: BondingCurveAccount) -> None:
+        """Exact state from the public-RPC band stream; registers coins we had never seen (born before the bot started)."""
+        rec = self.records.get(mint)
+        if rec is None:
+            now = time.time()
+            rec = TokenRecord(mint=mint, curve=curve, created_ts=now, creator=decoded.creator, tier_since=now)
+            self.records[mint] = rec
+            self.curve_to_mint[curve] = mint
+            logger.info("Discovered %s already at %.1f%% of its curve (band stream)", mint, progress_pct(decoded.curve))
+        await self._update_curve(mint, slot, decoded, SRC_POLLER)
+
+    async def _update_curve(self, mint: Pubkey, slot: int, decoded: BondingCurveAccount, source: int) -> None:
+        rec = self.records.get(mint)
+        if rec is None or slot < rec.state_slot:
+            return
+        rec.sol_paired = decoded.is_sol_paired
+        rec.is_mayhem = rec.is_mayhem or decoded.curve.is_mayhem_mode
+        rec.creator = rec.creator or decoded.creator
+        rec.state, rec.state_slot, rec.state_ts, rec.state_exact = decoded.curve, slot, time.time(), True
+        rec.progress = progress_pct(decoded.curve)
+        self.slot = max(self.slot, slot)
+        self._tick(rec, slot=slot, state=decoded.curve, flags=TICK_STATE_ONLY, source=source)
+        if decoded.curve.complete and rec.tier not in (Tier.MIGRATED, Tier.DEAD):
+            rec.migrated_ts = time.time()
+            await self._set_tier(rec, Tier.MIGRATED)
+            # The PumpPortal migration message only covers graduations we were watching; a coin found already complete (a social
+            # lead for a coin that graduated earlier) must be recorded as graduated too, or its lead is labelled "unknown".
+            self._event(MsgKind.MIGRATION, {"mint": str(mint), "discovered": True})
+            if rec.last_trade_ts and rec.migrated_ts - rec.last_trade_ts < 90.0:
+                self._start_grad_sampler(mint, rec.migrated_ts)
+
+    async def _on_missing(self, mint: Pubkey) -> None:
+        rec = self.records.get(mint)
+        if rec is not None and not rec.sticky:
+            await self._set_tier(rec, Tier.DEAD)
+
+    async def _on_trades(self, ticks: list[TradeTick], slot: int, signature: str, _key: str) -> None:
+        if signature:
+            if signature in self._seen_sigs:
+                return  # already counted from the other feed
+            self._seen_sigs[signature] = None
+            while len(self._seen_sigs) > 50_000:
+                self._seen_sigs.popitem(last=False)
+        for tick in ticks:
+            if not tick.is_sol_paired:
+                continue
+            rec = self.records.get(tick.mint)
+            if rec is None:
+                continue
+            flags = TICK_IS_BUY if tick.is_buy else 0
+            if rec.creator is not None and tick.user == rec.creator:
+                flags |= TICK_DEV_WALLET
+            if tick.user in self.tracked_wallets:
+                flags |= TICK_TRACKED_WALLET
+            if slot >= rec.state_slot:
+                rec.state, rec.state_slot, rec.state_ts, rec.state_exact = tick.after, slot, time.time(), True
+                rec.progress = progress_pct(tick.after)
+            rec.last_trade_ts = time.time()
+            self.slot = max(self.slot, slot)
+            self._tick(rec, slot=slot, state=tick.after, trader=tick.user, sol=tick.sol_amount, tokens=tick.token_amount, flags=flags, source=SRC_HELIUS_LOGS)
+
+    # ------------------------------------------------------------------ graduation sampler (on-chain)
+
+    def _start_grad_sampler(self, mint: Pubkey, t0: float | None) -> None:
+        if t0 is None or mint in self._grad_sampling or len(self._grad_sampling) >= GRAD_SAMPLE_MAX_OPEN:
+            return
+        self._grad_sampling.add(mint)
+        task = asyncio.create_task(self._sample_graduation(mint, float(t0)))
+        task.add_done_callback(lambda _t, m=mint: self._grad_sampling.discard(m))
+
+    async def _sample_graduation(self, mint: Pubkey, t0: float) -> None:
+        """Read the coin's canonical PumpSwap pool at GRAD_SAMPLE_OFFSETS_S after graduation and publish the reserves. A missed
+        read is only a gap in research data, so failures are logged at debug level and the next offset is tried."""
+        address, pool = canonical_pool(mint), None
+        for offset in GRAD_SAMPLE_OFFSETS_S:
+            await asyncio.sleep(max(0.0, t0 + offset - time.time()))
+            try:
+                if not self.rpc.budget.allowed("poll", GRAD_SAMPLE_HEADROOM):
+                    return
+                if pool is None:
+                    _slot, account = await self.rpc.get_account(address, subsystem="poll")
+                    if account is None or account.owner != PUMP_AMM_PROGRAM_ID:
+                        continue  # the migration has not landed yet
+                    pool = AmmPool.decode(address, account.data)
+                slot, accounts = await self.rpc.get_multiple_accounts([pool.pool_base_token_account, pool.pool_quote_token_account], subsystem="poll")
+                base, quote = token_amount(accounts[0]), token_amount(accounts[1])
+                if base and quote:
+                    self._event(MsgKind.GRAD_SAMPLE, {"mint": str(mint), "grad_ts": round(t0, 3), "t_rel": offset, "ts": round(time.time(), 3),
+                                                      "slot": int(slot), "base": int(base), "quote": int(quote)})
+            except Exception as exc:
+                logger.debug("graduation sample %s +%ss failed: %s", str(mint)[:8], offset, exc)
+
+    # ------------------------------------------------------------------ DEX Screener (free scan)
+
+    async def _on_snapshot(self, snap: DexSnapshot) -> None:
+        mint = Pubkey.from_string(snap.mint)
+        rec = self.records.get(mint)
+        if rec is None:
+            return
+        now = time.time()
+        if not rec.symbol and snap.symbol:  # coins found by the band stream arrive without a name
+            rec.symbol, rec.name = snap.symbol, snap.name
+            self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri, "named_late": True})
+        rec.dex, rec.dex_ts = snap.as_message(), now
+        sol_usd = self.scanner.sol_usd
+        if sol_usd and snap.dex_id == "pumpfun" and not rec.is_mayhem:
+            rec.est_progress = estimated_progress_from_mcap_sol(snap.market_cap_usd / sol_usd)
+        if rec.tier in (Tier.WARM, Tier.HOT, Tier.FOCUS, Tier.MIGRATED) and now - rec.dex_published_ts >= self.cfg.dex_publish_interval_s:
+            rec.dex_published_ts = now
+            self._event(MsgKind.DEX_SNAPSHOT, {**rec.dex, "tier": rec.tier.name, "sol_usd": sol_usd or 0.0})
+
+    # ------------------------------------------------------------------ tiers
+
+    def _desired_tier(self, rec: TokenRecord, now: float) -> Tier:
+        tier = self._base_tier(rec, now)
+        if rec.lead_until > now and tier < Tier.HOT:
+            return Tier.HOT  # mentioned on Telegram / DEX Screener: watch it closely (free stream), the bots decide on the chart
+        return tier
+
+    def _base_tier(self, rec: TokenRecord, now: float) -> Tier:
+        cfg = self.cfg
+        if rec.tier == Tier.DEAD and not rec.sticky:
+            return Tier.DEAD
+        if rec.tier == Tier.MIGRATED:
+            started = rec.migrated_ts or now
+            return Tier.DEAD if now - started > cfg.migrated_track_s and not rec.sticky else Tier.MIGRATED
+        if rec.state is not None and rec.state.complete:
+            return Tier.MIGRATED
+        if not rec.sol_paired or (rec.is_mayhem and not cfg.track_mayhem):
+            return Tier.FOCUS if rec.sticky else Tier.DEAD
+        if rec.sticky:
+            return Tier.FOCUS
+        age = now - rec.created_ts
+        progress = rec.best_progress(now)
+        if rec.tier in (Tier.HOT, Tier.FOCUS) and age >= cfg.hot_max_age_s:
+            return Tier.WARM
+        if rec.tier == Tier.FOCUS:
+            if progress >= cfg.focus_demote_pct:
+                rec.below_since = None
+                return Tier.FOCUS
+            rec.below_since = rec.below_since or now
+            if now - rec.below_since < cfg.focus_demote_after_s:
+                return Tier.FOCUS
+            return Tier.HOT if progress >= cfg.hot_demote_pct else Tier.WARM
+        if rec.tier == Tier.HOT:
+            if progress >= cfg.focus_promote_pct:
+                return Tier.FOCUS
+            if progress >= cfg.hot_demote_pct:
+                rec.below_since = None
+                return Tier.HOT
+            rec.below_since = rec.below_since or now
+            return Tier.WARM if now - rec.below_since >= cfg.hot_demote_after_s else Tier.HOT
+        if rec.tier == Tier.WARM:
+            if age > cfg.dead_after_s:
+                return Tier.DEAD
+            if progress >= cfg.focus_promote_pct and age < cfg.hot_max_age_s:
+                return Tier.FOCUS
+            if progress >= cfg.hot_promote_pct and age < cfg.hot_max_age_s:
+                return Tier.HOT
+            if progress < cfg.warm_demote_pct:
+                rec.below_since = rec.below_since or now
+                return Tier.COLD if now - rec.below_since >= cfg.warm_demote_after_s else Tier.WARM
+            rec.below_since = None
+            return Tier.WARM
+        buys5 = int((rec.dex or {}).get("b5", 0))
+        if progress >= cfg.warm_promote_est_pct or (buys5 >= cfg.warm_promote_buys_m5 and progress >= 10.0):
+            return Tier.WARM
+        if age > cfg.cold_max_age_s:
+            return Tier.DEAD
+        return Tier.COLD
+
+    async def _set_tier(self, rec: TokenRecord, tier: Tier) -> None:
+        old = rec.tier
+        if tier == old:
+            return
+        rec.tier, rec.tier_since, rec.below_since = tier, time.time(), None
+        streamed = (Tier.HOT, Tier.FOCUS)
+        if tier in streamed and old not in streamed:
+            await self.helius.watch_account(rec.mint, rec.curve)
+            await self.public_logs.watch_logs(rec.mint, rec.curve)  # free: buyers and amounts for every hot coin
+        if tier == Tier.FOCUS and old != Tier.FOCUS:
+            await self.helius.watch_logs(rec.mint, rec.curve)
+        if old == Tier.FOCUS and tier != Tier.FOCUS:
+            await self.helius.unwatch_logs(rec.mint)
+        if old in streamed and tier not in streamed:
+            await self.helius.unwatch_account(rec.mint)
+            await self.public_logs.unwatch_logs(rec.mint)
+        if tier in streamed and not rec.audit_requested:
+            rec.audit_requested = True
+            self._audit_queue.put_nowait(rec.mint)
+        self._event(MsgKind.TIER, {**rec.identity(), "tier": tier.name, "from": old.name, "progress": round(rec.best_progress(time.time()), 3)})
+
+    def effective_caps(self, now: float) -> tuple[int, int]:
+        """(max_focus, max_hot) after shrinking for WebSocket credit pressure. Sticky coins are exempt."""
+        budget = self.rpc.budget
+        cap = budget.cap("ws")
+        remaining = budget.remaining("ws")
+        if cap <= 0 or remaining <= 0:
+            return 0, 0
+        day_fraction = max(0.02, (now % 86_400) / 86_400)
+        pressure = ((cap - remaining) / cap) / day_fraction
+        scale = 1.0 if pressure <= self.cfg.ws_pressure_limit else 1.0 / pressure
+        return int(self.cfg.max_focus * scale), int(self.cfg.max_hot * scale)
+
+    async def _tier_loop(self) -> None:
+        last_refresh = 0.0
+        last_prune = time.time()
+        while True:
+            now = time.time()
+            desired = {mint: self._desired_tier(rec, now) for mint, rec in self.records.items()}
+            max_focus, max_hot = self.effective_caps(now)
+            for limit, tier in ((max_focus, Tier.FOCUS), (max_hot, Tier.HOT), (self.cfg.max_warm, Tier.WARM)):
+                chosen = [m for m, t in desired.items() if t == tier]
+                if len(chosen) > limit:
+                    chosen.sort(key=lambda m: (bool(self.records[m].sticky), self.records[m].best_progress(now)), reverse=True)
+                    for mint in chosen[limit:]:
+                        if not self.records[mint].sticky:  # open positions are never starved of data
+                            desired[mint] = Tier(tier - 1)
+            for mint, tier in desired.items():
+                await self._set_tier(self.records[mint], tier)
+            warm = {r.mint: r.curve for r in self.records.values() if r.tier == Tier.WARM}
+            if not self.helius.connected.is_set():
+                warm.update({r.mint: r.curve for r in self.records.values() if r.tier in (Tier.HOT, Tier.FOCUS)})
+            self.poller.set_targets(warm)
+            cold = sorted((r for r in self.records.values() if r.tier == Tier.COLD), key=lambda r: r.created_ts, reverse=True)
+            scan = [str(r.mint) for r in self.records.values() if r.tier in (Tier.WARM, Tier.HOT, Tier.FOCUS, Tier.MIGRATED)]
+            scan += [str(r.mint) for r in cold[: max(0, self.cfg.scanner_max_targets - len(scan))]]
+            self.scanner.set_targets(scan)
+            if now - last_refresh >= 60:  # late joiners rebuild their view from these
+                last_refresh = now
+                for rec in self.records.values():
+                    if rec.tier in (Tier.FOCUS, Tier.HOT, Tier.WARM):
+                        self._event(MsgKind.TIER, {**rec.identity(), "tier": rec.tier.name, "from": rec.tier.name, "progress": round(rec.best_progress(now), 3), "refresh": True})
+            if now - last_prune >= 600:
+                last_prune = now
+                cutoff = now - self.cfg.registry_retention_s
+                for mint in [m for m, r in self.records.items() if r.tier == Tier.DEAD and r.created_ts < cutoff and not r.sticky]:
+                    del self.records[mint]
+                for creator in [c for c, launches in self.creator_launches.items() if not launches or now - launches[-1] > 72 * 3600]:
+                    del self.creator_launches[creator]
+            await asyncio.sleep(1.0)
+
+    # ------------------------------------------------------------------ commands & audits
+
+    async def _command_loop(self) -> None:
+        while True:
+            for kind, _ts, body in self._commands.poll():
+                try:
+                    await self._handle_command(kind, body)
+                except (KeyError, ValueError) as exc:
+                    logger.warning("Bad command %s: %s", kind, exc)
+            await asyncio.sleep(0.02)
+
+    async def _handle_command(self, kind: MsgKind | int, body: dict[str, Any]) -> None:
+        if kind == MsgKind.WATCH and body.get("tier") == "HOT":
+            mint = Pubkey.from_string(body["mint"])
+            rec = self.records.get(mint)
+            if rec is None:
+                rec = TokenRecord(mint=mint, curve=bonding_curve_pda(mint), created_ts=time.time(), tier_since=time.time())
+                self.records[mint] = rec
+            rec.lead_until = max(rec.lead_until, time.time() + min(3600.0, float(body.get("for_s") or 900)))
+            if rec.tier < Tier.HOT:
+                await self._set_tier(rec, Tier.HOT)
+        elif kind == MsgKind.WATCH:
+            mint = Pubkey.from_string(body["mint"])
+            rec = self.records.get(mint)
+            if rec is None:
+                rec = TokenRecord(mint=mint, curve=bonding_curve_pda(mint), created_ts=time.time(), tier_since=time.time())
+                self.records[mint] = rec
+            rec.sticky.add(str(body.get("reason", "watch")))
+            await self._set_tier(rec, Tier.FOCUS)
+            if body.get("paid_backup"):
+                await self.pumpportal.watch_tokens([str(mint)])
+        elif kind == MsgKind.UNWATCH:
+            mint = Pubkey.from_string(body["mint"])
+            rec = self.records.get(mint)
+            if rec is not None:
+                rec.sticky.discard(str(body.get("reason", "watch")))
+                if not rec.sticky:
+                    await self.pumpportal.unwatch_tokens([str(mint)])
+        elif kind == MsgKind.TRACK_WALLETS:
+            wallets = {Pubkey.from_string(w) for w in body.get("wallets", [])}
+            removed = self.tracked_wallets - wallets if body.get("replace") else set()
+            self.tracked_wallets = wallets if body.get("replace") else self.tracked_wallets | wallets
+            if removed:
+                await self.pumpportal.unwatch_accounts([str(w) for w in removed])
+            await self.pumpportal.watch_accounts([str(w) for w in self.tracked_wallets])
+        elif kind == MsgKind.AUDIT_REQUEST:
+            mint = Pubkey.from_string(body["mint"])
+            rec = self.records.get(mint)
+            if rec is not None and not rec.audit_requested:
+                rec.audit_requested = True
+                self._audit_queue.put_nowait(mint)
+
+    async def _audit_loop(self) -> None:
+        while True:
+            mint = await self._audit_queue.get()
+            rec = self.records.get(mint)
+            if rec is None or rec.audited:
+                continue
+            if not self.rpc.budget.allowed("audit", 5) or not self.rpc.budget.allowed("history", 5):
+                await asyncio.sleep(30)
+                rec.audit_requested = False
+                continue
+            result = await self.auditor.audit(mint, creator=rec.creator, uri=rec.uri)
+            rec.audited = True
+            mint_str = str(mint)
+            image_reuse = len(self.image_owners[result.image_cid] - {mint_str}) if result.image_cid else 0
+            handle_reuse = len(self.handle_owners[result.x_handle] - {mint_str}) if result.x_handle else 0
+            if result.image_cid:
+                self.image_owners[result.image_cid].add(mint_str)
+            if result.x_handle:
+                self.handle_owners[result.x_handle].add(mint_str)
+            launches = len(self.creator_launches.get(rec.creator, ())) if rec.creator else 0
+            self._event(
+                MsgKind.AUDIT,
+                {**result.as_message(), "image_reuse": image_reuse, "handle_reuse": handle_reuse, "creator_launches_72h": launches, "dev_buy": rec.dev_initial_tokens},
+            )
+
+    async def _heartbeat_loop(self) -> None:
+        last_status = 0.0
+        while True:
+            self.bus.counters.heartbeat(ROLE)
+            now = time.time()
+            if now - last_status >= 5.0:
+                last_status = now
+                write_status("market", {
+                    "tiers": self.tier_counts(), "tracked_wallets": len(self.tracked_wallets),
+                    "helius_connected": self.helius.connected.is_set(), "helius_stalls": self.helius.stalls, "slot": self.slot,
+                    "pumpportal_connected": self.pumpportal.connected.is_set(), "pumpportal_stalls": self.pumpportal.stalls,
+                    "pumpportal_messages": self.pumpportal.messages, "dex_requests": self.scanner.requests, "sol_usd": self.scanner.sol_usd,
+                    "poll_interval_s": round(self.poller.current_interval_s, 1), "audit_queue": self._audit_queue.qsize(),
+                    "rpc_failovers": self.rpc.failovers, "caps": dict(zip(("focus", "hot"), self.effective_caps(now), strict=True)),
+                    **self.band.status(),
+                    "public_logs_connected": self.public_logs.connected.is_set(), "public_logs_mb": round(self.public_logs.bytes_received / 1e6, 2),
+                    "public_logs_stalls": self.public_logs.stalls,
+                })
+            await asyncio.sleep(1.0)
+
+    # ------------------------------------------------------------------ introspection (dashboard/tests)
+
+    def tier_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = defaultdict(int)
+        for rec in self.records.values():
+            counts[rec.tier.name] += 1
+        return dict(counts)
