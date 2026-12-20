@@ -1,0 +1,1 @@
+pinned_commit=639b87fb45 (2026-10-13) source=github.com/pump-fun/pump-public-docs/idl
