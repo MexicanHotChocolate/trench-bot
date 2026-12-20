@@ -1,0 +1,1007 @@
+"""Offline checks (no network).
+
+Run:  .venv\\Scripts\\python.exe -m tests.offline_checks
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+_failures: list[str] = []
+_passed = 0
+
+
+def section(title: str) -> None:
+    print(f"\n== {title}")
+
+
+def check(label: str, condition: bool) -> None:
+    global _passed
+    if condition:
+        _passed += 1
+        print(f"  ok   {label}")
+    else:
+        _failures.append(label)
+        print(f"  FAIL {label}")
+
+
+def main() -> int:
+    section("config")
+    from config import ConfigError, load_settings
+
+    s = load_settings({})
+    check("defaults load with an empty environment", s.mode == "PAPER")
+    check("public RPC used without a Helius key", "api.mainnet-beta" in s.rpc_url)
+    try:
+        load_settings({"TRENCH_MODE": "LIVE"})
+        check("live trading does not exist here: TRENCH_MODE=LIVE is refused", False)
+    except ConfigError as exc:
+        check("live trading does not exist here: TRENCH_MODE=LIVE is refused", "TRENCH_MODE" in str(exc))
+    code = "".join(p.read_text(encoding="utf-8") for d in ("execution", "rpc", "chain", "trainer", "brain", "streams") for p in (Path(__file__).parents[1] / d).glob("*.py"))
+    check("no module can broadcast a transaction to the network", "sendTransaction" not in code and "sender_url" not in code)
+    try:
+        load_settings({"BANKROLL_SOL": "0.5", "MAX_POSITION_SOL": "0.9"})
+        check("position larger than bankroll is rejected", False)
+    except ConfigError:
+        check("position larger than bankroll is rejected", True)
+    secret = load_settings({"HELIUS_API_KEY": "abc123"})
+    check("secrets never appear in repr", "abc123" not in repr(secret))
+
+    section("chain constants / PDAs")
+    from chain.constants import FEE_CONFIG_PDA, GLOBAL_PDA, TOKEN_2022_PROGRAM_ID, associated_token_address
+    from solders.pubkey import Pubkey
+
+    check("Global PDA", str(GLOBAL_PDA) == "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf")
+    check("FeeConfig PDA", str(FEE_CONFIG_PDA) == "8Wf5TiAheLUqBrKXeYg2JtAFFMWtKdG2BSFgqUcPVwTt")
+    owner, mint = Pubkey.new_unique(), Pubkey.new_unique()
+    from chain.constants import TOKEN_PROGRAM_ID
+
+    check("ATA differs by token program", associated_token_address(owner, mint, TOKEN_PROGRAM_ID) != associated_token_address(owner, mint, TOKEN_2022_PROGRAM_ID))
+
+    section("IDL codec")
+    from chain.pump_state import pump_codec
+
+    codec = pump_codec()
+    data = codec.encode_instruction_data("sell_v3", {"amount": 123, "min_sol_output": 456})
+    check("sell_v3 = discriminator + 2 x u64", len(data) == 24 and data[:8] == bytes([28, 146, 222, 119, 38, 196, 105, 213]))
+    data = codec.encode_instruction_data("buy_exact_quote_in_v3", {"spendable_quote_in": 1, "min_tokens_out": 2, "partial_fill": [False]})
+    check("buy_exact_quote_in_v3 encodes OptionBool", len(data) == 25)
+    check("error table maps 6003", codec.error_name(6003) == "TooLittleSolReceived")
+    short = bytes(codec.account_disc["BondingCurve"]) + bytes(49)  # legacy 49-byte body
+    decoded = codec.decode_account("BondingCurve", short)
+    check("short legacy BondingCurve decodes with defaults", decoded["is_mayhem_mode"] is False and decoded["depth"] == 0)
+
+    section("quote engine")
+    from math_engine.bonding_curve import (
+        CurveState,
+        FeeBps,
+        graduation_target_sol,
+        progress_pct,
+        quote_buy_exact_sol_in,
+        quote_sell,
+    )
+    from ipc.shm_ring import SegmentSpec, unique_segment_name
+
+    fresh = CurveState(1_073_000_000_000_000, 30_000_000_000, 793_100_000_000_000, 0, 1_000_000_000_000_000)
+    fees = FeeBps(protocol=95, creator=30)
+    check("fresh curve progress is 0%", abs(progress_pct(fresh)) < 1e-9)
+    check("standard graduation target is 85.005 SOL", abs(graduation_target_sol(fresh) - 85.005359) < 1e-3)
+    q = quote_buy_exact_sol_in(fresh, 100_000_000, fees)
+    check("buy spends at most the budget", 0 < q.total_cost <= 100_000_000)
+    check("fees are ~1.25% of curve SOL", abs((q.protocol_fee + q.creator_fee) / q.sol_into_curve - 0.0125) < 1e-4)
+    back = quote_sell(q.after, q.tokens_out, fees)
+    rt = (100_000_000 - back.net_sol) / 100_000_000 * 100
+    check(f"immediate round trip costs ~2.5% ({rt:.3f}%)", 2.4 < rt < 2.6)
+    huge = quote_buy_exact_sol_in(fresh, 200 * 10**9, fees)
+    check("oversized buy caps at remaining tokens", huge.hit_completion and huge.after.real_token_reserves == 0)
+
+    section("shared memory ring")
+    from ipc.shm_ring import TICK_DTYPE, TOKEN_STATE_DTYPE, SegmentSpec, SeqlockRing, TokenStateTable, unique_segment_name
+
+    ring = SeqlockRing(SegmentSpec(unique_segment_name("t"), 8, "tick"), create=True)
+    for i in range(1, 21):
+        rec = np.zeros((), dtype=TICK_DTYPE)
+        rec["v_sol"] = i
+        ring.publish(rec)
+    last, records, lost = ring.read_since(0)
+    check("ring keeps the newest capacity records", last == 20 and len(records) == 8 and lost == 12)
+    check("lapped sequence reads as None", ring.read(1) is None and int(ring.read(20)["v_sol"]) == 20)
+    ring.close()
+    table = TokenStateTable(SegmentSpec(unique_segment_name("s"), 64, "token_state"), n_writers=4, create=True)
+    mint_a = bytes(range(32))
+    rec = np.zeros((), dtype=TOKEN_STATE_DTYPE)
+    rec["mint"] = mint_a
+    rec["updated_ns"] = 1
+    rec["progress_pct"] = 81.5
+    table.upsert(mint_a, rec)
+    got = table.get(mint_a)
+    check("token table round trip", got is not None and abs(float(got["progress_pct"]) - 81.5) < 1e-9)
+    table.close()
+
+    section("database")
+    from db.schema import LATEST_VERSION, init_db, open_reader
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "t.sqlite3"
+        check("schema migrates to latest", init_db(path) == LATEST_VERSION)
+        conn = open_reader(path)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        conn.close()
+        check("core tables exist", {"positions_ledger", "bot_genomes", "sim_events", "credit_ledger", "trades"} <= tables)
+
+    section("message bus & counters")
+    from ipc.bus import Cursor, MsgKind, publish
+    from ipc.shm_counters import SharedCounters
+    from ipc.shm_ring import MessageRing
+
+    mring = MessageRing(SegmentSpec(unique_segment_name("m"), 16, "message"), create=True)
+    cursor = Cursor(mring)
+    publish(mring, MsgKind.SIGNAL, {"mint": "abc", "bots": [["Bot_01", 10.0, 300]], "detail": {"x": 1}})
+    got = cursor.poll()
+    check("message ring round trip", len(got) == 1 and got[0][0] == MsgKind.SIGNAL and got[0][2]["bots"][0][0] == "Bot_01")
+    big = {"mint": "abc", "detail": "x" * 5000}
+    publish(mring, MsgKind.SIGNAL, big)
+    check("oversized message drops its optional detail", "detail" not in cursor.poll()[0][2])
+    mring.close()
+    counters = SharedCounters(unique_segment_name("c"), ("a", "b"), create=True)
+    counters.add("a", "credits_poll", 3)
+    counters.add("b", "credits_poll", 4)
+    check("counters sum across process rows", counters.total("credits_poll") == 7 and counters.credits_today() == 7)
+    counters.close()
+
+    section("features")
+    from math_engine.features import TokenFeatures, coefficient_of_variation, gini
+
+    check("gini of equal values is 0", abs(gini([1.0, 1.0, 1.0, 1.0])) < 1e-9)
+    check("gini of one whale is high", gini([100.0, 0.01, 0.01, 0.01, 0.01]) > 0.75)
+    check("cv of a perfect timer is 0", coefficient_of_variation([1.0, 1.0, 1.0, 1.0]) == 0.0)
+    tf = TokenFeatures(creator=b"\x01" * 32)
+    st = fresh
+    for i in range(30):
+        buyer = bytes([i % 25 + 2]) * 32
+        q = quote_buy_exact_sol_in(st, 300_000_000 + i * 7_000_000, fees)
+        tf.on_trade(1000.0 + i * (0.5 + (i % 7) * 0.3), buyer, True, q.sol_into_curve, q.tokens_out, q.after, tracked=False)
+        st = q.after
+    snap = tf.snapshot(1000.0 + 30 * 1.4)
+    check("snapshot counts buyers and flows", snap.buys_60 > 0 and snap.unique_buyers_60 >= 20 and snap.net_inflow_30 > 0)
+    check("snapshot gini and cv are finite", snap.trade_gini_60 == snap.trade_gini_60 and snap.inter_arrival_cv_60 == snap.inter_arrival_cv_60)
+    check("progress velocity positive while buying", snap.velocity_pct_s > 0)
+    dev_sell = quote_sell(st, 5 * 10**13, fees)
+    tf.on_trade(1050.0, b"\x01" * 32, False, dev_sell.gross_sol, 5 * 10**13, dev_sell.after, tracked=False)
+    check("creator selling is tracked", tf.snapshot(1050.0).dev_sold_pct > 4.9)
+
+    section("anti-rug gate")
+    from filters.anti_rug_ml import GateThresholds, RugModel, evaluate_gate
+
+    clean_audit = {"authorities_revoked": True, "critical_extensions": [], "top10_pct": 18.0, "dev_pct": 1.0, "bundler_pct": 4.0,
+                   "creator_launches_72h": 1, "image_reuse": 0, "handle_reuse": 0}
+    good = evaluate_gate(clean_audit, snap, GateThresholds(), RugModel())
+    check(f"clean coin passes (p_rug={good.p_rug:.2f})", good.passed and good.p_rug < 0.25)
+    bad = evaluate_gate({**clean_audit, "authorities_revoked": False}, snap, GateThresholds(), RugModel())
+    check("live mint authority is a hard kill", not bad.passed and "authority_alive" in bad.reasons)
+    honeypot = evaluate_gate({**clean_audit, "critical_extensions": ["PermanentDelegate"]}, snap, GateThresholds(), RugModel())
+    check("honeypot extension is a hard kill", not honeypot.passed)
+    check("unaudited coins are rejected when required", not evaluate_gate(None, snap, GateThresholds(), RugModel()).passed)
+
+    section("strategies")
+    from dataclasses import replace as dc_replace
+
+    from strategies.base import PositionView, TokenContext
+    from strategies.final_stretch import FinalStretch
+    from strategies.params import default_params, initial_population, specs
+
+    params = default_params("final_stretch")
+    hot = dc_replace(snap, progress=82.0, observed_s=120.0, net_inflow_30=12.0, buy_sell_ratio_30=3.0, unique_buyers_60=25,
+                     unique_buyer_ratio_60=0.9, velocity_pct_s=0.05, dev_sold_pct=0.0)
+    ctx = TokenContext(mint="m", now=2000.0, snap=hot, audit=clean_audit, gate=good)
+    fs = FinalStretch()
+    check("final stretch enters inside the window", fs.entry(ctx, params) is not None)
+    check("final stretch skips below the window", fs.entry(dc_replace(ctx, snap=dc_replace(hot, progress=60.0)), params) is None)
+    pos = PositionView("Bot_01", "m", "final_stretch", 1900.0, 82.0, 100_000_000, 10**12, 10**12, 0, 101_000_000, 101_000_000, 0)
+    tp = fs.exit(pos, dc_replace(ctx, snap=dc_replace(hot, progress=98.0)), params)
+    check("pre-graduation partial take-profit at 97.5%", tp is not None and tp.reason == "pre_graduation_tp" and tp.fraction == 0.6)
+    drop = fs.exit(pos, dc_replace(ctx, snap=dc_replace(hot, progress=70.0)), params)
+    check("progress stop below entry - 10 pts", drop is not None and drop.reason == "progress_stop")
+    loss = fs.exit(dc_replace(pos, mark_value_lamports=80_000_000), ctx, params)
+    check("stop loss at -18%", loss is not None and loss.reason == "stop_loss")
+    from strategies.explain import explain_entry, summarize
+    from strategies.wallet_convergence import WalletConvergence
+
+    rng_parity = __import__("random").Random(5)
+    mismatches = 0
+    wc = WalletConvergence()
+    wc_params = default_params("wallet_convergence")
+    from strategies.social_scout import SocialScout
+
+    scout = SocialScout()
+    scout_params = {**default_params("social_scout"), "min_hype": 3.0, "max_p_dump": 0.3}
+    bad_gate = dc_replace(good, passed=False, reasons=("unaudited",))
+    for _ in range(3000):
+        s2 = dc_replace(hot, progress=rng_parity.uniform(55, 99), observed_s=rng_parity.uniform(0, 200), net_inflow_30=rng_parity.uniform(-5, 25),
+                        buy_sell_ratio_30=rng_parity.uniform(0.5, 5), unique_buyers_60=rng_parity.randint(0, 60),
+                        unique_buyer_ratio_60=rng_parity.choice([float("nan"), rng_parity.uniform(0.2, 1.0)]),
+                        velocity_pct_s=rng_parity.uniform(-0.1, 0.4), dev_sold_pct=rng_parity.choice([0.0, 0.5, 3.0]), mcap_sol=rng_parity.uniform(20, 400))
+        c2 = dc_replace(ctx, snap=s2, gate=rng_parity.choice([good, good, bad_gate]), migrated=rng_parity.random() < 0.05, is_mayhem=rng_parity.random() < 0.05,
+                        p_win=rng_parity.choice([None, rng_parity.random()]), ai_score=rng_parity.choice([None, rng_parity.uniform(0, 10)]))
+        mismatches += (summarize(explain_entry("final_stretch", c2, params))[2] is None) != (fs.entry(c2, params) is not None)
+        mismatches += (summarize(explain_entry("wallet_convergence", c2, wc_params))[2] is None) != (wc.entry(c2, wc_params) is not None)
+        c3 = dc_replace(c2, social=rng_parity.choice([None, {"mentions": rng_parity.randint(0, 6), "voices": rng_parity.randint(0, 4),
+                                                              "ts": c2.now - rng_parity.uniform(0, 1500)}]),
+                        p_dump=rng_parity.choice([None, rng_parity.random()]))
+        mismatches += (summarize(explain_entry("social_scout", c3, scout_params))[2] is None) != (scout.entry(c3, scout_params) is not None)
+        mismatches += (summarize(explain_entry("final_stretch", c3, params))[2] is None) != (fs.entry(c3, params) is not None)
+    check("Thinking-view explanations match the real entry rules (6000 random cases)", mismatches == 0)
+    population = initial_population()
+    check("initial population has 20 genomes in bounds", len(population) == 20 and all(
+        all(specs(g["strategy"])[k].clamp(v) == v for k, v in g["params"].items()) for g in population))
+
+    section("evolution & live gate")
+    import random as _random
+
+    from trainer.genetic_optimizer import GateConfig, GenomeState, TradeRecord, compute_metrics, evaluate_live_gate, evolve
+
+    rng = _random.Random(3)
+    states = []
+    for i, genome in enumerate(population):
+        edge = (i % 5 - 2) * 2_000_000
+        recs = [TradeRecord(edge + rng.randint(-5_000_000, 5_000_000), 50_000_000, t, False) for t in range(40)]
+        states.append(GenomeState(genome["bot_id"], i + 1, genome["strategy"], 1, genome["params"], compute_metrics(recs, 10**9)))
+    result = evolve(states, seed=1)
+    check(f"evolution keeps elites and replaces losers ({len(result.elites)} elites, {len(result.culled)} culled)", len(result.elites) == 5 and 0 < len(result.culled) <= 10)
+    young_drainer = states[0].bot_id
+    short = [GenomeState(st.bot_id, st.slot, st.strategy, st.generation, st.params,
+                         compute_metrics([TradeRecord(-3_000_000, 50_000_000, t, False) for t in range(12)], 10**9)) if st.bot_id == young_drainer else st
+             for st in states]
+    forced = evolve(short, seed=1, drainers=[young_drainer])
+    check("evolution replaces a drainer even with few trades, and only money-makers become parents",
+          young_drainer in forced.culled and all(next(g for g in short if g.bot_id == e).metrics.net > 0 for e in forced.elites)
+          and all(c["parent_a"] in forced.elites for c in forced.children))
+    losers = [st for st in states if st.metrics.net < 0]
+    kept = evolve(states, seed=1, protect=[g.bot_id for g in losers])
+    check("evolution gives freshly retrained bots a chance (protected bots are not culled)", not set(kept.culled) & {g.bot_id for g in losers})
+    from trainer.paper_ledger import stake_tier
+
+    check("money follows results: star, normal, weak and drainer tiers from the live record",
+          stake_tier(42, 0.21, 1.43) == "star" and stake_tier(114, 0.04, 1.04) == "normal" and stake_tier(26, -0.12, 0.17) == "weak"
+          and stake_tier(52, -0.42, 0.58) == "drainer" and stake_tier(4, -0.3, 0.1) == "normal" and stake_tier(12, -0.2, 0.5) == "weak")
+    from execution.parity_executor import BotAccount, twin_order
+
+    team = {b: BotAccount(b, "final_stretch", {}, 0, tier=t) for b, t in (("S", "star"), ("N1", "normal"), ("N2", "normal"), ("W", "weak"))}
+    picks = [twin_order([["W", 10, 0], ["N1", 10, 0], ["S", 10, 0], ["N2", 10, 0]], team, True) for _ in range(40)]
+    check("stars go first: a paper star picks first, a weak bot last, normal bots in random order between",
+          all(p[0][0] == "S" and p[-1][0] == "W" for p in picks) and len({p[1][0] for p in picks}) > 1
+          and len({twin_order([["W", 1, 0], ["S", 1, 0], ["N1", 1, 0]], team, False)[0][0] for _ in range(60)}) == 3)
+    check("only a paper star skips the losing-streak pause and the daily limit, and only with the switch on",
+          team["S"].star_pass({"stars_first": True}) and not team["S"].star_pass({"stars_first": False})
+          and not team["N1"].star_pass({"stars_first": True}))
+    by_id = {s.bot_id: s for s in states}
+    check("children keep a parent's strategy and stay in bounds", all(
+        c["strategy"] == by_id[c["parent_a"]].strategy and all(specs(c["strategy"])[k].clamp(v) == v for k, v in c["params"].items()) for c in result.children))
+    winners = [TradeRecord(rng.choice([30_000_000, 25_000_000, -10_000_000]), 100_000_000, t, False) for t in range(200)]
+    verdict = evaluate_live_gate(winners, 10**9, GateConfig(), oos_hours=72.0)
+    check(f"a strong out-of-sample record passes the gate (PF {verdict.oos.profit_factor:.2f})", verdict.eligible)
+    check("too few trades fail the gate", not evaluate_live_gate(winners[:50], 10**9, GateConfig(), oos_hours=72.0).eligible)
+    early = evaluate_live_gate(winners, 10**9, GateConfig(), oos_hours=30.0)
+    check("under 50 paper-trading hours fails the gate", not early.eligible and any(r.startswith("oos_hours") for r in early.reasons))
+
+    section("wallet harvester")
+    from trainer.wallet_harvester import TradeRow, score_wallets
+
+    rows = []
+    v_sol, v_tok = 40_000_000_000, 800_000_000_000_000
+    for t in range(0, 600, 3):
+        v_sol += 200_000_000
+        v_tok -= 3_000_000_000_000
+        rows.append(TradeRow("mintA", 10_000 + t, f"crowd{t}", True, 200_000_000, 10**12, v_sol, v_tok))
+    for k in range(6):
+        rows.append(TradeRow("mintA", 10_000 + k * 60, "holder", True, 10**9, 10**12, v_sol, v_tok))
+        rows.append(TradeRow("mintA", 10_000 + k * 60 + 300, "holder", False, 10**9, 10**12, v_sol, v_tok))
+        rows.append(TradeRow("mintA", 10_000 + k * 60 + 1, "bait", True, 10**9, 10**12, v_sol, v_tok))
+        rows.append(TradeRow("mintA", 10_000 + k * 60 + 10, "bait", False, 10**9, 10**12, v_sol, v_tok))
+    scores = {s.wallet: s for s in score_wallets(rows)}
+    check("fast-dumping bait wallet is blacklisted", "bait" in scores and scores["bait"].blacklisted)
+    check("patient wallet is kept", "holder" in scores and not scores["holder"].blacklisted)
+
+    section("learning from trades")
+    from trainer.learning import fit_entry_model, loss_lesson
+
+    rng_l = _random.Random(3)
+    rows, labels = [], []
+    for _ in range(400):
+        in30 = rng_l.uniform(0, 20)
+        rows.append({"progress": rng_l.uniform(76, 92), "in30": in30, "bs30": rng_l.uniform(1, 5), "u60": rng_l.randint(5, 40), "ur60": rng_l.uniform(0.5, 1)})
+        labels.append(1 if rng_l.random() < (0.15 + 0.7 * in30 / 20) else 0)  # planted: strong net buying wins more often
+    learned = fit_entry_model("final_stretch", rows, labels)
+    check(f"entry model finds the planted signal and earns trust (AUC {learned.auc:.2f})", learned.trusted and learned.weights.get("in30", 0) > 0.3)
+    check("learned odds rise with net buying", learned.probability({"in30": 18.0}) > learned.probability({"in30": 2.0}) + 0.3)
+    noise = fit_entry_model("final_stretch", rows, [rng_l.randint(0, 1) for _ in rows])
+    check("a model of pure noise is not trusted", not noise.trusted)
+    winners = [r for r, y in zip(rows, labels, strict=True) if y == 1 and r["in30"] > 8][:40]
+    text, evidence = loss_lesson({"progress": 84.0, "in30": 1.2, "bs30": 3.0, "u60": 20, "ur60": 0.8}, winners, net_sol=-0.004, exit_reason="stagnation")
+    check("a loss lesson names the weak signal", bool(evidence) and evidence[0]["feature"] == "in30" and "net buying" in text)
+
+
+    section("replay trainer")
+    from filters.anti_rug_ml import RugModel
+    from trainer import replay as rp
+
+    def synthetic_coin(mint: str, plan: list[tuple[int, list[tuple[str, float]]]], *, graduated_ts: float | None = None) -> rp.Tape:
+        """plan: (second, [("buy", sol) | ("sell", pct_of_supply) | ("devsell", pct)]) on a standard curve."""
+        vt0, vs0, rt0 = 1_073_000_000_000_000, 30_000_000_000, 793_100_000_000_000
+        k = vs0 * vt0
+        vs, vt = vs0 + 45_000_000_000, 0
+        vt = k // vs
+        trades, n = [], 0
+        for second, actions in plan:
+            for kind, amount in actions:
+                n += 1
+                user = "creator" if kind == "devsell" else f"w{n}"
+                if kind == "buy":
+                    lamports = int(amount * 1e9)
+                    new_vs = vs + lamports
+                    new_vt = k // new_vs
+                    tokens = vt - new_vt
+                    vs, vt = new_vs, new_vt
+                    is_buy = 1
+                else:
+                    tokens = int(rp.SUPPLY * amount / 100)
+                    new_vt = vt + tokens
+                    new_vs = k // new_vt
+                    lamports = vs - new_vs
+                    vs, vt = new_vs, new_vt
+                    is_buy = 0
+                real_tok = max(0, rt0 - (vt0 - vt))
+                trades.append((1_800_000_000 + second, user, is_buy, lamports, tokens, vs, vt, vs - vs0, real_tok))
+                if real_tok == 0:
+                    break
+        audit = {"top10_holder_pct": 20.0, "mint_auth_revoked": 1, "freeze_auth_revoked": 1, "dev_holder_pct": 2.0, "slot0_bundler_pct": 5.0,
+                 "deployer_rugs_72h": 0, "creator_address": "creator", "graduation_ts": graduated_ts}
+        return rp._tape_from_trades(mint, trades, audit, RugModel(), 1_900_000_000.0)
+
+    climb = [(s, [("buy", 0.45), ("buy", 0.4), ("buy", 0.35), ("sell", 0.02)]) for s in range(0, 140)]
+    winner = synthetic_coin("WIN", climb)
+    dump = synthetic_coin("DUMP", [(s, [("buy", 0.2), ("buy", 0.15), ("buy", 0.12), ("sell", 0.01)]) for s in range(0, 60)]
+                          + [(60, [("sell", 3.0)])] + [(s, [("buy", 0.3), ("sell", 0.05)]) for s in range(61, 200)])
+    corpus = rp.Corpus.build([winner, dump])
+    loose = rp.with_bounds({"entry_progress_min": 70.0, "entry_progress_max": 92.0, "min_observed_s": 10, "min_net_inflow_30s_sol": 1.0,
+                            "min_buy_sell_ratio_30s": 1.0, "min_unique_buyers_60s": 5, "min_unique_buyer_ratio_60s": 0.3, "min_velocity_pct_s": -1.0,
+                            "max_p_rug": 0.9, "max_top10_pct": 60.0, "max_dev_pct": 20.0, "max_bundler_pct": 40.0, "min_signer_ratio": 0.1,
+                            "max_trade_gini": 0.99, "min_inter_arrival_cv": 0.0, "stop_loss_pct": 30.0, "trailing_stop_pct": 40.0, "max_hold_s": 1800,
+                            "reflex_sell_pct_supply": 2.0, "partial_exit_progress": 99.5, "partial_exit_fraction": 0.5, "stop_progress_drop": 20.0,
+                            "stagnation_s": 600, "stagnation_min_gain": 1.0, "position_size_pct": 9.0})
+    trades = {t.mint: t for t in rp.replay_bot(corpus, loose)}
+    check("replay buys the climbing coin and rides it to graduation for a profit",
+          "WIN" in trades and trades["WIN"].exit_reason in ("migrated", "pre_graduation_tp", "tape_end") and trades["WIN"].net > 0)
+    check("replay panic-sells the coin when one wallet dumps 3% of supply", "DUMP" in trades and trades["DUMP"].exit_reason.startswith("reflex_whale"))
+    calm = {t.mint: t for t in rp.replay_bot(corpus, {**loose, "reflex_sell_pct_supply": 5.0})}
+    check("a higher panic threshold holds through the same dump", "DUMP" in calm and not calm["DUMP"].exit_reason.startswith("reflex"))
+    strict = rp.replay_bot(corpus, {**loose, "min_net_inflow_30s_sol": 50.0})
+    check("rules nothing can pass make no trades", strict == [])
+    tuned = rp.tune_bot("Bot_T", loose, corpus, budget=12, folds=2, seed=1)
+    check("the rule search runs and refuses to trust two coins", not tuned.accepted and tuned.tried > 0)
+    cf = rp.counterfactuals(corpus, [{"mint": "DUMP", "signal_ts_ms": int(trades["DUMP"].t_signal * 1000), "spend": 90_000_000, "net": -0.01,
+                                      "exit": "reflex_whale_sell_3.0pct"}], loose)
+    check("counterfactuals replay a real trade under other exit rules", cf["matched"] == 1 and "ignore single big sells (reflex off)" in cf["totals"])
+
+    section("session 2 fixes")
+    from execution.backends import curve_fees
+    from math_engine.bonding_curve import FeeBps as _FeeBps
+
+    class _Cashback:
+        is_cashback_coin = True
+
+    check("cashback coins are quoted without a creator fee", curve_fees(_FeeBps(95, 30), _Cashback()).creator == 0
+          and curve_fees(_FeeBps(95, 30), None).creator == 30)
+    from chain.constants import DEFAULT_PUBKEY as _DEFAULT_PK
+    from solders.pubkey import Pubkey as _Pk
+
+    class _NoCreator:
+        is_cashback_coin = False
+        creator = _DEFAULT_PK
+
+    class _WithCreator:
+        is_cashback_coin = False
+        creator = _Pk.from_string("CtD3utMDNsK6DZ6rNtt2vcrt37EGNcF45qGDzT7o8BBC")
+
+    check("curves without a creator are quoted without a creator fee", curve_fees(_FeeBps(95, 30), _NoCreator()).creator == 0
+          and curve_fees(_FeeBps(95, 30), _WithCreator()).creator == 30)
+    check("the dump ceiling is left alone without out-of-fold risks", rp.tune_dump_ceiling(loose, corpus) == (None, ""))
+    from trainer import insights as _insights
+
+    found = _insights.compute(corpus)
+    check("replay insights compute on a tiny corpus", isinstance(found.get("by_level"), list) and "policy" in found)
+
+    section("social leads")
+    from brain.social import extract_mints as _extract
+    from trainer.social_leads import is_spam, source_key
+
+    check("a source is the poster on X / J7 and the chat on Telegram", source_key("x", "@Alpha_Caller", "") == "x:@alpha_caller"
+          and source_key("j7", "", "") == "j7:feed" and source_key("telegram", "", "Vics Community [chat] 12:35 AM a: b") == "tg:Vics Community")
+    check("a proven spam source is recognised, a new one is not", is_spam({"labelled": 8, "score": 0.08}) and not is_spam({"labelled": 2, "score": 0.0}))
+    check("hex addresses are not read as coins", _extract("bridge 0x385f4f8ae47651ce5f58f5265395a669f8281e18 now") == [])
+    import asyncio as _asyncio
+
+    import aiosqlite as _aiosqlite
+
+    from trainer import social_leads as _leads
+
+    async def _label_case() -> dict[str, str]:
+        async with _aiosqlite.connect(":memory:") as db:
+            await db.executescript(
+                "CREATE TABLE social_leads (lead_id INTEGER PRIMARY KEY, mint TEXT, source_key TEXT, site TEXT, author TEXT, ts REAL, text TEXT, outcome TEXT, "
+                "progress_at REAL, best_gain REAL, worst_drop REAL, labelled_ts REAL);"
+                "CREATE TABLE token_audit_cache (mint_address TEXT PRIMARY KEY, graduated_to_dex INTEGER, graduation_ts REAL);"
+                "CREATE TABLE trades (mint TEXT, ts INTEGER, v_sol INTEGER, v_tok INTEGER, real_sol INTEGER, real_tok INTEGER);")
+            await db.execute("INSERT INTO social_leads (mint, source_key, ts) VALUES ('GRADpump', 'x:@late', 1000.0), ('DEADpump', 'x:@quiet', 1000.0)")
+            await db.execute("INSERT INTO token_audit_cache VALUES ('GRADpump', 1, NULL), ('DEADpump', 0, NULL)")
+            await _leads.label(db, now=1000.0 + _leads.LABEL_AFTER_S + 1)
+            async with db.execute("SELECT mint, outcome FROM social_leads") as cur:
+                return {m: o for m, o in await cur.fetchall()}
+
+    labels = _asyncio.run(_label_case())
+    check("a graduated coin with no curve trades after the post is a late call; a quiet coin stays unknown",
+          labels == {"GRADpump": "late", "DEADpump": "unknown"})
+
+    section("overrides & take initials")
+    ov = {**params, "override_min_signs": 2, "override_size_factor": 0.5}
+    weak = dc_replace(ctx, snap=dc_replace(hot, buy_sell_ratio_30=float(params["min_buy_sell_ratio_30s"]) * 0.8), p_dump=0.01)  # fails one soft rule
+    check("one soft miss is not overridden with overrides off", fs.entry(weak, params) is None)
+    check("one strong sign is not enough when two are needed", fs.entry(weak, ov) is None)
+    proven = dc_replace(weak, audit={**clean_audit, "creator_grads": 1})  # clean holders + a creator with an earlier graduate
+    bent = fs.entry(proven, ov)
+    check("two strong signs bend one soft rule, at a smaller size", bent is not None and abs(bent.size_pct - float(params["position_size_pct"]) * 0.5) < 1e-9
+          and "override:bs30" in bent.reason)
+    far = dc_replace(proven, snap=dc_replace(weak.snap, buy_sell_ratio_30=0.6))
+    check("a far miss is never bent (more sells than buys)", fs.entry(far, ov) is None)
+    selling = dc_replace(proven, snap=dc_replace(hot, net_inflow_30=-0.3))
+    check("an override never buys into net selling", fs.entry(selling, ov) is None
+          and fs.entry(dc_replace(selling, snap=dc_replace(hot, net_inflow_30=float(params["min_net_inflow_30s_sol"]) * 0.8)), ov) is not None)
+    two_miss = dc_replace(proven, snap=dc_replace(weak.snap, unique_buyers_60=1))
+    check("two soft misses are never overridden", fs.entry(two_miss, ov) is None)
+    check("hard rules never bend (creator already selling)", fs.entry(dc_replace(proven, snap=dc_replace(weak.snap, dev_sold_pct=3.0)), ov) is None)
+    spike = dc_replace(proven, snap=dc_replace(hot, net_inflow_30=30.0))
+    check("the spike limit never bends", fs.entry(spike, {**ov, "max_net_inflow_30s_sol": 20.0}) is None and fs.entry(spike, ov) is not None)
+    check("no override without a confident dump-risk read", fs.entry(dc_replace(proven, p_dump=None), ov) is None
+          and fs.entry(dc_replace(proven, p_dump=0.05), ov) is None)
+    why = explain_entry("final_stretch", proven, ov)
+    check("the Thinking view says which rule was bent and why", summarize(why)[2] is None and any("overridden" in str(c[2]) for c in why))
+    ov_sets = [{**params, "override_min_signs": 2, "fresh_creator_ok": False},
+               {**params, "override_min_signs": 1, "min_ai_score": 3.0, "min_p_win": 0.3, "max_net_inflow_30s_sol": 15.0, "max_unique_buyers_60s": 40}]
+    mismatches = 0
+    for _ in range(3000):
+        s2 = dc_replace(hot, progress=rng_parity.uniform(70, 99), observed_s=rng_parity.uniform(0, 200), net_inflow_30=rng_parity.uniform(-2, 25),
+                        buy_sell_ratio_30=rng_parity.uniform(0.8, 5), unique_buyers_60=rng_parity.randint(3, 60),
+                        unique_buyer_ratio_60=rng_parity.choice([float("nan"), rng_parity.uniform(0.4, 1.0)]),
+                        velocity_pct_s=rng_parity.uniform(-0.05, 0.4), dev_sold_pct=rng_parity.choice([0.0, 0.0, 3.0]))
+        audit = {**clean_audit, "creator_grads": rng_parity.choice([0, 0, 1]), "creator_prior": rng_parity.choice([0, 2, 4]),
+                 "bundler_pct": rng_parity.choice([4.0, 25.0]), "dev_pct": rng_parity.choice([1.0, 8.0])}
+        c4 = dc_replace(ctx, snap=s2, audit=audit, gate=rng_parity.choice([good, good, good, bad_gate]), p_win=rng_parity.choice([None, rng_parity.random()]),
+                        ai_score=rng_parity.choice([None, rng_parity.uniform(0, 10)]), p_dump=rng_parity.choice([None, rng_parity.uniform(0, 0.05)]),
+                        tracked_buys=tuple((f"w{k}", 2000.0 - rng_parity.uniform(0, 300)) for k in range(rng_parity.randint(0, 3))),
+                        social=rng_parity.choice([None, {"source_score": rng_parity.random(), "ts": 2000.0 - rng_parity.uniform(0, 3000)}]))
+        for ovp in ov_sets:
+            mismatches += (summarize(explain_entry("final_stretch", c4, ovp))[2] is None) != (fs.entry(c4, ovp) is not None)
+    check("Thinking-view explanations match entries with overrides on (6000 random cases)", mismatches == 0)
+    safe = rp.Corpus.build([winner, dump], oof={t.mint: np.full(len(t.rows), 0.01) for t in (winner, dump)})
+    pushed = rp.replay_bot(safe, {**loose, "min_net_inflow_30s_sol": 50.0, "override_min_signs": 1})  # clean holders is one sign
+    check("the replay bends one rule for a coin with enough strong signs", len(pushed) > 0
+          and rp.replay_bot(safe, {**loose, "min_net_inflow_30s_sol": 50.0, "override_min_signs": 2}) == []
+          and rp.replay_bot(corpus, {**loose, "min_net_inflow_30s_sol": 50.0, "override_min_signs": 1}) == [])
+    up = dc_replace(pos, mark_value_lamports=210_000_000, high_water_lamports=210_000_000)
+    moving = dc_replace(ctx, snap=dc_replace(hot, progress=92.0))  # climbing, so the stalled-coin exit stays quiet
+    ti = fs.exit(up, moving, {**params, "tp_initials_at_pct": 100.0})
+    check("take initials sells just enough to get the stake back", ti is not None and ti.reason == "take_initials" and abs(ti.fraction - 100 / 210) < 1e-9)
+    check("take initials stays off at 0 and fires once", fs.exit(up, moving, params) is None
+          and fs.exit(dc_replace(up, partial_done=1), moving, {**params, "tp_initials_at_pct": 100.0}) is None)
+    full = {t.mint: t for t in rp.replay_bot(corpus, loose)}["WIN"]
+    early = {t.mint: t for t in rp.replay_bot(corpus, {**loose, "tp_initials_at_pct": 30.0})}["WIN"]
+    check(f"the replay takes the stake back and rides the rest ({early.net / 1e9:+.4f} vs {full.net / 1e9:+.4f} SOL held whole)", 0 < early.net < full.net)
+    from trainer import creators as _creators
+
+    history = [(100.0, 900.0, "A"), (200.0, None, "B"), (300.0, 250.0, "C"), (400.0, None, "D")]
+    check("creator history never looks ahead", _creators.history_at(history, "C", 300.0, 500.0) == (2, 0)
+          and _creators.history_at(history, "D", 400.0, 1000.0) == (3, 2) and _creators.history_at(None, "X", 1.0, 2.0) == (0, 0))
+
+    section("research lessons")
+    import random as _rnd
+
+    from strategies import council as _council
+
+    lessons = rp.research_candidates(loose)
+    check("the research lessons become clamped rule candidates, alone and in pairs",
+          any(cnd["min_buy_sell_ratio_30s"] == 0.5 for cnd in lessons) and any(cnd["min_observed_s"] == 300 for cnd in lessons)
+          and all(rp.TUNE_SPACE["min_observed_s"][0] <= cnd["min_observed_s"] <= rp.TUNE_SPACE["min_observed_s"][1] for cnd in lessons)
+          and any(cnd["min_buy_sell_ratio_30s"] == 0.8 and cnd["min_observed_s"] == 300 for cnd in lessons))
+    with_champ = rp.research_candidates(loose, champions=[{"stop_loss_pct": 22.0, "trailing_stop_pct": 35.0}])
+    check("a compete champion's exit settings join the lessons every training bot tries",
+          any(cnd["stop_loss_pct"] == 22.0 and cnd["trailing_stop_pct"] == 35.0 for cnd in with_champ) and len(with_champ) > len(rp.research_candidates(loose, champions=[])))
+    picky = {**loose, "min_buy_sell_ratio_30s": 4.9}
+    best, best_score, tried = rp.search_rules(corpus, picky, _rnd.Random(1), budget=0)
+    check("a rule search tries the lessons first (a bot too picky to trade learns to accept consolidation)",
+          rp.replay_bot(corpus, picky) == [] and best_score.trades > 0 and best["min_buy_sell_ratio_30s"] <= 0.8 and tried > 1)
+    spike = dc_replace(ctx, snap=dc_replace(hot, net_inflow_30=15.0, buy_sell_ratio_30=5.0, observed_s=200.0, velocity_pct_s=0.3))
+    steady = dc_replace(ctx, snap=dc_replace(hot, net_inflow_30=1.5, buy_sell_ratio_30=1.4, observed_s=420.0, velocity_pct_s=0.02))
+    check("the momentum specialist warns on a one-sided spike and likes a steady climb",
+          _council.math_momentum(spike)[0] == -1 and _council.math_momentum(steady)[0] == 1)
+
+    section("cold market brake")
+    from trainer import regime as _regime
+
+    ev = np.array([[1000.0 + 60 * i, 1100.0 + 60 * i, -12.0 if i < 10 else 8.0] for i in range(20)])
+    cold_read, cold_n = _regime.reading(ev, 1000.0 + 60 * 10 + 100)
+    early, _ = _regime.reading(ev, 1000.0 + 60 * 3)
+    check("the market reading counts only results already known, and needs 8 coins", cold_read is not None and cold_read < -5 and cold_n >= 8
+          and early is None and _regime.label(cold_read) == "cold" and _regime.label(None) == "no reading")
+    brake = {**params, "min_market_roi": -5.0}
+    check("a bot with the brake sits out a cold market and trades a warm one or without a reading",
+          fs.entry(dc_replace(ctx, market_roi=-9.0), brake) is None and fs.entry(dc_replace(ctx, market_roi=3.0), brake) is not None
+          and fs.entry(dc_replace(ctx, market_roi=None), brake) is not None
+          and fs.entry(dc_replace(ctx, market_roi=-9.0), {**params, "min_market_roi": -100.0}) is not None)  # brake switched off in Settings
+    mismatches = 0
+    for _ in range(1500):
+        s2 = dc_replace(hot, progress=rng_parity.uniform(70, 99), net_inflow_30=rng_parity.uniform(-2, 25), buy_sell_ratio_30=rng_parity.uniform(0.8, 5))
+        c5 = dc_replace(ctx, snap=s2, market_roi=rng_parity.choice([None, rng_parity.uniform(-20, 20)]), p_dump=rng_parity.choice([None, 0.01]),
+                        audit={**clean_audit, "creator_grads": rng_parity.choice([0, 1])})
+        for bp in (brake, {**brake, "override_min_signs": 1}):
+            mismatches += (summarize(explain_entry("final_stretch", c5, bp))[2] is None) != (fs.entry(c5, bp) is not None)
+    check("Thinking-view explanations match entries with the brake on (3000 random cases)", mismatches == 0)
+    marked = rp.Corpus.build([winner, dump], market={t.mint: np.full(len(t.rows), -20.0) for t in (winner, dump)})
+    check("the replay brake skips a cold market, and a subset keeps the reading",
+          rp.replay_bot(marked, {**loose, "min_market_roi": -5.0}) == [] and len(rp.replay_bot(marked, loose)) > 0
+          and marked.subset(lambda t: t.mint == "WIN").market_roi is not None)
+    from strategies.base import in_quiet_hours
+
+    day0 = 1795132800.0  # a UTC midnight
+    quiet = {**params, "quiet_utc_from": 7, "quiet_hours": 4}
+    night = {**params, "quiet_utc_from": 22, "quiet_hours": 4}
+    check("quiet hours: 07:00-10:59 UTC are quiet, 11:00 is not, a window wraps past midnight, 0 hours is off",
+          in_quiet_hours(quiet, day0 + 7 * 3600) and in_quiet_hours(quiet, day0 + 10 * 3600 + 3599) and not in_quiet_hours(quiet, day0 + 11 * 3600)
+          and not in_quiet_hours(quiet, day0 + 6 * 3600 + 3599) and in_quiet_hours(night, day0 + 1 * 3600) and not in_quiet_hours(night, day0 + 2 * 3600)
+          and not in_quiet_hours(params, day0 + 8 * 3600))
+    check("a bot with quiet hours opens nothing in them and trades outside them",
+          fs.entry(dc_replace(ctx, now=day0 + 8 * 3600), quiet) is None and fs.entry(dc_replace(ctx, now=day0 + 12 * 3600), quiet) is not None
+          and fs.entry(dc_replace(ctx, now=day0 + 8 * 3600), params) is not None)
+    mismatches = 0
+    for _ in range(600):
+        c6 = dc_replace(ctx, now=day0 + rng_parity.uniform(0, 86400))
+        for bp in (quiet, night):
+            mismatches += (summarize(explain_entry("final_stretch", c6, bp))[2] is None) != (fs.entry(c6, bp) is not None)
+    check("Thinking-view explanations match entries with quiet hours (1200 random times)", mismatches == 0)
+    check("the replay's quiet hours match live: 07-11 UTC masked, the rest not",
+          list(rp.quiet_mask(np.array([day0 + h * 3600 + 5 for h in range(24)]), 7, 4)) == [7 <= h < 11 for h in range(24)])
+    from types import SimpleNamespace
+
+    from streams.universe import GRAD_SAMPLE_OFFSETS_S, token_amount
+
+    acct = SimpleNamespace(data=bytes(64) + (68_757_375_297).to_bytes(8, "little") + bytes(93))
+    check("graduation sampler: token balances parse (u64 at byte 64), short or missing accounts give None, samples cover the 2-min hold",
+          token_amount(acct) == 68_757_375_297 and token_amount(SimpleNamespace(data=bytes(40))) is None and token_amount(None) is None
+          and 120 in GRAD_SAMPLE_OFFSETS_S and max(GRAD_SAMPLE_OFFSETS_S) <= 300)
+    from execution.parity_executor import PUMP_SUPPLY, top_holder_pct
+    from strategies import worst_devs as _wd
+
+    largest = [{"address": "CURVE", "amount": str(120_000_000 * 10**6)}, {"address": "WHALE", "amount": str(420_000_000 * 10**6)},
+               {"address": "SMALL", "amount": str(30_000_000 * 10**6)}]
+    check("rug guard: the biggest holder leaves out the curve's own account (42% whale found; 3% when the whale is gone; 0 for none)",
+          abs(top_holder_pct(largest, {"CURVE"}) - 42.0) < 1e-9 and abs(top_holder_pct(largest[:1] + largest[2:], {"CURVE"}) - 3.0) < 1e-9
+          and top_holder_pct([], {"CURVE"}) == 0.0 and PUMP_SUPPLY == 10**15)
+    with tempfile.TemporaryDirectory() as tmp_wd:
+        real_path = _wd.KNOWLEDGE_PATH
+        _wd.KNOWLEDGE_PATH = Path(tmp_wd) / "knowledge.json"
+        _wd.KNOWLEDGE_PATH.write_text(__import__("json").dumps({"worst_devs": [{"creator": "BADDEV111", "dumped_or_rugged": 4}]}), encoding="utf-8")
+        _wd._cache["checked"] = 0.0
+        try:
+            guarded = {**params, "skip_worst_devs": True}
+            bad = dc_replace(ctx, creator="BADDEV111")
+            good = dc_replace(ctx, creator="GOODDEV222")
+            worst_ok = (fs.entry(bad, guarded) is None and fs.entry(good, guarded) is not None and fs.entry(bad, params) is not None
+                        and summarize(explain_entry("final_stretch", bad, guarded))[2][0] == "dev_record"
+                        and summarize(explain_entry("final_stretch", good, guarded))[2] is None)
+        finally:
+            _wd.KNOWLEDGE_PATH = real_path
+            _wd._cache["checked"] = 0.0
+    check("worst devs: a flagged creator's coin is skipped with the switch on (and explained), other creators trade, switch off trades", worst_ok)
+    aged = {**params, "max_age_s": 300}
+    young, old_coin, unknown = (dc_replace(ctx, created_ts=ctx.now - 120), dc_replace(ctx, created_ts=ctx.now - 1200), dc_replace(ctx, created_ts=0.0))
+    check("coin age: a coin older than 5 min is skipped (and explained), a young one or one with no launch time trades",
+          fs.entry(old_coin, aged) is None and fs.entry(young, aged) is not None and fs.entry(unknown, aged) is not None
+          and summarize(explain_entry("final_stretch", old_coin, aged))[2][0] == "age"
+          and summarize(explain_entry("final_stretch", young, aged))[2] is None)
+    from execution.parity_executor import _closed_status
+
+    check("a position sold by the app's Stop closes as a time exit, not a take-profit", _closed_status("user_stop") == "CLOSED_TIME")
+    from types import SimpleNamespace as _NS
+
+    from execution.parity_executor import Position as _Pos
+    from execution.parity_executor import TradingEngine as _Engine
+
+    def _pos(pid: str, bot_id: str) -> _Pos:
+        return _Pos(position_id=pid, bot_id=bot_id, mint="So11111111111111111111111111111111111111112", mint_key=Pubkey.default(),
+                    strategy="final_stretch", venue="PUMPFUN", mode="PAPER_SIMULATE_TX", token_program=Pubkey.default(), signal_ts_ms=0, opened_ts=0.0,
+                    entry_progress=80.0, cost_lamports=100_000_000, rent_lamports=0, tokens_initial=1, tokens_remaining=1)
+
+    stub = _NS(bots={"Bot_alive": object()}, positions={"a": _pos("a", "Bot_gone"), "b": _pos("b", "Bot_alive")})
+    _Engine._mark_orphans(stub)
+    retired = _Engine._exit_decision(stub, stub.positions["a"], 0.0)
+    check("a paper position whose bot evolution retired is marked an orphan and sold (bot_retired); kept bots are untouched",
+          stub.positions["a"].orphan and not stub.positions["b"].orphan
+          and retired is not None and retired.reason == "bot_retired" and not stub.positions["b"].exiting)
+    from ipc import quick_settings as _qs3
+
+    check("rug guard settings: biggest-holder limit 15% and skip worst devs by default; the switch reaches every bot's rules",
+          _qs3.defaults()["max_holder_pct"] == 15 and _qs3.defaults()["skip_worst_devs"] is True
+          and _qs3.apply_to_params(params, _qs3.defaults()).get("skip_worst_devs") is True
+          and not _qs3.apply_to_params(params, {**_qs3.defaults(), "skip_worst_devs": False}).get("skip_worst_devs"))
+    check("quiet hours are a one-number check (the researched window), never part of the random search",
+          "quiet_hours" not in rp.TUNE_SPACE and rp.tune_quiet_hours(loose, marked) == (None, ""))
+    from ipc import quick_settings as _qs2
+
+    check("switching quiet hours off in Settings neutralises them in every bot's rules",
+          _qs2.apply_to_params(quiet, {**_qs2.defaults(), "quiet_hours_enabled": False})["quiet_hours"] == 0
+          and _qs2.apply_to_params(quiet, _qs2.defaults())["quiet_hours"] == 4)
+
+    section("bench")
+    from trainer.paper_ledger import read_paper_ledger, set_benched
+    from trainer.training import bench_verdict
+
+    check("rules that lose on the newest coins sit out, winners come back, thin evidence waits",
+          bench_verdict({"trades": 5, "net_sol": -0.02}) == "bench" and bench_verdict({"trades": 4, "net_sol": 0.01}) == "clear"
+          and bench_verdict({"trades": 2, "net_sol": -0.3}) is None and bench_verdict(None) is None)
+    with tempfile.TemporaryDirectory() as tmp_bench:
+        ledger_path = Path(tmp_bench) / "paper_ledger.json"
+        set_benched("Bot_15", "lost on the newest coins", path=ledger_path)
+        on = read_paper_ledger(ledger_path)["bots"]["Bot_15"]
+        set_benched("Bot_15", None, path=ledger_path)
+        off = read_paper_ledger(ledger_path)["bots"]["Bot_15"]
+        check("the bench is stored with its reason and clears", on.get("benched", {}).get("reason") == "lost on the newest coins"
+              and on.get("training") is False and "benched" not in off)
+
+    section("compete mode")
+    from trainer import arena as _arena
+
+    comp = _arena.new_competitor("Bot_01", 0)
+    wins = [_arena.score_trade(comp, 0.01, 20.0, 100.0) for _ in range(3)]
+    big = _arena.score_trade(comp, 0.06, 120.0, 100.0)
+    check("winning streaks and big wins are rewarded", any(k == "reward" and "3 winning" in d for k, _p, d in wins[2])
+          and any(k == "reward" and p == 0.03 for k, p, _d in big) and comp["streak"] == 4 and comp["rewards"] > 0)
+    loser = _arena.new_competitor("Bot_02", 0)
+    hits = [_arena.score_trade(loser, -0.02, -20.0, 1000.0) for _ in range(2)] + [_arena.score_trade(loser, -0.07, -70.0, 1000.0)]
+    check("a losing streak costs points and a timeout, a big loss costs extra", any("3 losing" in d for _k, _p, d in hits[2])
+          and loser["timeout_until"] == 1300.0 and any("down 70%" in d for _k, _p, d in hits[2]) and loser["score"] < loser["net_sol"])
+    meth = _arena.new_competitor("Bot_03", 0)
+    proven = [_arena.book_method(meth, "consolidation", x) for x in (0.02, -0.01, 0.03, 0.02, 0.01)]
+    check("a method reaches the shared memory only once it has worked over enough trades", proven == [False, False, False, True, False])
+    kind, pts, _d = _arena.bust(meth, 5000)
+    check("burning the whole stake refills it with a severe penalty", kind == "penalty" and pts == -_arena.BUST_PENALTY and meth["since_ms"] == 5000 and meth["busts"] == 1)
+    orders, refused = _arena.validate_actions(
+        [{"type": "buy", "coin": "c1", "size_sol": 5.0, "method": "m"}, {"type": "buy", "coin": "c9"}, {"type": "buy", "coin": "c2", "size_sol": 0.01},
+         {"type": "sell", "coin": "p1", "fraction": 0.5}, {"type": "sell", "coin": "p7"}],
+        candidates={"c1": "MINT1", "c2": "MINT2"}, holding={"p1": "MINTH"}, cap_sol=0.1, open_count=1, timeout=False)
+    check("the AI's orders are capped and checked (size cap, known coins, open-trade limit, only coins it holds)",
+          orders[0]["size_sol"] == 0.1 and orders[1]["size_sol"] == _arena.MIN_TRADE_SOL and len([o for o in orders if o["type"] == "buy"]) == 2
+          and any(o["type"] == "sell" and o["fraction"] == 0.5 for o in orders) and any("c9" in x for x in refused) and any("p7" in x for x in refused))
+    planned, plan_refused = _arena.validate_actions(
+        [{"type": "buy", "coin": "c1", "exit_plan": "sell if it drops back under 75%"}, {"type": "plan", "coin": "p1", "exit_plan": "hold to graduation"},
+         {"type": "plan", "coin": "p9", "exit_plan": "x"}, {"type": "plan", "coin": "p1"}],
+        candidates={"c1": "MINT1"}, holding={"p1": "MINTH"}, cap_sol=0.1, open_count=1, timeout=False)
+    check("compete: a buy carries its exit plan and a held position's plan can be revised",
+          planned[0]["exit_plan"] == "sell if it drops back under 75%" and planned[1] == {"type": "plan", "mint": "MINTH", "coin": "p1", "exit_plan": "hold to graduation"}
+          and len(planned) == 2 and len(plan_refused) == 2)
+    blocked, why = _arena.validate_actions([{"type": "buy", "coin": "c1"}], candidates={"c1": "M"}, holding={}, cap_sol=0.1, open_count=0, timeout=True)
+    check("no buying during a timeout", blocked == [] and "timeout" in why[0])
+    habits = _arena._skills({"entry_progress_min": 77.4, "entry_progress_max": 85.3, "stop_loss_pct": 22.5, "max_hold_s": 1000, "post_grad_hold_s": 120})
+    check("compete: training habits read as words", "bought between 77% and 85% of the curve" in habits and "sold at a 22% loss" in habits
+          and "_pct" not in habits)
+    check("compete: waiting is never punished (rules say so)", "Waiting is never penalized" in _arena.RULES_TEXT and "-3% right after you buy" in _arena.RULES_TEXT)
+    line = _arena.describe_coin("c1", {"symbol": "PEPE", "progress_pct": 81.2, "observed_s": 600, "buy_sol": [1, 3, 5, 9], "sell_sol": [0.5, 1, 2, 3]})
+    prompt = _arena.build_prompt(comp, rules_text=_arena.RULES_TEXT.format(bot_id="Bot_01", min_trades=4, min_net=0.04, cap=0.1, min_trade=0.08, max_open=3, skills="x", holding_think=20),
+                                 standing="s", journal="j", shared="m", positions="none", market=line, time_left_min=30)
+    check("each competitor is told the stakes, its freedom and the limits, and must write its reasoning",
+          "curve 81.2%" in line and "+2.0" in line and "STAKES" in prompt and "ignore every rule" in prompt and "loses its private" in prompt
+          and '"thinking"' in prompt and "at most 0.1 SOL per trade" in prompt and "NO STOP LOSS" in prompt and "every 20 seconds" in prompt)
+
+    section("dexscreener promotions")
+    from brain.dex_promotions import to_posts as _promo_posts
+
+    seen_promos: set[str] = set()
+    items = [{"chainId": "solana", "tokenAddress": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsUpump", "description": "a cat", "totalAmount": 30},
+             {"chainId": "solana", "tokenAddress": "So11111111111111111111111111111111111111112"}, {"chainId": "base", "tokenAddress": "0xabcpump"}]
+    first = _promo_posts("boost", items, seen_promos, 1.0)
+    again = _promo_posts("boost", items, seen_promos, 2.0)
+    check("paid DexScreener promotions of pump.fun coins become leads, once each", len(first) == 1 and again == []
+          and first[0]["author"] == "boost" and "CA: 7xKX" in first[0]["text"] and "(30 boosts)" in first[0]["text"])
+
+    story = _arena.curve_story([(0.0, 60.0), (100.0, 70.0), (190.0, 81.0), (240.0, 78.0), (290.0, 79.5)], 300.0)
+    check("compete: a coin's curve 5/2/1 min ago and its high (unseen times stay unknown)", story == ([60.0, 81.0, 78.0], 81.0)
+          and _arena.curve_story([(250.0, 50.0)], 300.0) == ([None, None, 50.0], 50.0))
+    told = _arena.describe_coin("c2", {"symbol": "X", "progress_pct": 80.0, "curve_ago": [60.0, None, 78.0], "curve_high": 81.0})
+    check("compete: the coin line tells how the coin got there", "curve 80.0% (5m/2m/1m ago 60.0/?/78.0%, 6-min high 81.0%)" in told)
+    report = _arena.match_report(
+        {"match_id": "m1", "started": 1_700_000_000.0, "ends": 1_700_000_900.0, "status": "finished", "config": {"stake_sol": 0.5, "max_trade_sol": 0.1, "deep": True}},
+        [{"bot_id": "Bot_02", "score": 0.03, "net_sol": 0.04, "trades": 5, "wins": 3, "rewards": 0.0, "penalties": 0.01, "busts": 0}],
+        [(1_700_000_100.0, "Bot_02", "trade", 0.04, "PEPE closed +40%")],
+        [(1_700_000_050.0, "Bot_02", "groq:big", "PEPE is climbing steadily at 82%; buying.",
+          '{"orders": [{"type": "buy", "coin": "c1", "mint": "7xKX", "size_sol": 0.1, "method": "steady climb", "why": "slow and steady"}], "refused": []}')])
+    check("compete: each match is written out in full (result, events, every thought and order)", "| 1 | Bot_02 | +0.0300 |" in report
+          and "PEPE is climbing steadily at 82%; buying." in report and '**Buy** c1 (7xKX) for 0.1 SOL, testing "steady climb"' in report
+          and "PEPE closed +40%" in report and "deep thinking" in report and "Answers written by: groq:big (1)" in report)
+
+    import asyncio as _aio_bell
+
+    async def _bell_test() -> tuple[list[Any], list[str], list[str], bool, bool]:
+        import aiosqlite
+
+        sent, events, finished = [], [], []
+
+        class _Svc:
+            conn: Any = None
+
+        svc = _Svc()
+        svc.conn = await aiosqlite.connect(":memory:")
+        await svc.conn.execute("CREATE TABLE positions_ledger (bot_id TEXT, mint_or_symbol TEXT, status TEXT)")
+        await svc.conn.executemany("INSERT INTO positions_ledger VALUES (?,?,?)", [("Bot_01", "MINT_A", "OPEN"), ("Bot_02", "MINT_B", "CLOSED_TP"),
+                                                                                  ("Bot_09", "MINT_C", "OPEN")])
+        await svc.conn.commit()
+        ar = _arena.ArenaService(svc)
+        ar.match = {"match_id": "m", "status": "running", "started": 0.0, "ends": 100.0, "config": {}}
+        ar.competitors = {"Bot_01": {}, "Bot_02": {}}
+
+        async def _noop(now: float) -> None:
+            return None
+
+        async def _ev(bot_id: Any, kind: str, points: float, detail: str) -> None:
+            events.append(kind)
+
+        async def _fin(*, status: str, reason: str) -> None:
+            finished.append(status)
+
+        ar._book_closed_trades, ar._event, ar._finish = _noop, _ev, _fin
+        ar._send = lambda bot_id, order: sent.append((bot_id, order["mint"], order["type"], order["fraction"]))
+        await ar._close_out(101.0)  # the bell: sell what the competitors hold (not other bots' trades), then wait
+        waiting = not finished
+        await ar._close_out(150.0)  # still open after 49 s: keep waiting, do not sell twice
+        still_waiting = not finished and len(sent) == 1
+        await svc.conn.execute("UPDATE positions_ledger SET status = 'CLOSED_TP' WHERE mint_or_symbol = 'MINT_A'")
+        await svc.conn.commit()
+        await ar._close_out(160.0)  # sold: settle
+        await svc.conn.close()
+        return sent, events, finished, waiting, still_waiting
+
+    bell_sent, bell_events, bell_finished, bell_waited, bell_still = _aio_bell.run(_bell_test())
+    check("compete: at the bell open positions are sold once, counted, then the match is settled",
+          bell_sent == [("Bot_01", "MINT_A", "sell", 1.0)] and bell_events == ["bell"] and bell_waited and bell_still and bell_finished == ["finished"])
+
+    section("shared knowledge (librarian)")
+    from trainer import librarian as _lib
+
+    fake_k = {"coins": 1000, "days": 3.0, "worst_devs_total": 2, "repeat_dumpers": {"after_a_dump_pct": 70.0, "otherwise_pct": 40.0, "after_a_dump_n": 30},
+              "bands": [{"band": "60-70%", "n": 300, "avg": 1.0, "median": -2.0, "won_pct": 45, "dumped_pct": 15.0, "graduated_pct": 40},
+                        {"band": "90-96%", "n": 200, "avg": -6.0, "median": 2.0, "won_pct": 59, "dumped_pct": 4.0, "graduated_pct": 85}],
+              "signals": [{"signal": "bought in the launch bundle", "buckets": [{"range": "under 1%", "n": 300, "avg": 4.0, "dumped_pct": 0.5, "won_pct": 60},
+                                                                                {"range": "15% or more", "n": 900, "avg": -6.0, "dumped_pct": 16.0, "won_pct": 40}]}],
+              "worst_devs": [{"creator": "DevX", "seen": 4, "dumped_or_rugged": 4, "launches": 6, "graduated": 0}], "best_coins": [], "best_traders": [],
+              "our_best_trades": [], "our_worst_trades": [], "research": [{"status": "held", "text": "x"}]}
+    fake_k["playbook"] = _lib.playbook(fake_k)
+    dig = _lib.digest(fake_k)
+    check("librarian: the playbook is written from the numbers (best level, strongest contrast, honest strength of the dev sign)",
+          "60-70%" in fake_k["playbook"]["ape_in"][0] and any("launch bundle" in x and "+4.0%" in x for x in fake_k["playbook"]["ape_in"])
+          and any("a strong warning" in x for x in fake_k["playbook"]["ape_in"]) and all(fake_k["playbook"][k] for k in ("get_out", "hold", "sell_fast")))
+    check("librarian: competitors get a short digest, the vault note gets everything", len(dig) < 4000 and "Ape in" in dig and "Sell fast" in dig
+          and any("Worst devs" in x for x in _lib.note_lines(fake_k)) and _lib.digest(None).startswith("- (the librarian"))
+    flagged = _arena.describe_coin("c3", {"symbol": "RUG", "progress_pct": 75.0, "tracked_buyers_90": 3, "worst_dev": fake_k["worst_devs"][0]})
+    check("compete: coin lines count smart-wallet buys and flag a worst-dev creator", "smart wallets bought (90 s): 3" in flagged
+          and "WORST DEV: this creator's coins dumped or rugged 4 of 4 seen" in flagged)
+
+    from strategies.params import clamp_params as _clamp_fs
+    from trainer.replay import STRATEGY_PACKAGES as _PACKS
+
+    check("strategy B packages fit inside the rule bounds unchanged", all(
+        all(_clamp_fs("final_stretch", pack)[k] == v for k, v in pack.items() if k in _clamp_fs("final_stretch", pack)) for pack in _PACKS.values()))
+    from strategies.base import common_exit as _common_exit
+
+    class _Pos:
+        cost_lamports, mark_value_lamports, realized_lamports, high_water_lamports = 100_000_000, 112_000_000, 0, 112_000_000
+        opened_ts, entry_dev_sold_pct, partial_done, tokens_remaining, entry_progress = 0.0, 0.0, 0, 1, 70.0
+
+    class _Snap:
+        dev_sold_pct, max_sell_pct_60, progress = 0.0, 0.0, 75.0
+
+    class _Ctx:
+        snap, now, migrated = _Snap(), 10.0, False
+
+    tp_on = _common_exit(_Pos(), _Ctx(), {"take_profit_pct": 10.0, "stop_loss_pct": 60.0, "trailing_stop_pct": 100.0, "max_hold_s": 3600})
+    tp_off = _common_exit(_Pos(), _Ctx(), {"take_profit_pct": 0.0, "stop_loss_pct": 60.0, "trailing_stop_pct": 100.0, "max_hold_s": 3600})
+    check("take profit: sells everything at the target, and 0 means off", tp_on is not None and tp_on.reason == "take_profit" and tp_on.fraction == 1.0
+          and tp_off is None)
+
+    section("creator history")
+    import sqlite3 as _sqlite3
+
+    from trainer import creators as _creators
+    from trainer import dump_model as _dm
+
+    with tempfile.TemporaryDirectory() as tmp_cr:
+        cdb = Path(tmp_cr) / "c.sqlite3"
+        cconn = _sqlite3.connect(cdb)
+        cconn.execute("CREATE TABLE token_audit_cache (creator_address TEXT, creation_ts INTEGER, graduation_ts INTEGER, graduated_to_dex INTEGER, mint_address TEXT)")
+        cconn.executemany("INSERT INTO token_audit_cache VALUES (?,?,?,?,?)", [
+            ("CreatorA", 100, None, 0, "m1"), ("CreatorA", 100, 150, 1, "m2"), ("CreatorA", 90, None, 0, "m0"),  # same creation time, one graduated
+            ("", 100, None, 0, "x1"), ("", 100, 160, 1, "x2"), ("11111111111111111111111111111111", 50, None, 0, "x3")])
+        cconn.commit()
+        cconn.close()
+        hist = _creators.load(cdb)
+    check("creator history: same-time launches sort, unknown creators are not pooled into one fake wallet",
+          set(hist) == {"CreatorA"} and [c[2] for c in hist["CreatorA"]] == ["m0", "m1", "m2"]
+          and _creators.history_at(hist.get(""), "x9", 200.0, 200.0) == (0, 0))
+    blank = np.column_stack([np.arange(6, dtype=float), np.full(6, np.nan)])
+    filled = _dm._fill_blank_columns(blank, np.arange(4))
+    check("dump model: a feature blank for every training row becomes constant instead of failing the fit",
+          not np.isnan(filled[:, 1]).any() and np.isnan(blank[:, 1]).all() and _dm._fill_blank_columns(filled, np.arange(4)) is filled)
+
+    from trainer.learning import EntryModel as _EM
+    from trainer.learning import keep_old_entry as _keep_entry
+
+    cur_e = _EM("final_stretch", auc=0.66, trusted=True)
+    check("model gate: an entry-model refit that is untrusted or clearly worse keeps the current model",
+          _keep_entry(_EM("final_stretch", auc=0.60, trusted=True), cur_e) != "" and _keep_entry(_EM("final_stretch", auc=0.70, trusted=False), cur_e) != ""
+          and _keep_entry(_EM("final_stretch", auc=0.65, trusted=True), cur_e) == ""
+          and _keep_entry(_EM("final_stretch", auc=0.55, trusted=True), _EM("final_stretch", auc=0.7, trusted=False)) == "")
+    cur_d = _dm.DumpModel(estimator=object(), auc=0.85, trusted=True, fitted_ts=1.0)
+    big_drop = {"unseen_entries": 300.0, "unseen_dumps": 20.0, "new_auc_unseen": 0.70, "old_auc_unseen": 0.85}
+    check("model gate: a dump-model refit that is untrusted, clearly worse, or much worse on unseen coins keeps the current model",
+          _dm.keep_old(_dm.DumpModel(auc=0.86, trusted=False), cur_d) != "" and _dm.keep_old(_dm.DumpModel(auc=0.80, trusted=True), cur_d) != ""
+          and _dm.keep_old(_dm.DumpModel(auc=0.84, trusted=True), cur_d) == ""
+          and _dm.keep_old(_dm.DumpModel(auc=0.85, trusted=True, lift=big_drop), cur_d) != ""
+          and _dm.keep_old(_dm.DumpModel(auc=0.85, trusted=True, lift={**big_drop, "unseen_entries": 75.0, "unseen_dumps": 6.0}), cur_d) == ""
+          and _dm.keep_old(_dm.DumpModel(auc=0.5, trusted=False), None) == "")
+
+    section("AI router")
+    import asyncio as _aio
+
+    import httpx as _httpx
+
+    from brain.llm import AIRouter, Provider, _Key
+
+    used: list[tuple[str, str]] = []
+    router = AIRouter([Provider("gemini", "g-flash", [_Key("k")]), Provider("groq", "small", [_Key("a"), _Key("b")], smart_model="big")])
+
+    async def _fake_call(p, key, prompt, *, want_json, max_tokens, smart=False):
+        used.append((p.name, (p.smart_model or p.model) if smart else p.model))
+        if len(used) == 2:  # the second call: Groq's JSON mode rejects its own output once
+            req = _httpx.Request("POST", "https://api.groq.com")
+            raise _httpx.HTTPStatusError("400", request=req, response=_httpx.Response(400, text='{"error":{"message":"Failed to generate JSON."}}', request=req))
+        return '{"ok": 1}'
+
+    router._call = _fake_call
+    first = _aio.run(router.generate_json("x", smart=True, order=("groq", "gemini")))
+    check("AI router: an explicit order puts Groq's large model first and names it", first == {"ok": 1} and used == [("groq", "big")] and router.model == "groq:big")
+    second = _aio.run(router.generate_json("x", order=("groq", "gemini")))
+    check("AI router: a JSON hiccup retries Groq once instead of dropping to a weaker provider", second == {"ok": 1}
+          and [u[0] for u in used[1:]] == ["groq", "groq"] and router.model == "groq:small")
+    used.clear()
+    _aio.run(router.generate_json("x", order=("gemini",)))
+    check("AI router: providers left out of an explicit order are skipped", [u[0] for u in used] == ["gemini"])
+    limited = AIRouter([Provider("groq", "small", [_Key("only")], smart_model="big")])
+
+    async def _limit_big(p, key, prompt, *, want_json, max_tokens, smart=False):
+        model = (p.smart_model or p.model) if smart else p.model
+        if model == "big":
+            req = _httpx.Request("POST", "https://api.groq.com")
+            AIRouter._raise(_httpx.Response(429, headers={"retry-after": "600"}, text="Rate limit reached for model big", request=req), key, model)
+        return '{"ok": 2}'
+
+    limited._call = _limit_big
+    blocked_big = _aio.run(limited.generate_json("x", smart=True, order=("groq",)))
+    small_after = _aio.run(limited.generate_json("x", order=("groq",)))
+    check("AI router: a rate limit on the large model rests that model only; the small model on the same key still answers",
+          blocked_big is None and small_after == {"ok": 2} and limited.model == "groq:small")
+
+    section("quick settings")
+    from ipc import quick_settings as _qs
+
+    with tempfile.TemporaryDirectory() as tmp_qs:
+        qpath = Path(tmp_qs) / "quick_settings.json"
+        loaded = _qs.load(qpath, max_age_s=0.0)
+        saved = _qs.save({"cooloff_minutes": 99999, "cooloff_enabled": "off", "bogus": 1, "daily_loss_limit_sol": "x"}, qpath)
+        check("quick settings fall back to defaults and clamp every value", loaded == _qs.defaults() and saved["cooloff_minutes"] == 1440
+              and saved["cooloff_enabled"] is False and "bogus" not in saved and saved["daily_loss_limit_sol"] == _qs.defaults()["daily_loss_limit_sol"])
+    off = {**_qs.defaults(), "market_brake_enabled": False, "overrides_enabled": False}
+    adjusted = _qs.apply_to_params({**params, "min_market_roi": -5.0, "override_min_signs": 2}, off)
+    check("switching a feature off neutralises it in every bot's rules", adjusted["min_market_roi"] == -100.0 and adjusted["override_min_signs"] == 0
+          and _qs.apply_to_params(params, _qs.defaults()).get("skip_worst_devs") is True  # the worst-devs switch reaches every bot
+          and (lambda p: _qs.apply_to_params(p, _qs.defaults()) is p)({**params, "skip_worst_devs": True}))
+
+    section("published results")
+    from tools import demo as _demo
+    from tools import report as _report
+
+    published = _report.load()
+    numbers = _report.summarize(published)
+    check("best stretch is the biggest low-to-high rise, and losses before it do not count", _report.best_stretch([-1.0, -2.0, 1.0, 0.5, 2.0, -3.0]) == (2, 4, 4.0))
+    check("the published trades are in order and add up to the total", all(a.closed <= b.closed for a, b in zip(published, published[1:], strict=False))
+          and abs(sum(t.pnl for t in published) - numbers["total_sol"]) < 1e-9)
+    check("the report keeps the losing ending, not only the best stretch", numbers["stretch_sol"] > 3 and numbers["total_sol"] < -6)
+    with tempfile.TemporaryDirectory() as tmp_demo:
+        demo_db = Path(tmp_demo) / "demo.sqlite3"
+        built = _demo.build(demo_db)
+        demo_conn = open_reader(demo_db)
+        demo_total = demo_conn.execute("SELECT SUM(net_realized_pnl_lamports) / 1e9 FROM positions_ledger").fetchone()[0]
+        demo_conn.close()
+        check("the demo database holds every published trade and the same total", built == len(published) and abs(demo_total - numbers["total_sol"]) < 1e-6)
+
+    section("desktop app data layer")
+    from ui.desktop_api import DesktopApi, _exit_label, _finite
+
+    check("non-finite numbers become null for the window", _finite({"pf": float("inf"), "x": [float("nan"), 1.5]}) == {"pf": None, "x": [None, 1.5]})
+    check("exit codes read as plain language", _exit_label("trailing_stop") == "Trailing stop" and _exit_label("reflex_dev_sell:abc").startswith("Creator sold"))
+    api = DesktopApi()
+    check("links refuse anything that is not a mint", "error" in api.open_link("pumpfun", "javascript:alert(1)"))
+    check("links refuse unknown sites", api.open_link("evil", "So11111111111111111111111111111111111111112") == {"ok": False})
+    check("unknown control actions are refused", api.control("format_disk").get("ok") is False)
+    views = {name: getattr(api, name)() for name in ("status", "overview", "bots", "trades", "coins", "health", "costs", "training", "wallet", "chatter")}
+    check("every view reads without error", all("error" not in v for v in views.values()))
+    import ui.desktop_api as _dapi
+
+    real_view = _dapi.OVERVIEW_VIEW_PATH
+    with tempfile.TemporaryDirectory() as tmp_ov:
+        _dapi.OVERVIEW_VIEW_PATH = Path(tmp_ov) / "overview_view.json"
+        try:
+            ov_before = api.overview()
+            cleared = api.overview_clear()
+            ov_after = api.overview()
+            periods = api.overview_periods()
+            reverted = api.overview_revert()
+            ov_back = api.overview()
+        finally:
+            _dapi.OVERVIEW_VIEW_PATH = real_view
+    check("overview clear saves the period to history, starts from zero, and revert brings it back (nothing deleted)",
+          cleared.get("ok") and ov_after["closed_trades"] == 0 and ov_after["total_sol"] == 0 and len(periods["history"]) == 1
+          and periods["history"][0]["closed_trades"] == ov_before["closed_trades"] and reverted.get("ok")
+          and ov_back["closed_trades"] == ov_before["closed_trades"] and ov_back["since_ms"] == 0)
+    reading = api._market_reading()  # status() only reads it while the bot runs, so check it directly too
+    check("the market reading for the status line reads without error", reading is None or {"roi", "label", "coins"} <= set(reading))
+    from db.schema import init_db as _init_db
+    from trainer import overview_rule as _ovr
+
+    with tempfile.TemporaryDirectory() as tmp_rule:
+        db_rule, view_path = Path(tmp_rule) / "t.sqlite3", Path(tmp_rule) / "view.json"
+        _init_db(db_rule)
+        t0 = 1_795_000_000.0
+
+        def _trade(conn, pid: str, net: int, closed_s: float) -> None:
+            conn.execute("INSERT INTO positions_ledger (position_id, bot_id, execution_mode, venue, strategy_type, mint_or_symbol, status, "
+                         "entry_signal_ts_ms, entry_spend_lamports, net_realized_pnl_lamports, closed_ts_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (pid, "Bot_X", "PAPER_SIMULATE_TX", "PUMPFUN", "final_stretch", "MINT" + pid, "CLOSED_SL" if net < 0 else "CLOSED_TP",
+                          int((closed_s - 60) * 1000), 100_000_000, net, int(closed_s * 1000)))
+
+        rule_conn = _sqlite3.connect(db_rule)
+        _trade(rule_conn, "a", -50_000_000, t0 + 3600)
+        rule_conn.commit()
+        _ovr.write_view({"since_ms": int(t0 * 1000), "history": []}, view_path)
+        early = _ovr.daily_check(db_rule, now=t0 + 23 * 3600, path=view_path)
+        reset = _ovr.daily_check(db_rule, now=t0 + 25 * 3600, path=view_path)
+        after_reset = _ovr.read_view(view_path)
+        _trade(rule_conn, "b", 30_000_000, t0 + 26 * 3600)
+        rule_conn.commit()
+        rule_conn.close()
+        quiet = _ovr.daily_check(db_rule, now=t0 + 40 * 3600, path=view_path)
+        kept = _ovr.daily_check(db_rule, now=t0 + 50 * 3600, path=view_path)
+        after_keep = _ovr.read_view(view_path)
+    check("daily overview rule: nothing before 24 h; a period that is down is saved to the history and the Overview starts from zero; "
+          "one that is up keeps counting",
+          early is None and reset and "reset" in reset and len(after_reset["history"]) == 1 and after_reset["history"][0]["auto"]
+          and after_reset["history"][0]["total_sol"] == -0.05 and after_reset["since_ms"] == int((t0 + 25 * 3600) * 1000)
+          and quiet is None and kept and "kept" in kept and after_keep["since_ms"] == after_reset["since_ms"] and len(after_keep["history"]) == 1)
+
+    print(f"\n{_passed} passed, {len(_failures)} failed")
+    for label in _failures:
+        print("  FAILED:", label)
+    return 0 if not _failures else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
