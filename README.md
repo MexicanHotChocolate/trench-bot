@@ -17,11 +17,23 @@ I ran it for two weeks in November 2026, about $7 a trade.
 
 1,847 trades on 1,006 coins, and 34% of them won.
 
-It was already down about 4 SOL when the good run started, so it never got above zero overall. For two and a half days it looked great, and then it gave it all back. When I went through the trades I found out why:
+It was already down about 4 SOL when the good run started, so it never got above zero overall.
 
-- **One coin made 2.52 of that 3.24 SOL.** Without it the best stretch was only +0.72. It was mostly one lucky hit, not a bot that had it figured out.
-- **The money comes from holding coins through "graduation"** (when a coin gets big enough to move to a real exchange). That made +27.3 SOL.
-- **Stop losses ate most of it.** They lost 22 SOL. A lot of these coins crash so fast that the price is already gone by the time the bot sells.
+### Why it went up
+
+Most of the profit comes from coins that "graduate", which is when a coin gets big enough to move to a real exchange.
+
+- Right before the good run I made the bots wait until a coin was further along before buying. After that, 39% of trades made it to graduation, up from 17%. I can't prove the rule did it, but the timing matches.
+- Those coins also paid really well during those days, about +0.079 SOL each.
+- **One coin made 2.52 of the 3.24 SOL.** Without it the good run was only +0.72. So a lot of it was luck.
+
+### Why it went back down
+
+- The bots kept picking about as well as before (36% still graduated), but each one paid a lot less, about +0.045 SOL.
+- The losses didn't shrink. About 1 in 4 trades hit the stop loss, both during the good run and after it, and a stop loss cost around 58% of the trade on average. These coins crash so fast that the price is already gone by the time the bot sells.
+- With wins and losses that size it needs to win about 38% of the time to break even. It won 34%.
+
+So the bot didn't really break. It only makes money when the market is hot, and I don't have a fix for that yet.
 
 All the trades are in [`results/paper_trades.csv`](results/paper_trades.csv), including the bad ones. You can check my numbers yourself:
 
@@ -82,6 +94,14 @@ python -m tests.offline_checks
 ```
 
 157 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+
+## Known problems
+
+- It loses money overall. See above
+- Selling can fail and retry for a while, mostly on tiny or quiet coins. I saw it happen while testing
+- It can't see a group of small wallets that all dump together, and that's behind a lot of the big losses
+- The wallet copying bots barely traded, so I don't know if that idea works
+- Two weeks is a short test, and I've only run it on my own PC
 
 ## Please don't use this to trade real money
 
