@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:; connect-src 'none'">
+<title>Trench Bot</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-overview" viewBox="0 0 16 16"><path d="M2 12.5 6 8.5l2.5 2.5L14 5.5"/><path d="M10.5 5.5H14V9"/></symbol>
+  <symbol id="i-bots" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></symbol>
+  <symbol id="i-trades" viewBox="0 0 16 16"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8"/><path d="M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></symbol>
+  <symbol id="i-coins" viewBox="0 0 16 16"><ellipse cx="8" cy="4.5" rx="5" ry="2"/><path d="M3 4.5v3.5c0 1.1 2.2 2 5 2s5-.9 5-2V4.5"/><path d="M3 8v3.5c0 1.1 2.2 2 5 2s5-.9 5-2V8"/></symbol>
+  <symbol id="i-health" viewBox="0 0 16 16"><path d="M1.5 8.5h3l1.5-4 3 8 1.5-4h4"/></symbol>
+  <symbol id="i-costs" viewBox="0 0 16 16"><path d="M3.5 1.5h9v13l-2-1.2-2.5 1.2-2.5-1.2-2 1.2z"/><path d="M6 5.5h4M6 8.5h4"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 16 16"><path d="M6 3.5v9M10 3.5v9"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.2v9.6L12.5 8z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-external" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7"/><path d="M13.5 2.5 7.5 8.5"/><path d="M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.5 4a1 1 0 0 1 1-1h3.5l1.5 1.5h6a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 16 16"><path d="M4.5 8h7"/></symbol>
+  <symbol id="i-thinking" viewBox="0 0 16 16"><path d="M2.5 4h6M2.5 8h4.5M2.5 12h6"/><path d="M10 8.5l1.6 1.6 2.9-3.6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 16 16"><path d="M2.5 4.5h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h8"/><path d="M10.5 9h3"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 16 16"><path d="M3 5l3 3-3 3M8 11.5h5"/></symbol>
+  <symbol id="i-training" viewBox="0 0 16 16"><path d="M13.2 8.6A5.2 5.2 0 1 1 11.6 4"/><path d="M12.2 1.8v2.9H9.3"/><path d="M6 8.3l1.5 1.5 2.7-3"/></symbol>
+  <symbol id="i-team" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="2"/><circle cx="11" cy="5.5" r="2"/><path d="M1.5 13c.4-2.3 1.8-3.5 3.5-3.5s3.1 1.2 3.5 3.5"/><path d="M7.5 13c.4-2.3 1.8-3.5 3.5-3.5s3.1 1.2 3.5 3.5"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 16 16"><path d="M5 2.5h6v3.2a3 3 0 0 1-6 0z"/><path d="M5 3.5H2.8a2.2 2.2 0 0 0 2.4 2.6M11 3.5h2.2a2.2 2.2 0 0 1-2.4 2.6"/><path d="M8 8.7v2.6M5.5 13.5h5M6.3 13.5c0-1.2.7-2.2 1.7-2.2s1.7 1 1.7 2.2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></symbol>
+  <symbol id="i-export" viewBox="0 0 16 16"><path d="M8 2.5v8M4.8 5.7 8 2.5l3.2 3.2"/><path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15.5 7 9l3.5 3.5L18 4"/></svg>
+      <span>Trench Bot</span>
+    </div>
+
+    <div class="runstate" id="runstate" aria-live="polite">
+      <div class="runstate-line"><span class="dot" id="state-dot"></span><strong id="state-label">Connecting</strong></div>
+      <p id="state-detail">Reading the ledger</p>
+    </div>
+
+    <nav class="nav" aria-label="Sections">
+      <a href="#overview" data-view="overview"><svg><use href="#i-overview"/></svg><span>Overview</span><em data-count="overview"></em></a>
+      <a href="#thinking" data-view="thinking"><svg><use href="#i-thinking"/></svg><span>Thinking</span><em data-count="thinking"></em></a>
+      <a href="#team" data-view="team"><svg><use href="#i-team"/></svg><span>Team</span><em data-count="team"></em></a>
+      <a href="#training" data-view="training"><svg><use href="#i-training"/></svg><span>Training</span><em data-count="training"></em></a>
+      <a href="#compete" data-view="compete"><svg><use href="#i-trophy"/></svg><span>Compete</span><em data-count="compete"></em></a>
+      <a href="#wallet" data-view="wallet"><svg><use href="#i-wallet"/></svg><span>Wallet</span><em data-count="wallet"></em></a>
+      <a href="#terminal" data-view="terminal"><svg><use href="#i-terminal"/></svg><span>Terminal</span><em data-count="terminal"></em></a>
+      <a href="#bots" data-view="bots"><svg><use href="#i-bots"/></svg><span>Bots</span><em data-count="bots"></em></a>
+      <a href="#trades" data-view="trades"><svg><use href="#i-trades"/></svg><span>Trades</span><em data-count="trades"></em></a>
+      <a href="#coins" data-view="coins"><svg><use href="#i-coins"/></svg><span>Coins</span><em data-count="coins"></em></a>
+      <a href="#health" data-view="health"><svg><use href="#i-health"/></svg><span>Health</span><em data-count="health"></em></a>
+      <a href="#costs" data-view="costs"><svg><use href="#i-costs"/></svg><span>Costs</span><em data-count="costs"></em></a>
+      <a href="#settings" data-view="settings"><svg><use href="#i-settings"/></svg><span>Settings</span><em data-count="settings"></em></a>
+    </nav>
+
+    <div class="controls">
+      <div class="control-row" id="controls"></div>
+      <p class="control-msg" id="control-msg" aria-live="polite"></p>
+      <p class="mode-note" id="mode-note">Paper mode. No SOL is spent.</p>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <section class="view" id="view-overview" data-view="overview">
+      <header class="view-head"><h1>Overview</h1><span class="view-meta" id="ov-updated"></span></header>
+      <div id="ov-compete"></div>
+      <div class="ov-grid">
+        <div class="ov-main">
+          <div class="headline">
+            <div class="headline-value" id="ov-total">0.0000 SOL</div>
+            <div class="headline-sub"><span id="ov-change"></span><span class="muted" id="ov-change-label"></span></div>
+            <p class="headline-caption" id="ov-caption">Paper profit across all bots, after every fee</p>
+            <div class="headline-actions" id="ov-reset"></div>
+          </div>
+          <div class="chart" id="ov-chart" role="img" aria-label="Cumulative paper profit"></div>
+          <div class="ranges" role="tablist" aria-label="Chart range">
+            <button role="tab" data-range="1d">1D</button>
+            <button role="tab" data-range="1w">1W</button>
+            <button role="tab" data-range="1m">1M</button>
+            <button role="tab" data-range="all" aria-selected="true">All</button>
+          </div>
+          <dl class="stats" id="ov-stats"></dl>
+          <div class="block">
+            <div class="block-head"><h2>Profit by bot</h2><a href="#ov-bots" class="link" data-scroll="ov-bots">Each bot in depth</a></div>
+            <div id="ov-pbars"></div>
+          </div>
+          <div class="block">
+            <div class="block-head"><h2>Bot chatter</h2><span class="view-meta" id="ov-chat-meta"></span></div>
+            <div class="chat" id="ov-chat" tabindex="0" aria-live="off" aria-label="What the bots are checking, buying, selling and learning"></div>
+          </div>
+          <div class="block">
+            <div class="block-head"><h2>Right now</h2><span class="view-meta" id="ov-live-meta"></span></div>
+            <div id="ov-live"></div>
+          </div>
+          <div class="block">
+            <div class="block-head"><h2>Recent trades</h2><a href="#trades" class="link">All trades</a></div>
+            <div id="ov-trades"></div>
+          </div>
+        </div>
+        <div class="ov-side">
+          <div class="block">
+            <div class="block-head"><h2>Leading bots</h2><a href="#bots" class="link">Leaderboard</a></div>
+            <ol class="leaders" id="ov-leaders"></ol>
+          </div>
+          <div class="block">
+            <div class="block-head"><h2>Activity</h2></div>
+            <ol class="feed" id="ov-feed"></ol>
+          </div>
+        </div>
+      </div>
+      <div class="block ov-bots">
+        <div class="block-head"><h2>Each bot in depth</h2><span class="view-meta" id="ov-bots-meta"></span></div>
+        <div id="ov-bots"></div>
+      </div>
+      <div class="viz-tip" id="viz-tip" role="tooltip" hidden></div>
+    </section>
+
+    <section class="view" id="view-thinking" data-view="thinking" hidden>
+      <header class="view-head"><h1>Thinking</h1><div class="head-actions"><span class="view-meta" id="thinking-meta"></span><button class="btn small" id="export-thinking"><svg aria-hidden="true"><use href="#i-export"/></svg>Export as Markdown</button></div></header>
+      <p class="lede">Every coin that gets near a trade is checked against all twenty bots. Each line shows how many of a bot's entry rules pass and the first rule that blocked it. The export saves the rules, the closest calls and every skip into one file you can hand over for a targeted fix.</p>
+      <h2 class="section-title">Closest to a trade right now</h2>
+      <div class="table-wrap" id="thinking-closest"></div>
+      <div class="tabs" role="tablist" aria-label="Filter the decision log" style="margin-top:28px">
+        <button role="tab" data-tfilter="all" aria-selected="true">Everything</button>
+        <button role="tab" data-tfilter="check">Coin checks</button>
+        <button role="tab" data-tfilter="signal">Signals</button>
+        <button role="tab" data-tfilter="skip">Skipped</button>
+        <button role="tab" data-tfilter="learning">Learning</button>
+        <button role="tab" data-tfilter="trades">Buys and sells</button>
+      </div>
+      <ol class="feed decisions" id="thinking-feed"></ol>
+    </section>
+
+    <section class="view" id="view-team" data-view="team" hidden>
+      <header class="view-head"><h1>Team</h1><span class="view-meta" id="team-meta"></span></header>
+      <p class="lede">Every job in the bot and who does it. Snipers act on hard rules, instantly: nothing votes on a trade. Detectives, researchers and mathematicians give their read on every coin a sniper takes; their reads are judged later against what the coin did, and the reads that prove right become hard rules in training. Several bots share each job so they can be compared.</p>
+      <div id="team-body"></div>
+    </section>
+
+    <section class="view" id="view-training" data-view="training" hidden>
+      <header class="view-head"><h1>Training</h1><div class="head-actions"><span class="view-meta" id="training-meta"></span></div></header>
+      <p class="lede">Each bot gets its own share of the paper wallet. When a bot uses its share up, it stops trading, replays every recorded coin to find out why it lost, searches better rules and keeps them only if they also win on coins the search never saw. Then its share resets and it trades again. If the whole wallet runs low, every bot trains and the wallet starts fresh. Every trade stays in the history.</p>
+      <div class="train-controls">
+        <div class="train-control"><button class="btn" data-action="train_now">Train every bot now</button>
+          <p>Every bot pauses, replays every recorded coin, tries the research lessons and hundreds of rule changes, keeps only the changes that also win on coins it never saw, refits the models, then trades again. A few minutes.</p></div>
+        <div class="train-control"><button class="btn" data-action="retrain_models">Retrain the models</button>
+          <p>Refits the shared models from every recorded coin and trade: the dump-risk model, the win-odds models and the market reading. Bots keep trading and use the new models within seconds.</p></div>
+        <div class="train-control"><button class="btn" data-action="evolve">Breed new bots</button>
+          <p>Evolution: the weakest bots on the leaderboard are replaced by mutated copies of the strongest. It also runs every night on its own.</p></div>
+        <div class="train-control"><button class="btn" data-confirm="reset_wallet" data-confirm-label="Click again: train, then reset the paper wallet">Reset paper wallet</button>
+          <p>Every bot trains, then the paper wallet starts over at 1 SOL with fresh shares. The trade history is kept.</p></div>
+      </div>
+      <div id="training-body"></div>
+    </section>
+
+    <section class="view" id="view-compete" data-view="compete" hidden>
+      <header class="view-head"><h1>Compete</h1><div class="head-actions"><span class="view-meta" id="compete-meta"></span></div></header>
+      <p class="lede">A timed match between 2 to 4 AI traders, each on its own. Only here may they ignore their training rules: every competitor reads the live coins, its own journal and the team's shared memory, decides each trade itself and writes out its reasoning. There is no stop loss and no automatic exit: they decide every sell themselves (self-discovery). Only a coin that graduates is sold by the engine, after the competitor's post-graduation hold, and at the end every open position is sold and counted. Each finished match is saved in full, every thought included, to memory/Compete in the project folder. When a match ends every model retrains and recalibrates, and a refit is kept only if it is not worse than the model it would replace. The stakes are real. Profit scores. Winning streaks and big wins earn bonuses. Losing streaks and big losses cost points and a timeout. Burning the whole stake refills it with a heavy penalty. A method reaches the shared memory only once it has made money over several trades. The winner's proven methods become lessons for every training bot, and the last place loses its private journal. While a match runs, training and the helper bots pause.</p>
+      <div id="compete-body"></div>
+    </section>
+
+    <section class="view" id="view-settings" data-view="settings" hidden>
+      <header class="view-head"><h1>Settings</h1><div class="head-actions"><span class="view-meta" id="settings-meta"></span></div></header>
+      <p class="lede">Quick switches for how the bots trade. Changes apply to the running bot within a few seconds, no restart needed. Every value is range-checked, and "Back to defaults" restores the tested settings.</p>
+      <div id="settings-body"></div>
+    </section>
+
+    <section class="view" id="view-wallet" data-view="wallet" hidden>
+      <header class="view-head"><h1>Wallet</h1><span class="view-meta" id="wallet-meta"></span></header>
+      <div id="wallet-body"></div>
+    </section>
+
+    <section class="view view-terminal" id="view-terminal" data-view="terminal" hidden>
+      <header class="view-head"><h1>Terminal</h1><div class="head-actions"><span class="view-meta" id="terminal-meta"></span></div></header>
+      <div class="tabs" role="tablist" aria-label="Filter the terminal">
+        <button role="tab" data-term="all" aria-selected="true">Everything</button>
+        <button role="tab" data-term="ai">AI</button>
+        <button role="tab" data-term="trade">Trades</button>
+        <button role="tab" data-term="check">Checks</button>
+        <button role="tab" data-term="problem">Problems</button>
+      </div>
+      <div class="term" id="term" tabindex="0" aria-live="off"></div>
+    </section>
+
+    <section class="view" id="view-bots" data-view="bots" hidden>
+      <header class="view-head"><h1>Bots</h1><span class="view-meta" id="bots-meta"></span></header>
+      <p class="lede">Twenty strategy variants trade the same coins on paper. Each night the weakest are replaced by mutations of the strongest. A bot passes the gate only after seven checks on trades it was never tuned on.</p>
+      <div id="bots-compete"></div>
+      <div class="table-wrap" id="bots-table"></div>
+    </section>
+
+    <section class="view" id="view-trades" data-view="trades" hidden>
+      <header class="view-head"><h1>Trades</h1><span class="view-meta" id="trades-meta"></span></header>
+      <div class="tabs" role="tablist" aria-label="Filter trades">
+        <button role="tab" data-filter="all" aria-selected="true">All</button>
+        <button role="tab" data-filter="open">Open</button>
+        <button role="tab" data-filter="closed">Closed</button>
+        <button role="tab" data-filter="reverted">Reverted</button>
+      </div>
+      <div class="table-wrap" id="trades-table"></div>
+    </section>
+
+    <section class="view" id="view-coins" data-view="coins" hidden>
+      <header class="view-head"><h1>Coins</h1><span class="view-meta" id="coins-meta"></span></header>
+      <p class="lede">Live bonding curves the bot is watching, furthest along first. Holder and bundle figures come from the on-chain audit; inflow and buyers from the trade stream.</p>
+      <div class="table-wrap" id="coins-table"></div>
+    </section>
+
+    <section class="view" id="view-health" data-view="health" hidden>
+      <header class="view-head"><h1>Health</h1><span class="view-meta" id="health-meta"></span></header>
+      <div id="health-body"></div>
+    </section>
+
+    <section class="view" id="view-costs" data-view="costs" hidden>
+      <header class="view-head"><h1>Costs</h1><span class="view-meta" id="costs-meta"></span></header>
+      <div id="costs-body"></div>
+    </section>
+
+    <aside class="drawer" id="drawer" aria-label="Details" hidden>
+      <div class="drawer-head">
+        <h2 id="drawer-title"></h2>
+        <button class="icon-btn" id="drawer-close" aria-label="Close details"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <div class="drawer-body" id="drawer-body"></div>
+    </aside>
+  </main>
+</div>
+
+<div class="tooltip" id="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
