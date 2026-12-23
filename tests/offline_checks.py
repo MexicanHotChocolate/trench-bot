@@ -436,6 +436,49 @@ def main() -> int:
     crew_corpus = rp.Corpus.build([_dc_tape(seen_born, rows=np.where(np.arange(len(rp.COLS)) == rp.COLS.index("crew"), 40.0, seen_born.rows)), winner])
     check("replay: bots stay out of a coin run by a known crew, and coins without that knowledge still train them",
           {t.mint for t in rp.replay_bot(crew_corpus, {**loose, "max_crew_pct": 10.0})} == {"WIN"} and {t.mint for t in rp.replay_bot(crew_corpus, loose)} == {"BORN", "WIN"})
+    owned = rp.Corpus.build([_dc_tape(seen_born, rows=np.where(np.arange(len(rp.COLS)) == rp.COLS.index("top1"), 22.0, seen_born.rows)), winner])
+    check("replay: it refuses the coins the engine's rug guard refuses (one wallet with 15% or more), unless that limit is off",
+          {t.mint for t in rp.replay_bot(owned, loose)} == {"WIN"} and {t.mint for t in rp.replay_bot(owned, {**loose, "max_holder_pct": 100})} == {"BORN", "WIN"}
+          and 0 < seen_born.rows[-1, rp.COLS.index("top1")] < 3)
+    recipe_rules = rp.clamp_for_genome("final_stretch", {**loose, **rp.STRATEGY_PACKAGES["C1"]})
+    check("real-crowd recipe: a bot can really take it on (nothing gets clipped by its limits)",
+          all(recipe_rules[k] == v for k, v in rp.STRATEGY_PACKAGES["C1"].items()) and {t.mint for t in rp.replay_bot(rp.Corpus.build([winner, dump]), recipe_rules)} >= {"WIN"})
+
+    async def _run_trial(path: Path) -> tuple[dict[str, dict], list[str], int, int]:
+        """Six Final Stretch bots and a wallet copier; the trial runs twice, as after a restart. (rules by bot, fresh portions, rule changes, notes)"""
+        import orjson as _orjson_trial
+
+        from db.schema import open_writer
+        from trainer import paper_ledger as _ledger_trial
+        from trainer.tournament import TrainerService
+
+        portions: list[str] = []
+        real_reset, _ledger_trial.reset_bot_portion = _ledger_trial.reset_bot_portion, lambda bot_id, _why: portions.append(bot_id)
+        conn = await open_writer(path)
+        svc = object.__new__(TrainerService)
+        svc.db, svc._announce_genomes = conn, lambda _note: None
+        try:
+            for n in range(1, 8):
+                kind = "final_stretch" if n < 7 else "wallet_convergence"
+                await conn.execute("INSERT INTO bot_genomes (bot_id, generation, strategy_type, params_json, updated_ts) VALUES (?, 1, ?, ?, 0)",
+                                   (f"Bot_0{n}", kind, _orjson_trial.dumps({"stop_loss_pct": 53.0, "position_size_pct": 8.0}).decode()))
+            await svc._real_crowd_trial()
+            await svc._real_crowd_trial()
+            rules = {r[0]: _orjson_trial.loads(r[1]) for r in await (await conn.execute("SELECT bot_id, params_json FROM bot_genomes")).fetchall()}
+            changes = (await (await conn.execute("SELECT COUNT(*) FROM rule_changes")).fetchone())[0]
+            notes = (await (await conn.execute("SELECT COUNT(*) FROM decisions WHERE title LIKE 'Real-crowd trial%'")).fetchone())[0]
+        finally:
+            _ledger_trial.reset_bot_portion = real_reset
+            await conn.close()
+        return rules, portions, changes, notes
+
+    import asyncio as _aio_trial
+
+    with tempfile.TemporaryDirectory() as tmp_trial:
+        trial_rules, fresh_portions, trial_changes, trial_notes = _aio_trial.run(_run_trial(Path(tmp_trial) / "t.sqlite3"))
+    check("real-crowd recipe: every second Final Stretch bot takes it, once; the others and the wallet copiers keep their rules",
+          [trial_rules[f"Bot_0{n}"]["stop_loss_pct"] for n in range(1, 8)] == [53.0, 15.0, 53.0, 20.0, 53.0, 12.0, 53.0] and trial_rules["Bot_02"]["position_size_pct"] == 8.0
+          and fresh_portions == ["Bot_02", "Bot_04", "Bot_06"] and trial_changes == 3 and trial_notes == 1)
     from trainer import dump_model as _crowd_dm
 
     class _Counts:
@@ -444,15 +487,15 @@ def main() -> int:
 
     before_crowds = _crowd_dm.DumpModel(estimator=_Counts())
     del before_crowds.features  # as saved by the version before
-    live_inputs = _crowd_dm.live_features(snap, clean_audit, 0.1, {"born": True, "sellers_pct": 31.0, "traders": 90, "crew_pct": 4.0})
+    live_inputs = _crowd_dm.live_features(snap, clean_audit, 0.1, {"born": True, "sellers_pct": 31.0, "traders": 90, "crew_pct": 4.0, "top_pct": 7.0})
     check("crash-risk model: it learns who is behind a coin, and one trained before that keeps working until its next training",
           _crowd_dm.DumpModel(estimator=_Counts()).probability(live_inputs) == len(_crowd_dm.FEATURES) / 100 and before_crowds.probability(live_inputs) == len(_crowd_dm.OLD_FEATURES) / 100
-          and _crowd_dm.feature_row(live_inputs)[-3:] == [31.0, 90.0, 4.0] and np.isnan(_crowd_dm.feature_row(_crowd_dm.live_features(snap, clean_audit, 0.1))[-3:]).all()
+          and _crowd_dm.feature_row(live_inputs)[-4:] == [31.0, 90.0, 4.0, 7.0] and np.isnan(_crowd_dm.feature_row(_crowd_dm.live_features(snap, clean_audit, 0.1))[-4:]).all()
           and _crowd_dm.matrix(both, np.arange(3), np.zeros(3, dtype=int)).shape == (3, len(_crowd_dm.FEATURES)))
     with tempfile.TemporaryDirectory() as tmp_corpus:
         import pickle as _pickle
 
-        old_file, old_tape = Path(tmp_corpus) / "corpus.pkl", _dc_tape(winner, rows=winner.rows[:, :-3].copy())
+        old_file, old_tape = Path(tmp_corpus) / "corpus.pkl", _dc_tape(winner, rows=winner.rows[:, :rp.COLS.index("sellers")].copy())
         del old_tape.pool  # as saved by the version before
         old_file.write_bytes(_pickle.dumps({"version": 2, "tapes": {"WIN": old_tape}}))
         upgraded = rp.load_corpus(old_file)

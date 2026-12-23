@@ -118,6 +118,7 @@ class TrainerService:
         await self._market_brake_trial()
         await self._hold_trial()
         await self._strategy_b_trial()
+        await self._real_crowd_trial()
         await self._note_recovery()
         await asyncio.gather(self._ingest_loop(), self._metrics_loop(), self._nightly_loop(), self._harvest_loop(), self._librarian_loop(), self._overview_loop(), self._label_loop(), self._status_loop(),
                              self._learning_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
@@ -415,6 +416,42 @@ class TrainerService:
                  orjson.dumps({"bots": changed}).decode()))
         await self.conn.commit()
         self._announce_genomes("strategy B trial")
+
+    REAL_CROWD_ORDER = ("C1", "C2", "C3", "C4")
+
+    async def _real_crowd_trial(self) -> None:
+        """Every second Final Stretch bot trades the real-crowd recipe (trainer/replay.py REAL_CROWD) from now on, in four close variants so they do
+        not all want the same coin at the same moment. The other half keeps its rules: live paper trades show which half is better."""
+        if await self._kv_get("real_crowd_trial_v1"):
+            return
+        from trainer.paper_ledger import reset_bot_portion
+        from trainer.replay import STRATEGY_PACKAGES
+
+        async with self.conn.execute("SELECT bot_id, strategy_type, params_json FROM bot_genomes WHERE is_alive = 1 AND strategy_type = 'final_stretch' "
+                                     "ORDER BY bot_id") as cur:
+            rows = await cur.fetchall()
+        changed, now = [], int(time.time())
+        for n, (bot_id, strategy, params_json) in enumerate(rows[1::2]):
+            package = self.REAL_CROWD_ORDER[n % len(self.REAL_CROWD_ORDER)]
+            old = orjson.loads(params_json)
+            new = clamp_params(strategy, {**old, **STRATEGY_PACKAGES[package]})
+            await self.conn.execute("UPDATE bot_genomes SET params_json = ?, updated_ts = ? WHERE bot_id = ?", (orjson.dumps(new).decode(), now, bot_id))
+            await self.conn.execute(
+                "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, bot_id, f"trial:real_crowd_{package}", None, orjson.dumps(old).decode(), orjson.dumps(new).decode(),
+                 orjson.dumps({"verdict": f"real-crowd trial, variant {package}: 25% of a coin's wallets must have sold before, no known crash crew, -15% stop"}).decode()))
+            reset_bot_portion(bot_id, f"real-crowd trial {package}: fresh portion")  # new rules: a fresh portion (and off the bench)
+            changed.append(f"{bot_id} ({package})")
+        await self._kv_set("real_crowd_trial_v1", str(now))
+        if changed:
+            await self.conn.execute(
+                "INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, "trainer", "action", None, None,
+                 f"Real-crowd trial: {', '.join(changed)} only look at who is behind a coin (a quarter of its wallets must have sold before, no known crash crew), "
+                 "get out 15% under their buy and otherwise hold for graduation. The other Final Stretch bots keep their rules, so you can compare both halves.",
+                 orjson.dumps({"bots": changed}).decode()))
+        await self.conn.commit()
+        self._announce_genomes("real-crowd trial")
 
     POST_GRAD_TRIAL = ("Bot_01", "Bot_02", "Bot_05", "Bot_06", "Bot_15")  # crossed with the override trial: each mix has bots
 

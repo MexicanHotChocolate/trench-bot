@@ -38,14 +38,14 @@ MIN_AUC = 0.65
 MIN_DUMPS = 30
 SNAP_FEATURES = ("progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug")
 OLD_FEATURES = (*SNAP_FEATURES, "top10", "dev_pct", "bundler", "launches", "speed", "creator_prior", "creator_grads", "dev_buy_pct")
-CROWD_FEATURES = ("sellers", "wallets", "crew")  # who is behind the coin (streams/crowd.py), since 2026-12-23
+CROWD_FEATURES = ("sellers", "wallets", "crew", "top1")  # who is behind the coin (streams/crowd.py), since 2026-12-23
 FEATURES = (*OLD_FEATURES, *CROWD_FEATURES)
 LABELS = {"progress": "curve progress", "in30": "net buying 30 s", "bs30": "buy/sell ratio", "u60": "buyers 60 s", "ur60": "distinct-buyer share",
           "sr60": "wallet variety", "gini": "buy-size concentration", "cv": "buy rhythm", "vel": "curve speed", "obs": "time watched",
           "dev_sold": "creator sold", "max_sell60": "largest recent sell", "p_rug": "rug risk", "top10": "top-10 holders", "dev_pct": "creator holding",
           "bundler": "bundled at launch", "launches": "creator's other launches", "speed": "climb speed", "creator_prior": "creator's earlier coins",
           "creator_grads": "creator's earlier graduates", "dev_buy_pct": "creator's first buy",
-          "sellers": "wallets that ever sold", "wallets": "wallets in the coin", "crew": "known crash wallets"}
+          "sellers": "wallets that ever sold", "wallets": "wallets in the coin", "crew": "known crash wallets", "top1": "biggest wallet"}
 NEUTRAL_EXITS = {"reflex_sell_pct_supply": 3.0, "exit_on_dev_sell": True, "stop_loss_pct": 40.0, "trailing_stop_pct": 60.0, "max_hold_s": 1800,
                  "partial_exit_progress": 100.5, "partial_exit_fraction": 1.0, "stop_progress_drop": 12.0, "stagnation_s": 10**7,
                  "stagnation_min_gain": 0.0}
@@ -73,7 +73,8 @@ def live_features(snap: Any, audit: Mapping[str, Any] | None, p_rug: float, crow
             "vel": snap.velocity_pct_s, "obs": obs, "dev_sold": snap.dev_sold_pct, "max_sell60": snap.max_sell_pct_60, "p_rug": p_rug,
             "top10": a.get("top10_pct"), "dev_pct": a.get("dev_pct"), "bundler": a.get("bundler_pct"), "launches": a.get("creator_launches_72h"),
             "speed": snap.progress / max(obs, 1.0) * 60.0, "creator_prior": a.get("creator_prior"), "creator_grads": a.get("creator_grads"),
-            "dev_buy_pct": a.get("dev_buy_pct"), "sellers": who.get("sellers_pct"), "wallets": who.get("traders"), "crew": who.get("crew_pct")}
+            "dev_buy_pct": a.get("dev_buy_pct"), "sellers": who.get("sellers_pct"), "wallets": who.get("traders"), "crew": who.get("crew_pct"),
+            "top1": who.get("top_pct")}
 
 
 @dataclass(slots=True)

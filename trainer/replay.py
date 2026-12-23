@@ -40,6 +40,7 @@ from solders.pubkey import Pubkey
 
 from config import DATA_DIR
 from filters.anti_rug_ml import RugModel, risk_vector
+from ipc import quick_settings as quick
 from math_engine.bonding_curve import CurveState
 from math_engine.features import TokenFeatures
 from strategies.overrides import MAX_P_DUMP as OVERRIDE_MAX_P_DUMP
@@ -73,7 +74,8 @@ SETTLED_AFTER_S = 3600.0  # a coin whose last trade is older than this will not 
 GRADUATION_GRACE_S = 900.0  # a graduation this soon after the tape ends counts as "graduated while held"
 
 # column order of the eval-point matrix (float64): one row per second with trades, once the coin reached MIN_PROGRESS
-COLS = ("t", "progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug", "vs", "vt", "sellers", "wallets", "crew")
+COLS = ("t", "progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug", "vs", "vt", "sellers", "wallets", "crew",
+        "top1")
 _C = {name: i for i, name in enumerate(COLS)}
 
 
@@ -256,7 +258,8 @@ def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: s
                      snap.max_sell_pct_60, p_rug, float(state.virtual_sol_reserves), float(state.virtual_token_reserves),
                      100.0 * len(crowd.sellers) / max(1, len(crowd.net)) if crowd.from_birth else math.nan,
                      float(len(crowd.net)) if crowd.from_birth else math.nan,
-                     100.0 * len(crowd.crew) / max(1, len(crowd.net)) if crowd.from_birth and crews is not None else math.nan])
+                     100.0 * len(crowd.crew) / max(1, len(crowd.net)) if crowd.from_birth and crews is not None else math.nan,
+                     100.0 * max(0, *crowd.net.values()) / SUPPLY if crowd.from_birth else math.nan])
         if state.complete:
             break  # nothing trades on the curve after completion
     completion_price = math.nan
@@ -561,7 +564,7 @@ def entry_mask(c: Corpus, p: Mapping[str, Any]) -> np.ndarray:
     m = c.m
     prog = m[:, 1]
     mask = (prog >= float(p["entry_progress_min"])) & (prog <= float(p["entry_progress_max"]))
-    mask &= m[:, _C["dev_sold"]] <= 1.0
+    mask &= m[:, _C["dev_sold"]] <= float(p.get("max_dev_sold_pct", 1.0))
     for key, col in (("max_net_inflow_30s_sol", "in30"), ("max_unique_buyers_60s", "u60"), ("max_observed_s", "obs"), ("max_velocity_pct_s", "vel")):
         if key in p:  # spikes, crowds, stale coins, parabolic curves: never bent
             mask &= m[:, _C[col]] <= float(p[key])
@@ -603,6 +606,10 @@ def entry_mask(c: Corpus, p: Mapping[str, Any]) -> np.ndarray:
     if need_sold > 0:  # fake crowds (filters/anti_rug_ml.fake_crowd); coins recorded before the bot counted from birth pass here, live they do not
         with np.errstate(invalid="ignore"):
             mask &= ~(m[:, _C["sellers"]] < need_sold)
+    whale = float(p.get("max_holder_pct", quick.load()["max_holder_pct"]))
+    if whale < 100:  # the engine's rug guard, for every bot: without it the replay learned from trades the bot never makes
+        with np.errstate(invalid="ignore"):
+            mask &= ~(m[:, _C["top1"]] >= whale)
     crew_limit = float(p.get("max_crew_pct", 100.0))
     if crew_limit < 100:
         with np.errstate(invalid="ignore"):
@@ -732,11 +739,13 @@ TUNE_SPACE: dict[str, tuple[float, float, str]] = {
     "min_unique_buyer_ratio_60s": (0.2, 0.95, "float"),
     "min_velocity_pct_s": (-0.1, 0.5, "float"),
     "max_velocity_pct_s": (0.05, 3.0, "float"),
-    "max_p_rug": (0.05, 0.6, "float"),
+    # the upper ends below mean "not checked" (strategies/params.py): the old ones kept every bot out of half the coins that graduate
+    "max_p_rug": (0.05, 1.0, "float"),
     "max_p_dump": (0.02, 1.0, "float"),
-    "max_bundler_pct": (3.0, 45.0, "float"),
-    "max_dev_pct": (2.0, 25.0, "float"),
-    "max_top10_pct": (15.0, 70.0, "float"),
+    "max_bundler_pct": (3.0, 100.0, "float"),
+    "max_dev_pct": (2.0, 100.0, "float"),
+    "max_top10_pct": (15.0, 100.0, "float"),
+    "max_dev_sold_pct": (0.0, 100.0, "float"),
     "fresh_creator_ok": (0, 1, "int"),
     "min_sellers_pct": (0.0, 60.0, "float"),
     "max_crew_pct": (0.0, 100.0, "float"),
@@ -852,7 +861,27 @@ STRATEGY_PACKAGES: dict[str, dict[str, Any]] = {
     "B4": {**_OPEN_FILTERS, **_TP_EXITS, "entry_progress_min": 73.0, "entry_progress_max": 80.0, "max_p_dump": 0.03, "take_profit_pct": 30.0},
 }
 
+# 2026-12-23: all of pump.fun recorded from birth, every buy replayed slot by slot with real delays. Coins that crash in one block (32 an hour) are run
+# by one person with a hundred or more wallets, so who is behind a coin decides, and the older guesses about it step back. What is left either goes
+# straight up to graduation or fades slowly, and winners almost never dip after 65% of the curve: on the same coins a -15% stop beat a -50% stop by
+# 8 points a trade at 73% (+-4) and 16 at 65% (+-5). The recipe was frozen before the coins it is judged on were born; the README has the result.
+REAL_CROWD: dict[str, Any] = {
+    **_OPEN_FILTERS, "min_sellers_pct": 25.0, "max_crew_pct": 10.0, "max_top10_pct": 100.0, "max_dev_pct": 100.0, "max_bundler_pct": 100.0, "max_p_rug": 1.0,
+    "min_signer_ratio": 0.0, "max_trade_gini": 1.0, "min_inter_arrival_cv": 0.0, "max_creator_launches_72h": 1000, "allow_metadata_reuse": True,
+    "max_dev_sold_pct": 100.0, "max_age_s": 7200, "min_net_inflow_30s_sol": -200.0, "min_buy_sell_ratio_30s": 0.0, "min_unique_buyers_60s": 0,
+    "min_unique_buyer_ratio_60s": 0.0, "min_velocity_pct_s": -100.0, "max_net_inflow_30s_sol": 200.0, "max_unique_buyers_60s": 5000, "max_velocity_pct_s": 100.0,
+    "min_p_win": 0.0, "min_ai_score": 0.0, "max_p_dump": 1.0, "override_min_signs": 0, "entry_progress_min": 73.0, "entry_progress_max": 88.0,
+    **_TP_EXITS, "take_profit_pct": 0.0, "stop_loss_pct": 15.0, "max_hold_s": 900, "exit_on_dev_sell": False, "post_grad_hold_s": 30, "slippage_bps": 1000}
+STRATEGY_PACKAGES.update({
+    "C1": REAL_CROWD,  # exactly as tested
+    "C2": {**REAL_CROWD, "stop_loss_pct": 20.0},
+    "C3": {**REAL_CROWD, "stop_loss_pct": 12.0},
+    "C4": {**REAL_CROWD, "post_grad_hold_s": 60},
+})
+
 RESEARCH_SEEDS: tuple[tuple[str, Callable[[Mapping[str, Any]], dict[str, Any]]], ...] = (
+    ("real crowd, no known crew, -15% stop", lambda p: dict(STRATEGY_PACKAGES["C1"])),
+    ("cut losses at -15%", lambda p: {"stop_loss_pct": 15.0}),
     ("strategy B1: early, low dump risk, take profit +10%", lambda p: dict(STRATEGY_PACKAGES["B1"])),
     ("strategy B2: early, low dump risk, take profit +15%", lambda p: dict(STRATEGY_PACKAGES["B2"])),
     ("strategy B3: early, low dump risk, take profit +20%", lambda p: dict(STRATEGY_PACKAGES["B3"])),
@@ -1161,6 +1190,7 @@ def describe_changes(changed: Mapping[str, tuple[Any, Any]]) -> list[str]:
         "stagnation_s": "stalled-coin check after (s)", "stagnation_min_gain": "stalled means gained less than (points)",
         "hold_through_migration": "hold through graduation", "max_p_dump": "max dump risk", "min_sellers_pct": "wallets that must have sold before (%)",
         "max_crew_pct": "wallets known from earlier crashes, at most (%)",
+        "max_dev_sold_pct": "skip when the creator sold more than (% of supply)",
         "fresh_creator_ok": "buy coins from brand-new creators", "override_min_signs": "strong signs needed to bend one rule (0 = never)",
         "tp_initials_at_pct": "take the stake back at (% profit)",
         "min_market_roi": "sit out while the last 2 h of coins averaged below (%)",
