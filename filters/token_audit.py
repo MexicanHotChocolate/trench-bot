@@ -18,6 +18,7 @@ import asyncio
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -87,13 +88,18 @@ class TokenAuditor:
         self.max_early_txs = max_early_txs
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=4.0), follow_redirects=True)
         self._policy = RetryPolicy(attempts=2, base_delay_s=0.5, max_delay_s=2.0, max_retry_after_s=5.0)
+        self._late_pages: set[asyncio.Task[None]] = set()
 
     async def aclose(self) -> None:
+        for page in list(self._late_pages):
+            page.cancel()
         await self._http.aclose()
 
-    async def audit(self, mint: Pubkey, *, creator: Pubkey | None, uri: str, known_creation_slot: int | None = None, light: bool = False) -> AuditResult:
+    async def audit(self, mint: Pubkey, *, creator: Pubkey | None, uri: str, known_creation_slot: int | None = None, light: bool = False,
+                    birth_known: bool = False, on_page: Callable[[AuditResult], None] | None = None) -> AuditResult:
         """``light``: only what the coin's own trades cannot tell (its mint account and its web page). For the free server, which refuses to list
-        holders and lets nobody page through histories quickly; every such request made the bot's own buys wait."""
+        holders and lets nobody page through histories quickly; every such request made the bot's own buys wait. ``birth_known``: the first
+        trades were fetched already. ``on_page`` gets the result once more when the web page answers after the on-chain facts went out."""
         result = AuditResult(mint=str(mint), ts=time.time(), creator=str(creator) if creator else "")
         budget = self._rpc.budget
         before = budget.used("audit") + budget.used("history")
@@ -107,14 +113,16 @@ class TokenAuditor:
 
         # All at once: a coin goes from 50% to 73% of its curve in seconds, and the slowest step (the coin's picture page, often 6 s) used to
         # hold back the answers that decide a trade. Those wait at most METADATA_GRACE_S for it now.
-        facts = asyncio.gather(*(run(step) for step in ((self._mint,) if light else (self._holders, self._early_trades, self._funder))))
+        steps = (self._mint,) if light else (self._holders, self._funder) if birth_known else (self._holders, self._early_trades, self._funder)
+        facts = asyncio.gather(*(run(step) for step in steps))
         page = asyncio.create_task(run(self._metadata))
         await facts
         done, _late = await asyncio.wait({page}, timeout=METADATA_GRACE_S)
-        if not done:
-            page.cancel()
-            await asyncio.gather(page, return_exceptions=True)
-            result.errors.append("_metadata: too slow, left out")
+        if not done:  # the copycat check needs it, but no buy waits for it
+            self._late_pages.add(page)
+            page.add_done_callback(self._late_pages.discard)
+            if on_page is not None:
+                page.add_done_callback(lambda task: None if task.cancelled() else on_page(result))
         result.credits_used = round(budget.used("audit") + budget.used("history") - before, 2)
         return result
 

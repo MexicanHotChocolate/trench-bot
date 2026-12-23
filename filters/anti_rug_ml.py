@@ -173,8 +173,13 @@ def known_crew(crowd: Mapping[str, Any] | None, limit_pct: float) -> str | None:
 
 
 def evaluate_gate(audit: Mapping[str, Any] | None, snap: FeatureSnapshot, thresholds: GateThresholds, model: RugModel,
-                  crowd: Mapping[str, Any] | None = None) -> GateResult:
+                  crowd: Mapping[str, Any] | None = None, whale_limit_pct: float = 100.0) -> GateResult:
+    """``whale_limit_pct``: the engine's biggest-holder limit. The engine reads the holders on-chain right before it buys, but a bot whose
+    signal it refuses does not look at that coin again for 30 minutes; checked here too, the bot simply waits until the whale is gone."""
     reasons: list[str] = []
+    whale = float((crowd or {}).get("top_pct") or 0.0)
+    if whale_limit_pct < 100 and whale >= whale_limit_pct:
+        reasons.append(f"whale ({whale:.0f}% in one wallet)")
     doubt = fake_crowd(crowd, thresholds.min_sellers_pct)
     if doubt:
         reasons.append(doubt)

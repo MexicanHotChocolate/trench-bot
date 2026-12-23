@@ -36,7 +36,7 @@ from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from config import Settings
 from db.schema import open_reader
-from filters.token_audit import AUDIT_RPC_POLICY, TokenAuditor
+from filters.token_audit import AUDIT_RPC_POLICY, AuditResult, TokenAuditor
 from ipc.status_file import write_status
 from ipc.bus import Bus, MsgKind, MultiCursor, publish
 from ipc.records import tick_record
@@ -131,6 +131,7 @@ class UniverseConfig:
     follow_floor_pct: float = 20.0  # after that, one under this progress is dropped...
     follow_quiet_s: float = 30.0  # ...when nobody has traded it for this long...
     follow_slow_after_s: float = 600.0  # ...or when it is still there after this long
+    follow_asleep_s: float = 1800.0  # wherever it stands, a coin nobody has traded for this long is over
     max_followed: int = 60
     history_from_pct: float = 25.0  # a young coin's trades stay in this process until it gets here, then go out in one piece
     crowd_from_pct: float = 35.0  # readings about who is behind a coin start here
@@ -183,6 +184,7 @@ class TokenRecord:
     following: bool = False  # listened to since birth
     spared: bool = False  # ...on both connections
     first_sig: str = ""  # the first transaction we saw: what came before it is fetched later
+    birth_known: bool = False  # ...and has been
     crowd: Crowd | None = None  # every wallet that traded it
     crowd_sent: float = 0.0
     crowd_changed: bool = False
@@ -406,8 +408,9 @@ class MarketService:
             return False
         if rec.tier in (Tier.MIGRATED, Tier.DEAD) or not rec.sol_paired:
             return True
-        silent = now - max(rec.last_trade_ts, rec.created_ts) > cfg.follow_quiet_s
-        return age > cfg.follow_grace_s and rec.progress < cfg.follow_floor_pct and (silent or age > cfg.follow_slow_after_s)
+        silent = now - max(rec.last_trade_ts, rec.created_ts)
+        stuck = rec.progress < cfg.follow_floor_pct and (silent > cfg.follow_quiet_s or age > cfg.follow_slow_after_s)
+        return silent > cfg.follow_asleep_s or (age > cfg.follow_grace_s and stuck)
 
     async def _drop_dead_coins(self, now: float) -> None:
         followed = [self.records[m] for m in self._followed if m in self.records]
@@ -452,6 +455,7 @@ class MarketService:
             logger.debug("first trades of %s not fetched: %s", str(rec.mint)[:8], exc)
             return
         early = [(slot, t) for slot, ticks in found for t in ticks]
+        rec.birth_known = True
         if rec.crowd is None or not early:
             return
         rec.crowd.complete_birth(((bytes(t.user), t.is_buy, t.token_amount) for _slot, t in early), self.crews)
@@ -896,21 +900,25 @@ class MarketService:
                 rec.audit_requested = False
                 continue
             known = rec.crowd is not None and rec.crowd.from_birth  # its trades already say who holds it
-            result = await self.auditor.audit(mint, creator=rec.creator, uri=rec.uri, light=known and not self.settings.has_helius)
+            result = await self.auditor.audit(mint, creator=rec.creator, uri=rec.uri, light=known and not self.settings.has_helius,
+                                              birth_known=rec.birth_known, on_page=lambda late, r=rec: self._publish_audit(r, late))
             rec.audited = True
-            mint_str = str(mint)
-            image_reuse = len(self.image_owners[result.image_cid] - {mint_str}) if result.image_cid else 0
-            handle_reuse = len(self.handle_owners[result.x_handle] - {mint_str}) if result.x_handle else 0
-            if result.image_cid:
-                self.image_owners[result.image_cid].add(mint_str)
-            if result.x_handle:
-                self.handle_owners[result.x_handle].add(mint_str)
-            launches = len(self.creator_launches.get(rec.creator, ())) if rec.creator else 0
-            self._event(
-                MsgKind.AUDIT,
-                {**self._fill_from_ledger(rec, result.as_message()), "image_reuse": image_reuse, "handle_reuse": handle_reuse,
-                 "creator_launches_72h": launches, "dev_buy": rec.dev_initial_tokens},
-            )
+            self._publish_audit(rec, result)
+
+    def _publish_audit(self, rec: TokenRecord, result: AuditResult) -> None:
+        mint_str = str(rec.mint)
+        image_reuse = len(self.image_owners[result.image_cid] - {mint_str}) if result.image_cid else 0
+        handle_reuse = len(self.handle_owners[result.x_handle] - {mint_str}) if result.x_handle else 0
+        if result.image_cid:
+            self.image_owners[result.image_cid].add(mint_str)
+        if result.x_handle:
+            self.handle_owners[result.x_handle].add(mint_str)
+        launches = len(self.creator_launches.get(rec.creator, ())) if rec.creator else 0
+        self._event(
+            MsgKind.AUDIT,
+            {**self._fill_from_ledger(rec, result.as_message()), "image_reuse": image_reuse, "handle_reuse": handle_reuse,
+             "creator_launches_72h": launches, "dev_buy": rec.dev_initial_tokens},
+        )
 
     @staticmethod
     def _fill_from_ledger(rec: TokenRecord, audit: dict[str, Any]) -> dict[str, Any]:

@@ -995,23 +995,29 @@ def main() -> int:
                 return []
 
         class _SlowPage(_audit.TokenAuditor):
-            async def _metadata(self, *_a) -> None:
-                await _aio_guard.sleep(30)
+            async def _metadata(self, result, *_a) -> None:
+                await _aio_guard.sleep(0.2)
+                result.image_cid = "PICTURE"
 
         real_decode, _audit.decode_mint = _audit.decode_mint, lambda _data, _owner: _NS(authorities_revoked=True, critical_extensions=[], suspicious_extensions=[], supply=10**15)
         real_grace, _audit.METADATA_GRACE_S = _audit.METADATA_GRACE_S, 0.05
         auditor = _SlowPage(_Asked())
         try:
-            return asked, await _aio_guard.wait_for(auditor.audit(coin, creator=whale_key, uri="https://x", light=light), 5)
+            first = await _aio_guard.wait_for(auditor.audit(coin, creator=whale_key, uri="https://x", light=light, on_page=lambda late: pages.append(late.image_cid)), 5)
+            pages.append(first.image_cid)
+            await _aio_guard.sleep(0.4)
+            return asked, first
         finally:
             _audit.decode_mint, _audit.METADATA_GRACE_S = real_decode, real_grace
             await auditor.aclose()
 
+    pages: list[str] = []
     whale_key = Pubkey.new_unique()
     full_asked, full_audit = _aio_guard.run(_audit_calls(False))
     light_asked, light_audit = _aio_guard.run(_audit_calls(True))
     check("audit: a coin's web page that does not answer no longer holds back the facts a buy waits for",
-          full_audit.authorities_revoked is True and sorted(full_asked) == ["accounts", "history", "history", "holders"] and any("too slow" in e for e in full_audit.errors))
+          full_audit.authorities_revoked is True and sorted(full_asked) == ["accounts", "history", "history", "holders"])
+    check("audit: when the page answers later, the copycat check still gets it", pages == ["", "PICTURE", "", "PICTURE"])
     check("audit without a Helius key: it only asks the free server for what the coin's trades cannot tell", light_asked == ["accounts"] and light_audit.authorities_revoked is True)
 
     def _ledger(*wallets: tuple[int, int], from_birth: bool = True) -> dict:
@@ -1178,7 +1184,7 @@ def main() -> int:
         return _Market._gone_nowhere(_NS(cfg=_uni.UniverseConfig()), rec, 10_000.0)
 
     check("coins from birth: a coin that went nowhere is dropped; a young one, one still trading, a big one and one a bot holds are kept",
-          _dead(5, 60, 45) and _dead(12, 700, 1) and not _dead(5, 20, 20) and not _dead(12, 100, 5) and not _dead(40, 3000, 900)
+          _dead(5, 60, 45) and _dead(12, 700, 1) and not _dead(5, 20, 20) and not _dead(12, 100, 5) and not _dead(40, 3000, 900) and _dead(40, 3000, 2000)
           and not _dead(5, 60, 45, sticky={"pos:x"}) and _dead(99, 60, 1, tier=_uni.Tier.MIGRATED))
     late_svc, _late_ticks, late_events, _late_logs = _follow_coin(rising, announce=False)
     check("coins from birth: trades of a coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
@@ -1343,6 +1349,9 @@ def main() -> int:
           not _knows([], 0.2) and not _knows([400.0] * 50, 0.2) and _knows([0.5] * 12, 0.2) and _knows([], 1.1) and not learning.passed
           and learning.reasons == ("still learning today's crash crews",)
           and evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=10.0), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": True}).passed)
+    whale_gate = [evaluate_gate(clean_audit, snap, _Limits(), RugModel(), {"born": True, "top_pct": 43.0}, x) for x in (15.0, 50.0, 100.0)]
+    check("rug guard: a bot waits while one wallet holds too much, so it can still buy once the whale is gone",
+          [g.passed for g in whale_gate] == [False, True, True] and whale_gate[0].reasons == ("whale (43% in one wallet)",))
     fake = {"born": True, "sellers_pct": 6.0, "traders": 157}
     fake_ctx = dc_replace(ctx, crowd=fake, gate=evaluate_gate(clean_audit, ctx.snap, _Limits(min_sellers_pct=25.0), RugModel(), fake))
     check("fake crowds: the Thinking view names it as the reason, with the number",
