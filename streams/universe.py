@@ -133,6 +133,11 @@ class UniverseConfig:
     history_from_pct: float = 25.0  # a young coin's trades stay in this process until it gets here, then go out in one piece
     crowd_from_pct: float = 35.0  # readings about who is behind a coin start here
     crowd_every_s: float = 0.5
+    # The crews change their wallets every day, so a fresh start knows nobody. On the recording it took about a dozen crashes (half an hour) until
+    # most of a crew's wallets were known; until then no coin counts as free of them.
+    crews_known_after: int = 12  # mass dumps watched...
+    crews_known_within_s: float = 3 * 3600.0  # ...in the last hours
+    crews_known_uptime_s: float = 3600.0  # or this long without that many: then there are few around
 
 
 def estimated_progress_from_mcap_sol(mcap_sol: float) -> float:
@@ -236,6 +241,8 @@ class MarketService:
         self._seen_sigs: OrderedDict[str, None] = OrderedDict()
         self._followed: set[Pubkey] = set()
         self.crews = Crews()
+        self._dump_times: deque[float] = deque(maxlen=200)
+        self._watching_since = time.time()
         self._tier_wake = asyncio.Event()  # a coin just took off: do not wait for the next round of tiers
         self.band = CurveBandStream(self._on_curve_band, known_mint=self._mint_for_curve)  # free: public RPC, 55-100% curves
         self.auditor = TokenAuditor(rpc)
@@ -264,11 +271,12 @@ class MarketService:
                 "SELECT creator_address, creation_ts FROM token_audit_cache WHERE creation_ts >= ? AND creator_address IS NOT NULL ORDER BY creation_ts",
                 (int(now - 72 * 3600),),
             ).fetchall()
-            crews = [r[0] for r in conn.execute("SELECT wallets FROM mass_dumps WHERE ts >= ? ORDER BY ts", (now - 7 * 86_400,))] if conn.execute(
+            crews = conn.execute("SELECT wallets, part, ts FROM mass_dumps WHERE ts >= ? ORDER BY ts", (now - 7 * 86_400,)).fetchall() if conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'mass_dumps'").fetchone() else []
         finally:
             conn.close()
-        logger.info("Remembered %d wallets from earlier mass dumps", self.crews.restore(crews))
+        logger.info("Remembered %d wallets from earlier mass dumps", self.crews.restore(r[0] for r in crews))
+        self._dump_times.extend(float(r[2]) for r in crews if r[1] == 0)
         restored = 0
         for row in rows:
             try:
@@ -419,9 +427,16 @@ class MarketService:
                 self._tick(rec, ts_ns=ts_ns, **old)
         self._tick(rec, **trade)
 
+    def _crews_known(self, now: float) -> bool:
+        """Has the bot watched enough crashes lately to say that a coin is free of known crews?"""
+        cfg = self.cfg
+        recent = sum(1 for t in self._dump_times if now - t < cfg.crews_known_within_s)
+        return recent >= cfg.crews_known_after or now - self._watching_since >= cfg.crews_known_uptime_s
+
     def _mass_dump(self, rec: TokenRecord, wallets: frozenset[bytes], block: int) -> None:
         """One person just crashed a coin with these wallets. Remember them: the next coin they buy is known within seconds."""
         self.crews.dumped(wallets)
+        self._dump_times.append(time.time())
         parts = self.crews.pack(wallets)
         for n, part in enumerate(parts):
             self._event(MsgKind.MASS_DUMP, {"mint": str(rec.mint), "part": n, "ts": round(time.time(), 3), "slot": block,
@@ -433,7 +448,7 @@ class MarketService:
             return
         rec.crowd_sent, rec.crowd_changed = now, False
         read = rec.crowd.read()
-        self._event(MsgKind.CROWD, {"mint": str(rec.mint), **read, "ts": round(now, 3)})
+        self._event(MsgKind.CROWD, {"mint": str(rec.mint), **read, "crews_known": self._crews_known(now), "ts": round(now, 3)})
         if rec.crowd.from_birth and not rec.pre_audited and not rec.audited:
             # The on-chain audit takes seconds (it even waits for the coin's picture page), and a good coin needs half a minute from birth to
             # 50%. What it looks up about holders is already in the ledger, so the bots get that at once; the audit replaces it when it arrives.
@@ -887,7 +902,7 @@ class MarketService:
                     "poll_interval_s": round(self.poller.current_interval_s, 1), "audit_queue": self._audit_queue.qsize(),
                     "rpc_failovers": self.rpc.failovers, "caps": dict(zip(("focus", "hot"), self.effective_caps(now), strict=True)),
                     **self.band.status(),
-                    "followed": len(self._followed), "crew_wallets": len(self.crews), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.bytes_received / 1e6, 2),
+                    "followed": len(self._followed), "crew_wallets": len(self.crews), "crews_known": self._crews_known(now), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.bytes_received / 1e6, 2),
                     "public_logs_stalls": self.public_logs.stalls,
                 })
             await asyncio.sleep(1.0)

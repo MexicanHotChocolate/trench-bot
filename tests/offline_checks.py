@@ -1073,7 +1073,7 @@ def main() -> int:
 
         svc = object.__new__(_Market)
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Logs()
-        svc.crews = _Crews()
+        svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc._event = lambda kind, body: events.append((kind, body))
@@ -1177,6 +1177,7 @@ def main() -> int:
 
         svc, said = object.__new__(_Market), []
         svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
+        svc._dump_times, svc._watching_since = __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
         svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
 
@@ -1199,6 +1200,7 @@ def main() -> int:
             await conn.close()
         fresh = object.__new__(_Market)
         fresh.settings, fresh.cfg, fresh.crews, fresh.records, fresh.creator_launches = _NS(db_path=path), _uni.UniverseConfig(), _Crews(), {}, _defaultdict(list)
+        fresh._dump_times = __import__("collections").deque()
         fresh.restore_registry()
         return dumps, len(fresh.crews), svc.records[coin].crowd.read()["crew_pct"]
 
@@ -1239,6 +1241,14 @@ def main() -> int:
           [g.passed for g in crew_gate] == [False, True, True] and crew_gate[0].reasons == ("crash crew (52% of its wallets)",)
           and _Limits.from_params(_clamped("social_scout", {})).max_crew_pct == 10.0 and _qs3.defaults()["crash_crew_guard"] is True
           and _qs3.apply_to_params({"max_crew_pct": 10.0}, {**_qs3.defaults(), "crash_crew_guard": False})["max_crew_pct"] == 100.0)
+    def _knows(dumps_ago_h: list[float], uptime_h: float) -> bool:
+        return _Market._crews_known(_NS(cfg=_uni.UniverseConfig(), _dump_times=[10**6 - 3600 * h for h in dumps_ago_h], _watching_since=10**6 - 3600 * uptime_h), 10**6)
+
+    learning = evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=10.0), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": False})
+    check("crash crews: after a start the bot does not buy until it has seen enough crashes to know today's crews",
+          not _knows([], 0.2) and not _knows([400.0] * 50, 0.2) and _knows([0.5] * 12, 0.2) and _knows([], 1.1) and not learning.passed
+          and learning.reasons == ("still learning today's crash crews",)
+          and evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=10.0), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": True}).passed)
     fake = {"born": True, "sellers_pct": 6.0, "traders": 157}
     fake_ctx = dc_replace(ctx, crowd=fake, gate=evaluate_gate(clean_audit, ctx.snap, _Limits(min_sellers_pct=25.0), RugModel(), fake))
     check("fake crowds: the Thinking view names it as the reason, with the number",

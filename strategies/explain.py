@@ -50,7 +50,7 @@ def _crew(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
     limit = float(params.get("max_crew_pct", 100.0))
     share = (ctx.crowd or {}).get("crew_pct")
     return ("crew", "unknown" if share is None else round(float(share), 1), "not used" if limit >= 100 else f"≤ {limit:.0f}% of its wallets",
-            not any("crash crew" in r for r in ctx.gate.reasons))
+            not any("crash crew" in r for r in ctx.gate.reasons))  # also while the bot is still learning them
 
 
 def _gate_and_ai(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:

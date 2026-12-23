@@ -1246,7 +1246,7 @@ function renderHealth() {
     ["RPC failovers", running ? `${num((m.rpc_failovers || 0) + (e.rpc_failovers || 0))}<span class="faint"> to the public RPC</span>` : DASH],
     ["Curve poll interval", isNum(m.poll_interval_s) ? `${m.poll_interval_s}s` : DASH],
     ["Coins followed from birth", isNum(m.followed) ? `${num(m.followed)}<span class="faint"> · free, two connections</span>` : DASH],
-    ["Known crash wallets", isNum(m.crew_wallets) ? num(m.crew_wallets) : DASH],
+    ["Known crash wallets", isNum(m.crew_wallets) ? `${num(m.crew_wallets)}${m.crews_known === false ? `<span class="warn"> · still learning, no buys yet</span>` : ""}` : DASH],
     ["Audit queue", isNum(m.audit_queue) ? num(m.audit_queue) : DASH],
     ["Latest slot", isNum(m.slot) ? num(m.slot) : DASH],
   ]);
