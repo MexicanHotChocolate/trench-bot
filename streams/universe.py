@@ -983,7 +983,7 @@ class MarketService:
                     "poll_interval_s": round(self.poller.current_interval_s, 1), "audit_queue": self._audit_queue.qsize(),
                     "rpc_failovers": self.rpc.failovers, "caps": dict(zip(("focus", "hot"), self.effective_caps(now), strict=True)),
                     **self.band.status(),
-                    "followed": len(self._followed), "crew_wallets": len(self.crews), "crews_known": self._crews_known(now), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.bytes_received / 1e6, 2),
+                    "followed": len(self._followed), "crew_wallets": len(self.crews), "crews_known": self._crews_known(now), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.wire_bytes / 1e6, 2),
                     "public_logs_stalls": self.public_logs.stalls,
                 })
             await asyncio.sleep(1.0)

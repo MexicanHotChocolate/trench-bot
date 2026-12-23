@@ -50,6 +50,17 @@ def _unsubscribe_method(key: str) -> str:
         return "slotUnsubscribe"
     return "logsUnsubscribe"
 
+
+class _Counted(ClientConnection):
+    """Counts what really came over the internet: messages arrive packed and are several times bigger once unpacked."""
+
+    wire = 0
+
+    def data_received(self, data: bytes) -> None:
+        self.wire += len(data)
+        super().data_received(data)
+
+
 CurveHandler = Callable[[Pubkey, int, BondingCurveAccount, bytes, int], Awaitable[None]]  # mint, slot, decoded, raw, lamports
 TradesHandler = Callable[[list[TradeTick], int, str, str], Awaitable[None]]  # ticks, slot, signature, watch key
 SlotHandler = Callable[[int], Awaitable[None]]
@@ -98,9 +109,14 @@ class HeliusStream:
         self._send_lock = asyncio.Lock()
         self.connected = asyncio.Event()
         self.last_slot = 0
-        self.bytes_received = 0
+        self.bytes_received = 0  # unpacked, as Helius bills it
+        self._wire_before = 0  # over the internet, by the connections that are gone
         self.stall_timeout_s = 30.0
         self.stalls = 0
+
+    @property
+    def wire_bytes(self) -> int:
+        return self._wire_before + getattr(self._ws, "wire", 0)
 
     # ------------------------------------------------------------------ desired subscriptions
 
@@ -195,7 +211,8 @@ class HeliusStream:
         while True:
             opened = 0.0
             try:
-                async with connect(self._url, max_size=2**24, ping_interval=20, ping_timeout=20, open_timeout=10, compression=self._compression) as ws:
+                async with connect(self._url, max_size=2**24, ping_interval=20, ping_timeout=20, open_timeout=10, compression=self._compression,
+                                   create_connection=_Counted) as ws:
                     self._ws, opened = ws, time.monotonic()
                     self._active.clear()
                     self._key_to_sub_id.clear()
@@ -226,7 +243,7 @@ class HeliusStream:
                 else:
                     logger.warning("%s WebSocket disconnected (%s); reconnecting in %.0fs.", self.name, type(exc).__name__, backoff)
             finally:
-                self._ws = None
+                self._wire_before, self._ws = self.wire_bytes, None
                 self.connected.clear()
             if opened and time.monotonic() - opened > HEALTHY_AFTER_S:
                 continue  # it worked until the server cut it, as the free one does about once a minute: come back at once
@@ -320,8 +337,8 @@ class SparedStream:
         return any(s.connected.is_set() for s in self.streams)
 
     @property
-    def bytes_received(self) -> int:
-        return sum(s.bytes_received for s in self.streams)
+    def wire_bytes(self) -> int:
+        return sum(s.wire_bytes for s in self.streams)
 
     @property
     def stalls(self) -> int:
