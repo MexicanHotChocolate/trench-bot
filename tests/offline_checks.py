@@ -718,6 +718,34 @@ def main() -> int:
           and no_state[2][0]["group_drop_pct"] is None)
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
 
+    import base64 as _b64
+
+    from chain.pump_state import pump_codec as _codec
+    from streams.helius_processed_ws import DRY_RUN_SIGNATURE as _DRY_RUN
+    from streams.helius_processed_ws import HeliusStream as _Stream
+
+    def _sale_message(signature: str, tokens: int) -> dict:
+        """A log message the way the node sends it: a sale of `tokens` base units of `coin`."""
+        blank = {"pubkey": Pubkey.default(), "bool": False, "string": ""}
+        fields = {f["name"]: blank.get(f["type"], 0) if isinstance(f["type"], str) else [] for f in _codec().types["TradeEvent"]["type"]["fields"]}
+        fields |= {"mint": coin, "user": Pubkey.new_unique(), "token_amount": tokens, "sol_amount": 10**9, "virtual_token_reserves": late.virtual_token_reserves,
+                   "virtual_sol_reserves": late.virtual_sol_reserves, "real_token_reserves": late.real_token_reserves, "real_sol_reserves": late.real_sol_reserves}
+        raw = _codec().event_disc["TradeEvent"] + _codec()._encode({"defined": {"name": "TradeEvent"}}, fields)
+        return {"context": {"slot": 7}, "value": {"signature": signature, "err": None, "logs": ["Program data: " + _b64.b64encode(raw).decode()]}}
+
+    heard: list[tuple[str, int]] = []
+
+    async def _hear(ticks, _slot, signature, _key) -> None:
+        heard.extend((signature, t.token_amount) for t in ticks)
+
+    async def _feed_messages() -> None:
+        stream = _Stream("wss://unused", None, name="test", on_curve=None, on_trades=_hear)
+        for signature, tokens in ((_DRY_RUN, 267 * 10**12), ("RealSale", 3 * 10**12), (_DRY_RUN, 90 * 10**12)):
+            await stream._handle_logs("logs:x", _sale_message(signature, tokens))
+
+    _aio_guard.run(_feed_messages())
+    check("live feed: a sale somebody only tested (never sent) is not taken for a real one", _DRY_RUN == "1" * 64 and heard == [("RealSale", 3 * 10**12)])
+
     async def _ledger_round_trip(path: Path) -> list[dict]:
         from db.schema import open_writer
         from trainer.tournament import TrainerService

@@ -25,6 +25,7 @@ from typing import Any
 
 import orjson
 from solders.pubkey import Pubkey
+from solders.signature import Signature
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
@@ -33,6 +34,10 @@ from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from rpc.budget import CreditBudget
 
 logger = logging.getLogger("trench.helius_ws")
+
+# A node also sends log subscribers the trades somebody only tested (simulated transactions, which have an all-zero signature). They
+# never reach the chain: on a live recording not one of them moved the price.
+DRY_RUN_SIGNATURE = str(Signature.default())
 
 
 def _unsubscribe_method(key: str) -> str:
@@ -252,15 +257,16 @@ class HeliusStream:
 
     async def _handle_logs(self, key: str, result: dict[str, Any]) -> None:
         value = result.get("value") or {}
-        if value.get("err") is not None:
-            return  # failed transactions changed nothing
+        signature = str(value.get("signature", ""))
+        if value.get("err") is not None or signature == DRY_RUN_SIGNATURE:
+            return  # failed and simulated transactions changed nothing
         events = pump_codec().decode_log_events(value.get("logs") or [])
         ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
         if not ticks:
             return
         slot = int((result.get("context") or {}).get("slot", 0))
         self.last_slot = max(self.last_slot, slot)
-        await self._on_trades(ticks, slot, str(value.get("signature", "")), key)
+        await self._on_trades(ticks, slot, signature, key)
 
     async def close(self) -> None:
         if self._ws is not None:
