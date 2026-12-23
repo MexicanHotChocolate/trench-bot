@@ -93,13 +93,13 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-157 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+167 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
 - It loses money overall. See above
 - Selling can fail and retry for a while, mostly on tiny or quiet coins. I saw it happen while testing
-- It can't see a group of small wallets that all dump together, and that's behind a lot of the big losses
+- Groups of wallets that all dump together are behind a lot of the big losses. The bot now works out how far the price would fall if a coin's big wallets sold at once, but I don't know the right limit yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
 - The wallet copying bots barely traded, so I don't know if that idea works
 - Two weeks is a short test, and I've only run it on my own PC
 

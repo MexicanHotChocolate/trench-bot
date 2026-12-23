@@ -37,7 +37,7 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                        "100 = off."),
     "max_group_drop_pct": ("int", 100, 20, 100, "Rug guard: group dump limit (% price fall)",
                            "The same holder read, for groups: how far would the price fall if every wallet with 1% of the supply or more sold at "
-                           "once? At this limit or above the bot does not buy. The reading is saved with every trade either way. 100 = off."),
+                           "once? At this limit or above the bot does not buy. While either limit is on, the reading is saved with every trade. 100 = off."),
     "skip_worst_devs": ("bool", True, None, None, "Skip worst devs",
                         "Do not buy coins from creators on the worst-devs list (their earlier coins kept dumping or rugging; rebuilt every hour)."),
     "stars_first": ("bool", True, None, None, "Stars go first",

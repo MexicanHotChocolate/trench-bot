@@ -749,6 +749,45 @@ def main() -> int:
         saved = {r["position_id"]: r["holders"] for r in _aio_guard.run(_ledger_round_trip(led))}
     check("group dumps: the reading is saved with the trade and reaches the app; a trade without one shows none",
           saved["with"] == seen.as_detail() and saved["without"] is None)
+
+    from tools import holder_report as _report
+
+    def _history(coins: int, more_dumps: float) -> list[_report.HeldTrade]:
+        """A bot that loses money overall; above a 70% price fall its coins dump ``more_dumps`` more often."""
+        rng_hist, out = __import__("random").Random(7), []
+        for i in range(coins):
+            drop = rng_hist.uniform(20, 95)
+            dumped = rng_hist.random() < 0.3 + (more_dumps if drop >= 70 else 0.0)
+            roi = -60.0 if dumped else rng_hist.uniform(-5, 35)
+            out.append(_report.HeldTrade(i, f"M{i}", drop, roi / 1000, roi, dumped))
+        return out
+
+    real_sign, no_sign = _history(300, 0.4), _history(300, 0.0)
+    check("holder report: suggests a limit when crowded coins really dump more, not just because a losing bot saves money by skipping trades",
+          _report.suggest(real_sign) in range(60, 81, 5) and sum(t.net_sol for t in no_sign) < 0 and _report.suggest(no_sign) is None)
+    check("holder report: stays quiet with too few coins, and two bots in one coin count once",
+          _report.suggest(real_sign[:99]) is None and _report.suggest([t for t in real_sign[:60] for _ in range(5)]) is None
+          and "Too early" in _report.lines(real_sign[:20])[-1] and "Nothing to judge yet" in _report.lines([])[-1])
+    with tempfile.TemporaryDirectory() as tmp_rep:
+        import sqlite3 as _sq_rep
+
+        rep_db = Path(tmp_rep) / "t.sqlite3"
+        _init_led(rep_db)
+        rep_conn = _sq_rep.connect(rep_db)
+        for pid, status, closed_ms, held in (("a", "CLOSED_SL", 5, '{"group_drop_pct": 72.0}'), ("b", "CLOSED_TP", 6, None), ("c", "OPEN", None, '{"group_drop_pct": 50.0}'),
+                                             ("d", "REVERTED_ENTRY", 7, '{"group_drop_pct": 50.0}'), ("e", "CLOSED_TP", 8, '{"group_drop_pct": null}')):
+            rep_conn.execute("INSERT INTO positions_ledger (position_id, bot_id, execution_mode, venue, strategy_type, mint_or_symbol, status, entry_signal_ts_ms, "
+                             "entry_spend_lamports, net_realized_pnl_lamports, net_realized_roi_pct, exit_reason, closed_ts_ms, entry_holders_json) "
+                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (pid, "Bot_01", "PAPER_SIMULATE_TX", "PUMPFUN", "final_stretch", "M" + pid, status, 1,
+                                                                      100_000_000, -60_000_000, -60.0, "stop_loss", closed_ms, held))
+        rep_conn.commit()
+        loaded = _report.load(rep_db)
+        rep_conn.execute("ALTER TABLE positions_ledger DROP COLUMN entry_holders_json")
+        rep_conn.commit()
+        rep_conn.close()
+        before_update = _report.load(rep_db)
+    check("holder report: reads only finished trades that have a reading, and copes with a database from before readings were saved",
+          loaded == [_report.HeldTrade(5, "Ma", 72.0, -0.06, -60.0, True)] and before_update == [])
     check("quiet hours are a one-number check (the researched window), never part of the random search",
           "quiet_hours" not in rp.TUNE_SPACE and rp.tune_quiet_hours(loose, marked) == (None, ""))
     from ipc import quick_settings as _qs2
