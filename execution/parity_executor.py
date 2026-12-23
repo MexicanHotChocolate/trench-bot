@@ -27,10 +27,11 @@ import orjson
 from solders.pubkey import Pubkey
 
 from chain.constants import associated_token_address, bonding_curve_pda
+from chain.pump_state import BondingCurveAccount
 from config import DATA_DIR, Settings
 from db.filters import not_arena, only_arena
 from db.schema import open_reader
-from execution.backends import BuyRequest, Fill, LandingModel, SimulatedBackend
+from execution.backends import BuyRequest, Fill, LandingModel, SeenState, SimulatedBackend
 from execution.blockhash import BlockhashCache
 from execution.chain_cache import ChainCache, ata_rent_lamports
 from execution.litesvm_sim import CurveForkSimulator
@@ -59,6 +60,12 @@ GRADUATED_ESTIMATE_HAIRCUT = 0.92  # a little below what prompt graduation sales
 ROLE = "engine"
 MIN_POSITION_LAMPORTS = 10_000_000  # 0.01 SOL
 EMERGENCY_SLIPPAGE_BPS = 2_500
+# Exits that protect the trade: they accept a falling price at once and try again without a break. A stop loss used to insist on the
+# price it saw (3% slippage) and wait 1 s, then 2 s after each failed try, while the coin kept falling.
+URGENT_EXITS = frozenset({"stop_loss", "trailing_stop", "progress_stop", "user_stop", "bot_retired"})
+URGENT_WAIT_MAX_S = 4.0  # between tries when the chain could not be read; other exits wait up to 30 s
+HELD_REFRESH_S = 5.0  # how often coins we hold are looked at...
+HELD_STALE_S = 10.0  # ...and read from the chain when the streams have been silent on them this long
 _NO_GATE = GateResult(passed=True, p_rug=0.0, reasons=(), risks={})
 
 
@@ -175,7 +182,7 @@ class TradingEngine:
         self.bots: dict[str, BotAccount] = {}
         self.positions: dict[str, Position] = {}
         self.by_mint: dict[str, set[str]] = defaultdict(set)
-        self.curve_states: dict[str, tuple[CurveState, float]] = {}
+        self.curve_states: dict[str, tuple[CurveState, float, int]] = {}  # mint -> (state, seen at, slot)
         self.features: dict[str, TokenFeatures] = {}
         self.creators: dict[str, bytes] = {}
         self.dex: dict[str, dict[str, Any]] = {}
@@ -373,7 +380,7 @@ class TradingEngine:
 
     async def run(self) -> None:
         await self.start()
-        loops = [self._input_loop(), self._exit_loop(), self._housekeeping_loop(), self._holder_alarm_loop()]
+        loops = [self._input_loop(), self._exit_loop(), self._housekeeping_loop(), self._holder_alarm_loop(), self._held_refresh_loop()]
         if self.settings.paper_buy_sim == "mainnet":
             # only signed transactions need a real recent blockhash; LiteSVM fork fills use the fork's own,
             # and keeping one warm in fork mode burned the blockhash credit quota for nothing
@@ -587,7 +594,8 @@ class TradingEngine:
         for rec in records:
             tick = read_tick(rec)
             mint = str(Pubkey.from_bytes(tick.mint))
-            self.curve_states[mint] = (tick.state, now)
+            if tick.slot >= self._slot_seen(mint):  # a slower source never overwrites a newer state
+                self.curve_states[mint] = (tick.state, now, tick.slot)
             held = mint in self.by_mint and self.by_mint[mint]
             if not held:
                 continue
@@ -596,10 +604,11 @@ class TradingEngine:
             if tick.flags & TICK_MIGRATION or tick.state.complete:
                 for pid in self.by_mint[mint]:
                     self.positions[pid].migrated = True
+            state = self.curve_states[mint][0]  # the newest one known, even when this tick arrived late
             if tick.flags & TICK_STATE_ONLY or tick.token_amount == 0:
-                features.on_state(t, tick.state)
+                features.on_state(t, state)
                 continue
-            features.on_trade(t, tick.trader, tick.is_buy, tick.sol_amount, tick.token_amount, tick.state, tracked=bool(tick.flags & TICK_TRACKED_WALLET))
+            features.on_trade(t, tick.trader, tick.is_buy, tick.sol_amount, tick.token_amount, state, tracked=bool(tick.flags & TICK_TRACKED_WALLET))
             if tick.flags & TICK_TRACKED_WALLET and not tick.flags & TICK_IS_BUY:
                 self.tracked_sells[mint].append((str(Pubkey.from_bytes(tick.trader)), t))
             if not tick.is_buy:
@@ -667,6 +676,51 @@ class TradingEngine:
     def _state_now(self, mint: str) -> CurveState | None:
         entry = self.curve_states.get(mint)
         return entry[0] if entry is not None else None
+
+    def _slot_seen(self, mint: str) -> int:
+        entry = self.curve_states.get(mint)
+        return entry[2] if entry is not None else 0
+
+    def _seen(self, mint: str) -> SeenState | None:
+        entry = self.curve_states.get(mint)
+        return SeenState(entry[0], entry[2]) if entry is not None else None
+
+    def _learn(self, mint: str, chain: SeenState) -> None:
+        """A curve state read from the chain: newer than the streams' last word, it becomes what the exit rules see."""
+        if chain.slot < self._slot_seen(mint):
+            return
+        now = time.time()
+        self.curve_states[mint] = (chain.state, now, chain.slot)
+        if mint in self.features:
+            self.features[mint].on_state(now, chain.state)
+        if chain.state.complete:
+            for pid in self.by_mint.get(mint, ()):
+                self.positions[pid].migrated = True
+
+    async def _held_refresh_loop(self) -> None:
+        """Coins we hold are never left on an old price: when no stream has said anything about one for HELD_STALE_S, read its curve. The free
+        public server cuts every connection about once a minute, and whatever happened in between never arrives."""
+        while True:
+            await asyncio.sleep(HELD_REFRESH_S)
+            try:
+                await self._refresh_held(time.time())
+            except Exception as exc:  # the next round tries again
+                logger.debug("held coins could not be refreshed: %s", exc)
+
+    async def _refresh_held(self, now: float) -> int:
+        """Read the curves of held coins the streams are silent on (one request for all of them). Returns how many were read."""
+        stale = {}
+        for pos in self.positions.values():
+            entry = self.curve_states.get(pos.mint)
+            if not pos.migrated and (entry is None or now - entry[1] >= HELD_STALE_S):
+                stale[pos.mint] = bonding_curve_pda(pos.mint_key)
+        if not stale or not self.rpc.budget.allowed("poll", 5):
+            return 0
+        slot, accounts = await asyncio.wait_for(self.rpc.get_multiple_accounts(list(stale.values()), subsystem="poll"), timeout=4.0)
+        for (mint, address), account in zip(stale.items(), accounts, strict=True):
+            if account is not None:
+                self._learn(mint, SeenState(BondingCurveAccount.decode(address, account.data).curve, slot))
+        return len(stale)
 
     # ------------------------------------------------------------------ entries
 
@@ -798,7 +852,7 @@ class TradingEngine:
                                mint[:8], read.wallets, read.group_pct, read.group_drop_pct, group_limit)
                 return
         signal_ts_ms = int(float(signal.get("ts", time.time())) * 1000)
-        results = await self.paper.buy_group(mint_key, token_program, paper_requests, lambda: self._state_now(mint))
+        results = await self.paper.buy_group(mint_key, token_program, paper_requests, lambda: self._seen(mint))
         for request in paper_requests:
             fill = results.get(request.key)
             if fill is not None:
@@ -915,8 +969,9 @@ class TradingEngine:
             return
         close = tokens >= pos.tokens_remaining
         slippage = int(params.get("slippage_bps", 300))
-        if decision.emergency or pos.exit_attempts >= 2:
-            slippage = max(slippage, EMERGENCY_SLIPPAGE_BPS)
+        urgent = decision.emergency or decision.reason in URGENT_EXITS
+        if urgent or pos.exit_attempts >= 2:
+            slippage = max(slippage, EMERGENCY_SLIPPAGE_BPS * (2 if urgent and pos.exit_attempts else 1))
         backend = self.paper
         pos.exit_signal_ts_ms = pos.exit_signal_ts_ms or int(time.time() * 1000)
         if pos.migrated:  # graduated: the tokens now trade on PumpSwap
@@ -938,8 +993,10 @@ class TradingEngine:
         else:
             fill = await backend.sell(
                 pos.mint_key, pos.token_program, tokens=tokens, slippage_bps=slippage, close_account=close,
-                emergency=decision.emergency, state_now=lambda: self._state_now(pos.mint),
+                emergency=decision.emergency, state_now=lambda: self._seen(pos.mint),
             )
+            if fill.chain is not None:
+                self._learn(pos.mint, fill.chain)
         self._publish_fill(pos.position_id, "SELL", fill, reason=decision.reason, mint=pos.mint)
         if fill.ok:
             pos.tokens_remaining -= fill.tokens
@@ -963,7 +1020,8 @@ class TradingEngine:
         if fill.error in ("curve_complete", "curve_completed_before_landing"):
             pos.migrated = True  # next attempt sells on PumpSwap
         pos.exit_attempts += 1
-        pos.next_exit_try = time.time() + min(30.0, 0.5 * 2 ** pos.exit_attempts)
+        if not (urgent and (fill.reverted or fill.dropped)):  # an urgent sale that did not land goes out again at once
+            pos.next_exit_try = time.time() + min(URGENT_WAIT_MAX_S if urgent else 30.0, 0.5 * 2 ** pos.exit_attempts)
         self._publish_position(pos)
 
     async def _arena_buy(self, body: dict[str, Any]) -> None:

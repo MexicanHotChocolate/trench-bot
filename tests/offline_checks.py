@@ -689,7 +689,7 @@ def main() -> int:
         eng.paper, eng.rpc, eng.cache, eng.stats, eng.match = _Paper(), _Rpc(), _Cache(), _Counter(), None
         eng.bots = {"Bot_01": _Bot("Bot_01", "final_stretch", {}, 10**10)}
         eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
-        eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0)} if state is not None else {}
+        eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0, 0)} if state is not None else {}
         eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0)
         eng.wallet_epoch, eng.pool_realized, eng.creators = {}, 0, {}
         eng.tested_sales = {"So11111111111111111111111111111111111111112": tested}
@@ -794,6 +794,106 @@ def main() -> int:
     check("tested sales: no bot buys within a minute of one (and says why), after that it buys again; small ones and the switch off do not stop it",
           _buy_after(20, 26.7) == ([], ["skip_tested_sale"]) and _buy_after(90, 26.7) == (["Bot_01"], []) and _buy_after(20, 1.0) == (["Bot_01"], [])
           and _buy_after(20, 26.7, switch=False) == (["Bot_01"], []))
+
+    from execution import backends as _be
+    from solders.keypair import Keypair as _Keypair
+
+    def _curve_at(v_sol: float) -> CurveState:
+        """A normal coin's curve holding ``v_sol`` virtual SOL."""
+        vs, vt = int(v_sol * 1e9), int(32_190_000_000 * 10**15 // int(v_sol * 1e9))
+        return CurveState(vt, vs, vt - 279_900_000_000_000, vs - 30_000_000_000, 10**15)
+
+    def _sell_through(chain_now: CurveState, last_seen: CurveState | None, seen_slot: int) -> _be.Fill:
+        """The real sale code on a faked chain at slot 1000, while the trade stream's last word is ``last_seen`` from ``seen_slot``."""
+        rates = FeeBps(95, 30)
+
+        class _Fork:
+            def simulate_sell(self, _snapshot, *, token_amount, min_sol_output, **_kw):
+                q = quote_sell(chain_now, token_amount, rates)
+                trade = _NS(after=q.after, sol_amount=q.gross_sol, token_amount=token_amount, protocol_fee=q.protocol_fee, creator_fee=q.creator_fee)
+                return _NS(ok=q.net_sol >= min_sol_output, error=None, units_consumed=70_000, trade=trade)
+
+        class _Chain:
+            elfs = {"pump": b""}
+
+            async def refresh_static(self):
+                return None
+
+            async def fork_snapshot(self, *_a):
+                return _NS(slot=1000), _NS(curve=chain_now, is_cashback_coin=False, creator=Pubkey.new_unique())
+
+            buyback_recipient = staticmethod(lambda _salt: Pubkey.default())
+            fees_for = staticmethod(lambda _state: rates)
+
+        settings = _NS(paper_buy_sim="fork", sender_tip_lamports=5_000, priority_fee_microlamports=0)
+        backend = _be.SimulatedBackend(settings, None, _Keypair(), _Chain(), None, _Fork(), _be.LandingModel(slots=0, jitter_slots=0.0, drop_rate=0.0))
+        seen_state = _be.SeenState(last_seen, seen_slot) if last_seen is not None else None
+        return _aio_guard.run(backend.sell(coin, Pubkey.default(), tokens=400_000_000_000, slippage_bps=300, close_account=True, emergency=False,
+                                           state_now=lambda: seen_state))
+
+    sale_quiet, sale_falling = _sell_through(_curve_at(88), _curve_at(80), 900), _sell_through(_curve_at(88), _curve_at(80), 1001)
+    check("sales: a price the bot saw before it read the chain is not used, so a sale on a quiet coin lands",
+          sale_quiet.ok and sale_quiet.chain is not None and sale_quiet.chain.slot == 1000 and sale_quiet.chain.state == _curve_at(88) and _sell_through(_curve_at(88), None, 0).ok)
+    check("sales: a price drop seen after the chain was read still counts against the trade", not sale_falling.ok and sale_falling.reverted
+          and sale_falling.error == "slippage_at_landing")
+
+    def _sell_reason(reason: str, *, attempts: int = 0, emergency: bool = False, reverted: bool = True) -> tuple[int, float]:
+        """(slippage the engine allows, seconds until it tries again) when a sale for ``reason`` does not go through."""
+        from strategies.base import ExitDecision as _Exit
+
+        asked: list[int] = []
+
+        class _Refusing:
+            async def sell(self, *_a, slippage_bps, **_kw):
+                asked.append(slippage_bps)
+                return _be.Fill(False, reverted, False, "slippage_at_landing" if reverted else "infra: 429", "litesvm_fork", "SELL")
+
+        eng, held = object.__new__(_Engine), _pos("p", "Bot_01")
+        held.exit_attempts = attempts
+        eng.paper, eng.positions, eng.bots = _Refusing(), {"p": held}, {"Bot_01": _Bot("Bot_01", "final_stretch", {"slippage_bps": 300}, 10**10)}
+        eng._publish_fill = eng._publish_position = lambda *_a, **_kw: None
+        started = __import__("time").time()
+        _aio_guard.run(eng._exit_inner(held, _Exit(1.0, reason, emergency=emergency)))
+        return asked[0], round(max(0.0, held.next_exit_try - started), 1)
+
+    check("exits: a stop loss takes the falling price at once, tries again without waiting, and gives more room the second time",
+          _sell_reason("stop_loss") == (2500, 0.0) and _sell_reason("trailing_stop", attempts=1) == (5000, 0.0)
+          and _sell_reason("reflex_dev_sell", emergency=True) == (2500, 0.0))
+    check("exits: taking a profit still insists on its price, and nothing hammers a chain that does not answer",
+          _sell_reason("take_profit") == (300, 1.0) and _sell_reason("stop_loss", reverted=False) == (2500, 1.0)
+          and _sell_reason("stop_loss", attempts=9, reverted=False)[1] == 4.0 and _sell_reason("take_profit", attempts=9)[1] == 30.0)
+
+    def _held_coin(seen_ago_s: float, on_chain: CurveState, chain_slot: int = 1000) -> tuple[object, int]:
+        """The engine holds a coin nobody has said anything about for ``seen_ago_s``; its refresh runs once. (engine, curves read)"""
+        from chain.pump_state import BondingCurveAccount as _Account
+
+        class _Rpc:
+            budget = _NS(allowed=lambda *_a: True)
+
+            async def get_multiple_accounts(self, addresses, **_kw):
+                return chain_slot, [_NS(data=a) for a in addresses]
+
+        eng, held = object.__new__(_Engine), _pos("p", "Bot_01")
+        eng.rpc, eng.positions, eng.by_mint = _Rpc(), {"p": held}, {held.mint: {"p"}}
+        eng.curve_states = {held.mint: (_curve_at(92), 1000.0 - seen_ago_s, 990)}
+        eng.features = {held.mint: TokenFeatures()}
+        real = _Account.decode
+        _Account.decode = classmethod(lambda _cls, _address, _data: _NS(curve=on_chain))
+        try:
+            return eng, _aio_guard.run(eng._refresh_held(1000.0))
+        finally:
+            _Account.decode = real
+
+    from math_engine.features import TokenFeatures
+
+    held_silent, reads_silent = _held_coin(30.0, _curve_at(70))
+    held_fresh, reads_fresh = _held_coin(2.0, _curve_at(70))
+    held_done, _reads = _held_coin(30.0, dc_replace(_curve_at(114), real_token_reserves=0, complete=True))
+    check("held coins: when the streams go silent the engine reads the curve itself, so its exits see the real price",
+          reads_silent == 1 and held_silent._state_now(str(coin)) == _curve_at(70) and held_silent.features[str(coin)].state == _curve_at(70)
+          and reads_fresh == 0 and held_fresh._state_now(str(coin)) == _curve_at(92))
+    check("held coins: a graduation the streams missed is noticed too; an older read never replaces a newer trade",
+          held_done.positions["p"].migrated and _held_coin(30.0, _curve_at(70), chain_slot=980)[0]._state_now(str(coin)) == _curve_at(92))
 
     async def _ledger_round_trip(path: Path) -> list[dict]:
         from db.schema import open_writer

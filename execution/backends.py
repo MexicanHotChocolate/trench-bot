@@ -51,7 +51,23 @@ logger = logging.getLogger("trench.backend")
 
 BASE_FEE_LAMPORTS = 5_000
 SLOT_S = 0.4
-StateProvider = Callable[[], CurveState | None]
+
+
+@dataclass(frozen=True, slots=True)
+class SeenState:
+    """A curve state and the slot it is from, so two sources can be compared."""
+
+    state: CurveState
+    slot: int
+
+
+StateProvider = Callable[[], SeenState | None]  # the newest state the trade stream has shown the engine
+
+
+def newest(seen: SeenState | None, chain: SeenState) -> CurveState:
+    """What the curve looks like now: the stream's last trade, unless the chain was read after it. On a quiet coin, or after a dropped
+    connection, that last trade can be minutes old, and pricing a landing with it made good orders fail again and again."""
+    return seen.state if seen is not None and seen.slot >= chain.slot else chain.state
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +92,7 @@ class Fill:
     signature: str = ""
     sim_tokens: int = 0
     landing_tokens: int = 0
+    chain: SeenState | None = None  # the curve as read from the chain for this trade: the engine learns it from here
 
     @property
     def wallet_delta(self) -> int:
@@ -245,8 +262,10 @@ class SimulatedBackend:
     async def buy_group(self, mint: Pubkey, token_program: Pubkey, requests: Sequence[BuyRequest], state_now: StateProvider) -> dict[str, Fill]:
         await self.cache.refresh_static()
         target = TradeTarget(mint=mint, base_token_program=token_program)
-        state0 = state_now()
-        if state0 is None:
+        seen = state_now()
+        if seen is not None:
+            state0 = seen.state
+        else:
             _, curve = await self.cache.curve(mint)
             if curve is None:
                 return {r.key: Fill(False, False, False, "curve_missing", self.mode, "BUY") for r in requests}
@@ -273,7 +292,7 @@ class SimulatedBackend:
         pre_sim = state_before_trade(trade.after, is_buy=True, sol_amount=trade.sol_amount, token_amount=trade.token_amount)
         delay = self.landing.sample_s(self._rng)
         await asyncio.sleep(delay)
-        state1 = state_now() or pre_sim
+        state1 = newest(state_now(), SeenState(pre_sim, slot))
         fees1 = self.cache.fees_for(state1)
         rent = ata_rent_lamports(token_program)
         fills: dict[str, Fill] = {}
@@ -368,8 +387,9 @@ class SimulatedBackend:
         if decoded is None:
             return Fill(False, False, False, "curve_missing", "litesvm_fork", "SELL")
         state0 = decoded.curve
+        chain = SeenState(state0, snapshot.slot)
         if state0.complete:
-            return Fill(False, False, False, "curve_complete", "litesvm_fork", "SELL")
+            return Fill(False, False, False, "curve_complete", "litesvm_fork", "SELL", chain=chain)
         fees0 = curve_fees(self.cache.fees_for(state0), decoded)
         min_out = min_out_with_slippage(quote_sell(state0, tokens, fees0).net_sol, slippage_bps)
         cu_limit, cu_price = self.builder.cu_limit("sell", emergency), self.builder.cu_price(emergency)
@@ -380,7 +400,7 @@ class SimulatedBackend:
             tip_account=self.builder.tip_account(), tip_lamports=self.settings.sender_tip_lamports,
         )
         rtt_ms = (time.perf_counter() - started) * 1000.0
-        common = {"mode": "litesvm_fork", "side": "SELL", "units": result.units_consumed, "rtt_ms": rtt_ms, "slot": snapshot.slot}
+        common = {"mode": "litesvm_fork", "side": "SELL", "units": result.units_consumed, "rtt_ms": rtt_ms, "slot": snapshot.slot, "chain": chain}
         if not result.ok:
             code = _custom_error(result.error)
             if code is not None:
@@ -400,7 +420,7 @@ class SimulatedBackend:
         common["landing_ms"] = delay * 1000.0
         if self.landing.dropped(self._rng):
             return Fill(False, False, True, "dropped_in_transit", **common)
-        state1 = state_now() or pre_fork
+        state1 = newest(state_now(), SeenState(pre_fork, snapshot.slot))
         if state1.complete:
             return Fill(False, True, False, "curve_completed_before_landing", tx_fee=tx_fee, **common)
         at_fork = quote_sell(pre_fork, tokens, fees0)
@@ -478,4 +498,4 @@ class SimulatedBackend:
         )
 
 
-__all__ = ["BuyRequest", "Fill", "ForkSnapshot", "LandingModel", "SimulatedBackend"]
+__all__ = ["BuyRequest", "Fill", "ForkSnapshot", "LandingModel", "SeenState", "SimulatedBackend"]
