@@ -860,7 +860,8 @@ class MarketService:
                 await asyncio.sleep(30)
                 rec.audit_requested = False
                 continue
-            result = await self.auditor.audit(mint, creator=rec.creator, uri=rec.uri)
+            known = rec.crowd is not None and rec.crowd.from_birth  # its trades already say who holds it
+            result = await self.auditor.audit(mint, creator=rec.creator, uri=rec.uri, light=known and not self.settings.has_helius)
             rec.audited = True
             mint_str = str(mint)
             image_reuse = len(self.image_owners[result.image_cid] - {mint_str}) if result.image_cid else 0

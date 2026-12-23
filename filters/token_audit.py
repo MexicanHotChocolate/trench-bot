@@ -91,7 +91,9 @@ class TokenAuditor:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def audit(self, mint: Pubkey, *, creator: Pubkey | None, uri: str, known_creation_slot: int | None = None) -> AuditResult:
+    async def audit(self, mint: Pubkey, *, creator: Pubkey | None, uri: str, known_creation_slot: int | None = None, light: bool = False) -> AuditResult:
+        """``light``: only what the coin's own trades cannot tell (its mint account and its web page). For the free server, which refuses to list
+        holders and lets nobody page through histories quickly; every such request made the bot's own buys wait."""
         result = AuditResult(mint=str(mint), ts=time.time(), creator=str(creator) if creator else "")
         budget = self._rpc.budget
         before = budget.used("audit") + budget.used("history")
@@ -105,7 +107,7 @@ class TokenAuditor:
 
         # All at once: a coin goes from 50% to 73% of its curve in seconds, and the slowest step (the coin's picture page, often 6 s) used to
         # hold back the answers that decide a trade. Those wait at most METADATA_GRACE_S for it now.
-        facts = asyncio.gather(*(run(step) for step in (self._holders, self._early_trades, self._funder)))
+        facts = asyncio.gather(*(run(step) for step in ((self._mint,) if light else (self._holders, self._early_trades, self._funder))))
         page = asyncio.create_task(run(self._metadata))
         await facts
         done, _late = await asyncio.wait({page}, timeout=METADATA_GRACE_S)
@@ -118,7 +120,7 @@ class TokenAuditor:
 
     # ------------------------------------------------------------------ F1, F2, F3
 
-    async def _holders(self, result: AuditResult, mint: Pubkey, curve: Pubkey, creator: Pubkey | None, _uri: str, _slot: int | None) -> None:
+    async def _mint(self, result: AuditResult, mint: Pubkey, _curve: Pubkey, _creator: Pubkey | None, _uri: str, _slot: int | None) -> Any:
         _, accounts = await self._rpc.get_multiple_accounts([mint], subsystem="audit", policy=AUDIT_RPC_POLICY)
         mint_account = accounts[0]
         if mint_account is None:
@@ -129,6 +131,10 @@ class TokenAuditor:
         result.critical_extensions = info.critical_extensions
         result.suspicious_extensions = info.suspicious_extensions
         result.supply = info.supply
+        return info
+
+    async def _holders(self, result: AuditResult, mint: Pubkey, curve: Pubkey, creator: Pubkey | None, uri: str, slot: int | None) -> None:
+        info = await self._mint(result, mint, curve, creator, uri, slot)
         largest = await self._rpc.token_largest_accounts(mint, subsystem="audit", policy=AUDIT_RPC_POLICY)
         addresses = [Pubkey.from_string(entry["address"]) for entry in largest]
         if not addresses or info.supply == 0:

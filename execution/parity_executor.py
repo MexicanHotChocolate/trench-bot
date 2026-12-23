@@ -502,7 +502,7 @@ class TradingEngine:
         now = time.time()
         if cached is not None and now - cached[0] < max_age_s:
             return cached[1]
-        if now < self._holder_ask_after or not self.rpc.budget.allowed("poll", HOLDER_POLL_FLOOR):
+        if not getattr(self.settings, "has_helius", True) or now < self._holder_ask_after or not self.rpc.budget.allowed("poll", HOLDER_POLL_FLOOR):
             return self._holders_from_trades(mint)
         try:
             curve_account = str(associated_token_address(bonding_curve_pda(mint_key), mint_key, token_program))
@@ -681,11 +681,18 @@ class TradingEngine:
             elif kind == MsgKind.WALLET_TRADE and body.get("side") == "sell":
                 self.tracked_sells[mint].append((str(body.get("wallet", "")), float(body.get("ts") or now)))
             elif kind == MsgKind.CROWD:
+                if mint not in self.crowds:
+                    self._spawn(self._get_ready(mint))
                 self.crowds[mint] = body
             elif kind == MsgKind.TESTED_SALE and now - float(body["ts"]) < TESTED_SALE_WAIT_S and quick.load()["act_on_tested_sales"]:
                 wallet, pct = bytes(Pubkey.from_string(body["wallet"])), float(body["pct"])
                 self.tested_sales[mint].append((float(body["ts"]), wallet, pct))
                 self._reflex(mint, wallet, pct, tested=True)
+
+    async def _get_ready(self, mint: str) -> None:
+        """A coin is taking off: look up what a buy will need now, not when every tenth of a second counts."""
+        with contextlib.suppress(Exception):  # the buy looks it up again if this fails
+            await self.cache.token_program(Pubkey.from_string(mint))
 
     def _estimated_graduation_sale(self, pos: Position, tokens: int, close: bool) -> Fill | None:
         """Paper only: when a graduated coin's pool cannot be simulated (cashback pools) the position must not sit forever and lock

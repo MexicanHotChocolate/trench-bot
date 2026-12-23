@@ -898,8 +898,10 @@ def main() -> int:
 
     from execution.parity_executor import BotAccount as _Bot
 
+    holder_calls: list[int] = []
+
     def _buy_with(changes: dict[str, object], holders: list[dict[str, str]] | None, state: object,
-                  tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+                  tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None, key: bool = True) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
         """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
         bought: list[str] = []
         skips: list[tuple[str, dict]] = []
@@ -914,6 +916,7 @@ def main() -> int:
             budget = _NS(allowed=lambda *_a: True)
 
             async def token_largest_accounts(self, _mint, *, subsystem):
+                holder_calls.append(1)
                 if holders is None:
                     raise RuntimeError("429: Too many requests for a specific RPC call")
                 return holders
@@ -928,7 +931,7 @@ def main() -> int:
         eng.bots = {"Bot_01": _Bot("Bot_01", "final_stretch", {}, 10**10)}
         eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
         eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0, 0)} if state is not None else {}
-        eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0)
+        eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0, has_helius=key)
         eng.wallet_epoch, eng.pool_realized, eng.creators = {}, 0, {}
         eng.crowds = {"So11111111111111111111111111111111111111112": crowd} if crowd is not None else {}
         eng.tested_sales = {"So11111111111111111111111111111111111111112": tested}
@@ -963,6 +966,47 @@ def main() -> int:
     from streams.crowd import Crowd as _Crowd
     from streams.crowd import unpack as _unpack
 
+    async def _audit_calls(light: bool) -> tuple[list[str], object]:
+        """What the audit asks the chain for, and what it found out. The coin's web page never answers."""
+        from filters import token_audit as _audit
+
+        asked: list[str] = []
+
+        class _Asked:
+            budget = _NS(used=lambda _what: 0.0)
+
+            async def get_multiple_accounts(self, addresses, **_kw):
+                asked.append("accounts")
+                return 1, [_NS(data=b"", owner=Pubkey.default()) for _a in addresses]
+
+            async def token_largest_accounts(self, _mint, **_kw):
+                asked.append("holders")
+                return []
+
+            async def signatures_for_address(self, _address, **_kw):
+                asked.append("history")
+                return []
+
+        class _SlowPage(_audit.TokenAuditor):
+            async def _metadata(self, *_a) -> None:
+                await _aio_guard.sleep(30)
+
+        real_decode, _audit.decode_mint = _audit.decode_mint, lambda _data, _owner: _NS(authorities_revoked=True, critical_extensions=[], suspicious_extensions=[], supply=10**15)
+        real_grace, _audit.METADATA_GRACE_S = _audit.METADATA_GRACE_S, 0.05
+        auditor = _SlowPage(_Asked())
+        try:
+            return asked, await _aio_guard.wait_for(auditor.audit(coin, creator=whale_key, uri="https://x", light=light), 5)
+        finally:
+            _audit.decode_mint, _audit.METADATA_GRACE_S = real_decode, real_grace
+            await auditor.aclose()
+
+    whale_key = Pubkey.new_unique()
+    full_asked, full_audit = _aio_guard.run(_audit_calls(False))
+    light_asked, light_audit = _aio_guard.run(_audit_calls(True))
+    check("audit: a coin's web page that does not answer no longer holds back the facts a buy waits for",
+          full_audit.authorities_revoked is True and sorted(full_asked) == ["accounts", "history", "history", "holders"] and any("too slow" in e for e in full_audit.errors))
+    check("audit without a Helius key: it only asks the free server for what the coin's trades cannot tell", light_asked == ["accounts"] and light_audit.authorities_revoked is True)
+
     def _ledger(*wallets: tuple[int, int], from_birth: bool = True) -> dict:
         """A coin's own count: (tokens bought, tokens sold later) per wallet, in millions."""
         book, left = _Crowd(from_birth=from_birth), 793_100_000 * 10**6
@@ -977,6 +1021,10 @@ def main() -> int:
     check("rug guard without a Helius key: when the server refuses to list holders, the bot's own count finds the whale",
           [k for k, _d in _buy_with({}, None, late, crowd=whale_book)[1]] == ["skip_whale_holder"]
           and _buy_with({}, None, late, crowd=calm_book)[0] == ["Bot_01"] and calm_book["top_pct"] == 1.5 and calm_book["big_wallets"] == 2)
+    holder_calls.clear()
+    no_key = _buy_with({}, None, late, crowd=whale_book, key=False)
+    check("rug guard without a Helius key: it does not even ask, the refused request used to cost 2 seconds before every buy",
+          [k for k, _d in no_key[1]] == ["skip_whale_holder"] and holder_calls == [])
 
     import base64 as _b64
 
