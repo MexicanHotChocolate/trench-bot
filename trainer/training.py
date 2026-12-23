@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import orjson
 
+from background import Jobs
 from config import DATA_DIR
 from ipc.bus import MsgKind, publish
 from ipc.status_file import STATUS_DIR, write_status
@@ -356,6 +357,7 @@ class TrainingCoordinator:
     """Queue and runner for training sessions inside the trainer process (one session at a time)."""
 
     def __init__(self, svc: TrainerService) -> None:
+        self.jobs = Jobs(logger)
         self.svc = svc
         self.queue: list[Session] = []
         self.active: Session | None = None
@@ -663,7 +665,8 @@ class TrainingCoordinator:
             await self.svc.conn.commit()
 
         with contextlib.suppress(RuntimeError):
-            asyncio.get_running_loop().create_task(write())
+            asyncio.get_running_loop()  # nothing to write to without one
+            self.jobs.start(write())
 
     async def _step_study(self, s: Session, bots: dict[str, dict[str, Any]]) -> str | None:
         fs = {b: v for b, v in bots.items() if v["strategy"] == "final_stretch"}
@@ -955,7 +958,8 @@ class TrainingCoordinator:
             await self.svc.conn.commit()
 
         with contextlib.suppress(RuntimeError):
-            asyncio.get_running_loop().create_task(write())
+            asyncio.get_running_loop()  # nothing to write to without one
+            self.jobs.start(write())
 
     def _summary(self, s: Session) -> str:
         parts = []

@@ -30,6 +30,7 @@ from typing import Any
 
 from solders.pubkey import Pubkey
 
+from background import Jobs
 from chain.constants import bonding_curve_pda
 from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
 from chain.pump_state import BondingCurveAccount, TradeTick
@@ -200,6 +201,7 @@ class TokenRecord:
 
 class MarketService:
     def __init__(self, settings: Settings, bus: Bus, rpc: SolanaRpc, *, config: UniverseConfig | None = None) -> None:
+        self.jobs = Jobs(logger)
         self.settings = settings
         self.bus = bus
         self.rpc = rpc
@@ -572,8 +574,7 @@ class MarketService:
         if t0 is None or mint in self._grad_sampling or len(self._grad_sampling) >= GRAD_SAMPLE_MAX_OPEN:
             return
         self._grad_sampling.add(mint)
-        task = asyncio.create_task(self._sample_graduation(mint, float(t0)))
-        task.add_done_callback(lambda _t, m=mint: self._grad_sampling.discard(m))
+        self.jobs.start(self._sample_graduation(mint, float(t0))).add_done_callback(lambda _t, m=mint: self._grad_sampling.discard(m))
 
     async def _sample_graduation(self, mint: Pubkey, t0: float) -> None:
         """Read the coin's canonical PumpSwap pool at GRAD_SAMPLE_OFFSETS_S after graduation and publish the reserves. A missed

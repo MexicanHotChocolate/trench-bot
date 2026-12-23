@@ -378,7 +378,7 @@ def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend:
     Triggers are found as the earliest time any rule fires (ties go by the engine's rule order). A partial
     take-profit sells part of the bag and the search continues from there with the remaining tokens.
     """
-    lo, hi = int(c.offsets[coin]), int(c.offsets[coin + 1])
+    hi = int(c.offsets[coin + 1])
     tape = c.tapes[coin]
     m = c.m
     t_sig = float(m[i, 0])

@@ -119,7 +119,7 @@ class DumpModel:
 
 def samples(corpus: Any, *, every_s: float = 10.0, lo: float = 58.0, hi: float = 96.0) -> dict[str, np.ndarray]:
     """Candidate entries from the corpus, their features, replayed outcome and coin."""
-    from trainer.replay import _C, simulate_position
+    from trainer.replay import simulate_position
 
     rows, coins = [], []
     for coin in range(corpus.coins):

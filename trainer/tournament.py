@@ -28,6 +28,7 @@ import aiosqlite
 import orjson
 from solders.pubkey import Pubkey
 
+from background import Jobs
 from chain.constants import bonding_curve_pda
 from chain.pump_state import BondingCurveAccount
 from config import DATA_DIR, Settings
@@ -75,6 +76,7 @@ class TrainerService:
         evolve_hour_utc: int = 7,
         min_trades: int = 30,
     ) -> None:
+        self.jobs = Jobs(logger)
         self.settings = settings
         self.bus = bus
         self.rpc = rpc  # only for labelling outcomes (one call per 100 coins per hour)
@@ -887,12 +889,12 @@ class TrainerService:
                     wrote += await self._safe(self._write_alert, ts_ns, body)
                 elif kind == MsgKind.ACTION and body.get("action") in self.ACTIONS:
                     if float(body.get("ts") or time.time()) * 1000 >= self._started_ms - 5_000:  # never re-run buttons replayed from the ring
-                        asyncio.create_task(self._run_action(str(body["action"])))
+                        self.jobs.start(self._run_action(str(body["action"])))
                 elif kind == MsgKind.ACTION and body.get("action") in TRAINING_REQUESTS:
                     self.training.on_action(body)
                 elif kind == MsgKind.ACTION and body.get("action") in ("arena_start", "arena_stop"):
                     if float(body.get("ts") or time.time()) * 1000 >= self._started_ms - 5_000:
-                        asyncio.create_task(self._arena_action(body))
+                        self.jobs.start(self._arena_action(body))
             for kind, _ts, body in self._ai.poll(256):
                 if kind == MsgKind.AI_RESULT:
                     wrote += await self._safe(self._write_ai, body)

@@ -311,7 +311,7 @@ async def write_vault(conn: aiosqlite.Connection) -> int:
         written += 1
 
     lessons = await _rows(conn, "SELECT ts_ms, bot_id, mint, title FROM decisions WHERE kind = 'lesson' ORDER BY ts_ms DESC LIMIT 200")
-    _write(VAULT / "Lessons.md", "\n".join([f"# Lessons from losses", "", f"Newest first, updated {stamp}. Each line is one losing paper trade compared "
+    _write(VAULT / "Lessons.md", "\n".join(["# Lessons from losses", "", f"Newest first, updated {stamp}. Each line is one losing paper trade compared "
                                             "with the bot's winners; the entry model learns the same thing numerically.", ""]
                                            + [f"- {time.strftime('%m-%d %H:%M', time.localtime(ts / 1000))} [[{b}]] on [[{names.get(m) or (m or '')[:6]}]]: {t}"
                                               for ts, b, m, t in lessons]) + "\n")
@@ -345,15 +345,14 @@ async def write_vault(conn: aiosqlite.Connection) -> int:
                                                       + [f"- [[{b}]] {names.get(m) or m[:6]}: {e} {_sol(p)}" for b, m, e, p in closed]
                                                       + ["", "## Model and risk events", ""] + [f"- {time.strftime('%H:%M', time.localtime(ts / 1000))} {t}" for ts, t in events]) + "\n")
 
-    if not (VAULT / "Home.md").exists() or True:
-        _write(VAULT / "Home.md", "\n".join([
-            "# Trench Bot memory", "", f"Updated {stamp}. Written by the trainer every 15 minutes from the bot's database.", "",
-            "- [[Lessons]]: what each loss taught", "- [[Models]]: what the learning models currently believe", "- [[Wallets]]: smart money being tracked",
-            "- [[Social]]: who calls coins on Telegram and DEX Screener, and what those coins did next", "- [[Survey]]: every bot at a glance",
-            "- [[Council]]: the specialists who vote on every trade, and how often they were right",
-            "- Training/: every training session's report; Notes/Research: what the replay has taught so far",
-            f"- [[Journal/{day}|Today's journal]]", "", "## Bots, best first", ""] + [f"- [[{b[0]}]] ({b[1]}) {_sol(b[6])}, {b[4]} trades" for b in bots]
-            + ["", "Your own notes go in Notes/ and are never overwritten."]) + "\n")
+    _write(VAULT / "Home.md", "\n".join([
+        "# Trench Bot memory", "", f"Updated {stamp}. Written by the trainer every 15 minutes from the bot's database.", "",
+        "- [[Lessons]]: what each loss taught", "- [[Models]]: what the learning models currently believe", "- [[Wallets]]: smart money being tracked",
+        "- [[Social]]: who calls coins on Telegram and DEX Screener, and what those coins did next", "- [[Survey]]: every bot at a glance",
+        "- [[Council]]: the specialists who vote on every trade, and how often they were right",
+        "- Training/: every training session's report; Notes/Research: what the replay has taught so far",
+        f"- [[Journal/{day}|Today's journal]]", "", "## Bots, best first", ""] + [f"- [[{b[0]}]] ({b[1]}) {_sol(b[6])}, {b[4]} trades" for b in bots]
+        + ["", "Your own notes go in Notes/ and are never overwritten."]) + "\n")
     (VAULT / "Notes").mkdir(parents=True, exist_ok=True)
     await write_survey(conn)
     return written

@@ -29,6 +29,7 @@ from brain.social import MentionStore
 from brain.social import source_key
 from trainer.social_leads import SCORES_PATH, is_spam, read_scores
 from brain.telegram_feed import TelegramFeed, configured
+from background import Jobs
 from config import Settings
 from ipc.bus import Bus, Cursor, MsgKind, publish
 from ipc.status_file import write_status
@@ -90,6 +91,7 @@ def combine(market: float, social: float | None, llm: dict[str, Any] | None, rug
 
 class BrainService:
     def __init__(self, settings: Settings, bus: Bus) -> None:
+        self.jobs = Jobs(logger)
         self.settings = settings
         self.bus = bus
         self._events = Cursor(bus.events)
@@ -212,7 +214,7 @@ class BrainService:
                 social = social_score(stats) if social_on else None
                 if (self.llm is not None and self.llm.available and len(self._llm_inflight) < 4 and coin.mint not in self._llm_inflight and len(stats["texts"]) >= 2
                         and (now - coin.llm_ts > 600 or stats["mentions"] >= 2 * max(1, coin.llm_mentions))):
-                    asyncio.create_task(self._llm_read(coin, stats["texts"], stats["mentions"]))
+                    self.jobs.start(self._llm_read(coin, stats["texts"], stats["mentions"]))
                 rug_danger = bool(coin.rug and coin.rug.get("danger"))
                 score = combine(market, social, coin.llm, rug_danger)
                 coin.last_scored = now

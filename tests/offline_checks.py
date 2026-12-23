@@ -427,6 +427,41 @@ def main() -> int:
         check("replay: weeks of older recordings are upgraded, not thrown away", upgraded["WIN"].rows.shape == winner.rows.shape and upgraded["WIN"].pool == ()
               and [t.mint for t in rp.replay_bot(rp.Corpus.build(list(upgraded.values())), loose)] == ["WIN"])
 
+    section("background jobs")
+    import asyncio as _aio_jobs
+    import logging as _logging
+
+    from background import Jobs as _Jobs
+
+    async def _run_jobs() -> tuple[int, int, list[str], bool]:
+        said: list[str] = []
+        log = _logging.getLogger("trench.test.jobs")
+        log.propagate, log.disabled = False, False
+        log.handlers = [type("_Hear", (_logging.Handler,), {"emit": lambda _self, record: said.append(record.getMessage())})()]
+        jobs, done = _Jobs(log), []
+
+        async def _breaks() -> None:
+            raise ValueError("boom")
+
+        async def _works() -> None:
+            await _aio_jobs.sleep(0.01)
+            done.append(True)
+
+        jobs.start(_works())
+        jobs.start(_breaks())
+        held = len(jobs)
+        __import__("gc").collect()  # what made unkept jobs disappear
+        await _aio_jobs.sleep(0.05)
+        return held, len(jobs), said, bool(done)
+
+    held_jobs, left_jobs, job_errors, job_done = _aio_jobs.run(_run_jobs())
+    check("background jobs are kept until they are done, and one that fails is logged at once",
+          held_jobs == 2 and left_jobs == 0 and job_done and len(job_errors) == 1 and "_breaks failed" in job_errors[0])
+    root = Path(__file__).parents[1]
+    loose_jobs = [f"{f.parent.name}/{f.name}" for d in ("brain", "trainer", "streams", "execution", "math_engine") for f in (root / d).glob("*.py")
+                  for line in f.read_text(encoding="utf-8").splitlines() if line.strip().startswith(("asyncio.create_task(", "asyncio.get_running_loop().create_task("))]
+    check("no part of the bot starts a background job without keeping it", loose_jobs == [])
+
     section("session 2 fixes")
     from execution.backends import curve_fees
     from math_engine.bonding_curve import FeeBps as _FeeBps
