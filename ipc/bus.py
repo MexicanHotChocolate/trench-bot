@@ -40,6 +40,7 @@ class MsgKind(IntEnum):
     WALLET_TRADE = 6
     MENTION = 7
     GRAD_SAMPLE = 8  # a graduated coin's PumpSwap pool reserves at fixed seconds after graduation
+    TESTED_SALE = 9  # somebody tried out a big sale without sending it (yet)
     # math -> *
     SIGNAL = 10
     # commands

@@ -61,6 +61,7 @@ logger = logging.getLogger("trench.universe")
 ROLE = "market"
 # A graduated coin's PumpSwap pool is read on-chain at these seconds after graduation (GRAD_SAMPLE -> grad_samples): the price path the
 # replay needs to value a post-graduation hold coin by coin. Dexscreener lists a new pool a median 3.7 min late, after the hold is over.
+TESTED_SALE_MIN_PCT = 0.5  # % of the supply: the lowest panic limit a bot can have
 GRAD_SAMPLE_OFFSETS_S = (30, 60, 120, 180, 300)
 GRAD_SAMPLE_HEADROOM = 500.0  # poll credits always left for the curve poller
 GRAD_SAMPLE_MAX_OPEN = 40
@@ -199,14 +200,15 @@ class MarketService:
             on_migration=self._on_migration,
             on_trade=self._on_pumpportal_trade,
         )
-        self.helius = HeliusStream(settings.ws_url, rpc.budget, name="market", on_curve=self._on_curve_ws, on_trades=self._on_trades, on_slot=self._on_slot)
+        self.helius = HeliusStream(settings.ws_url, rpc.budget, name="market", on_curve=self._on_curve_ws, on_trades=self._on_trades, on_slot=self._on_slot,
+                                    on_tested=self._on_tested_trades)
         self.poller = CurvePoller(rpc, on_curve=self._on_curve_polled, on_missing=self._on_missing)
         self.scanner = DexScreenerScanner(on_snapshot=self._on_snapshot)
         self.curve_to_mint: dict[Pubkey, Pubkey] = {}
         # Free per-trade logs from the public RPC for every HOT and FOCUS coin (Helius keeps the top FOCUS coins as a
         # second, faster source). Trades seen on both feeds are dropped by signature.
         self.public_logs = HeliusStream(PUBLIC_WS, _FreeBudget(), name="public-logs", on_curve=self._on_curve_ws, on_trades=self._on_trades,
-                                        on_slot=self._on_slot)
+                                        on_slot=self._on_slot, on_tested=self._on_tested_trades)
         self._seen_sigs: OrderedDict[str, None] = OrderedDict()
         self.band = CurveBandStream(self._on_curve_band, known_mint=self._mint_for_curve)  # free: public RPC, 55-100% curves
         self.auditor = TokenAuditor(rpc)
@@ -454,6 +456,19 @@ class MarketService:
             rec.last_trade_ts = time.time()
             self.slot = max(self.slot, slot)
             self._tick(rec, slot=slot, state=tick.after, trader=tick.user, sol=tick.sol_amount, tokens=tick.token_amount, flags=flags, source=SRC_HELIUS_LOGS)
+
+    async def _on_tested_trades(self, ticks: list[TradeTick], slot: int, _signature: str, _key: str) -> None:
+        """One transaction somebody tried out but did not send. Wallet apps and bots do that right before the real thing, so a big sale in
+        one warns of a dump. Most of them buy and sell in one go (to see if a coin can be sold at all): only what is left over counts."""
+        net: defaultdict[tuple[Pubkey, Pubkey], int] = defaultdict(int)
+        for tick in ticks:
+            if tick.is_sol_paired:
+                net[tick.mint, tick.user] += -tick.token_amount if tick.is_buy else tick.token_amount
+        for (mint, user), tokens in net.items():
+            pct, rec = 100.0 * tokens / ticks[0].after.token_total_supply, self.records.get(mint)
+            if rec is not None and pct >= TESTED_SALE_MIN_PCT:
+                self._event(MsgKind.TESTED_SALE, {"mint": str(mint), "wallet": str(user), "pct": round(pct, 2), "progress": round(rec.progress, 2),
+                                                  "slot": slot, "ts": round(time.time(), 3)})
 
     # ------------------------------------------------------------------ graduation sampler (on-chain)
 

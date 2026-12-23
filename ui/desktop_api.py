@@ -92,7 +92,7 @@ SKIP_LABELS = {
     "skip_match": "paused: a compete match is running",
     "skip_coin_crowded": "enough bots already hold this coin", "skip_pool_full": "the shared wallet is already at its deployment cap", "skip_bot_share": "this bot already uses its share of the wallet",
     "skip_training": "the bot is in a training session", "skip_twin": "a bot with the same strategy took this coin at the same moment", "skip_whale_holder": "rug guard: one wallet holds too much of the supply",
-    "skip_holder_group": "rug guard: a group of big wallets could crash the price together", "skip_council": "its councilor vetoed the trade", "skip_portion_spent": "the bot used up its wallet portion and goes to training",
+    "skip_holder_group": "rug guard: a group of big wallets could crash the price together", "skip_tested_sale": "rug guard: a big wallet was just testing its sale", "skip_council": "its councilor vetoed the trade", "skip_portion_spent": "the bot used up its wallet portion and goes to training",
 }
 _CLOSED = ("CLOSED_TP", "CLOSED_SL", "CLOSED_TIME", "CLOSED_ANTIRUG", "CLOSED_MIRROR", "REVERTED_ENTRY")
 _OPEN = ("OPEN", "PARTIAL", "AWAITING_PUMPSWAP")
@@ -117,6 +117,7 @@ EXIT_REASONS = {
     "migrated_hold": "Sold a few minutes after graduation",
     "migrated_late": "Sold late after graduation (engine restart)",
     "dev_sold": "Creator sold",
+    "reflex_tested_sale": "A big wallet tested its sale (instant exit)",
     "whale_dump": "Large holder dumped",
     "smart_money_exit": "Tracked wallets sold",
     "tp1": "First take-profit",
@@ -194,6 +195,7 @@ OVERVIEW_VIEW_PATH = PROJECT_ROOT / "data" / "overview_view.json"
 # how a closed trade ended, grouped for the per-bot breakdown on the Overview (first matching prefix wins)
 EXIT_GROUPS = (("Graduated", ("migrated", "pre_graduation_tp", "take_initials")), ("Stop loss", ("stop_loss",)),
                ("Panic sell on one big sell", ("reflex_whale", "whale_dump")), ("Creator sold", ("reflex_dev_sell", "dev_sold")),
+               ("A big wallet tested its sale", ("reflex_tested_sale",)),
                ("Stalled", ("stagnation",)), ("Curve fell", ("progress_stop",)), ("Trailing stop", ("trailing_stop",)), ("Time limit", ("max_hold",)))
 
 

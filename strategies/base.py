@@ -10,6 +10,8 @@ from typing import Any, Protocol
 from filters.anti_rug_ml import GateResult
 from math_engine.features import FeatureSnapshot
 
+TESTED_SALE_WAIT_S = 60.0  # how long a tested sale keeps a bot that reacts to them from buying the coin
+
 
 @dataclass(frozen=True, slots=True)
 class TokenContext:
@@ -104,6 +106,13 @@ def in_quiet_hours(params: Mapping[str, Any], now: float | None = None) -> bool:
         return False
     hour = time.gmtime(time.time() if now is None else now).tm_hour
     return (hour - int(params.get("quiet_utc_from", 7))) % 24 < hours
+
+
+def panic_reason(params: Mapping[str, Any], by_creator: bool, pct: float) -> str | None:
+    """Why a bot with these rules sells at once when somebody sells ``pct`` % of the supply, or None when it stays calm."""
+    if by_creator and params.get("exit_on_dev_sell", True):
+        return "reflex_dev_sell"
+    return f"reflex_whale_sell_{pct:.1f}pct" if pct >= float(params.get("reflex_sell_pct_supply", 2.0)) else None
 
 
 def common_exit(pos: PositionView, ctx: TokenContext, params: Mapping[str, Any]) -> ExitDecision | None:

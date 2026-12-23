@@ -70,6 +70,7 @@ class HeliusStream:
         on_curve: CurveHandler,
         on_trades: TradesHandler,
         on_slot: SlotHandler | None = None,
+        on_tested: TradesHandler | None = None,
     ) -> None:
         self._url = ws_url
         self._budget = budget
@@ -77,6 +78,7 @@ class HeliusStream:
         self._on_curve = on_curve
         self._on_trades = on_trades
         self._on_slot = on_slot
+        self._on_tested = on_tested
         self._desired: dict[str, _Sub] = {}
         self._mint_of_key: dict[str, Pubkey] = {}
         self._active: dict[int, str] = {}  # subscription id -> key
@@ -257,16 +259,19 @@ class HeliusStream:
 
     async def _handle_logs(self, key: str, result: dict[str, Any]) -> None:
         value = result.get("value") or {}
-        signature = str(value.get("signature", ""))
-        if value.get("err") is not None or signature == DRY_RUN_SIGNATURE:
-            return  # failed and simulated transactions changed nothing
+        if value.get("err") is not None:
+            return  # failed transactions changed nothing
         events = pump_codec().decode_log_events(value.get("logs") or [])
         ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
         if not ticks:
             return
         slot = int((result.get("context") or {}).get("slot", 0))
         self.last_slot = max(self.last_slot, slot)
-        await self._on_trades(ticks, slot, signature, key)
+        signature = str(value.get("signature", ""))
+        if signature != DRY_RUN_SIGNATURE:
+            await self._on_trades(ticks, slot, signature, key)
+        elif self._on_tested is not None:
+            await self._on_tested(ticks, slot, signature, key)
 
     async def close(self) -> None:
         if self._ws is not None:

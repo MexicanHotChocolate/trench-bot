@@ -40,6 +40,10 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                            "once? At this limit or above the bot does not buy. While either limit is on, the reading is saved with every trade. 100 = off."),
     "skip_worst_devs": ("bool", True, None, None, "Skip worst devs",
                         "Do not buy coins from creators on the worst-devs list (their earlier coins kept dumping or rugging; rebuilt every hour)."),
+    "act_on_tested_sales": ("bool", False, None, None, "Rug guard: react to tested sales",
+                            "Wallet apps and bots often try a sale out right before they send it, and the free public server shows that. On: when a wallet "
+                            "tries one that would make a bot panic-sell, the bot sells at once and does not buy that coin for a minute. Off: they are "
+                            "only recorded, and tools/holder_report.py works out if reacting would have paid."),
     "stars_first": ("bool", True, None, None, "Stars go first",
                     "A bot with a star record (making money since its last rule change) gets first pick when bots of its strategy want the same "
                     "coin, and a losing streak, the daily loss limit or a wallet-wide retrain does not pause it. Paper only: a live bot keeps every limit."),

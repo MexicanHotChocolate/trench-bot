@@ -662,7 +662,8 @@ def main() -> int:
 
     from execution.parity_executor import BotAccount as _Bot
 
-    def _buy_with(changes: dict[str, object], holders: list[dict[str, str]], state: object) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+    def _buy_with(changes: dict[str, object], holders: list[dict[str, str]], state: object,
+                  tested: tuple[tuple[float, bytes, float], ...] = ()) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
         """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
         bought: list[str] = []
         skips: list[tuple[str, dict]] = []
@@ -690,7 +691,8 @@ def main() -> int:
         eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
         eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0)} if state is not None else {}
         eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0)
-        eng.wallet_epoch, eng.pool_realized = {}, 0
+        eng.wallet_epoch, eng.pool_realized, eng.creators = {}, 0, {}
+        eng.tested_sales = {"So11111111111111111111111111111111111111112": tested}
         eng._decide = lambda _mint, _bot, key, detail, **_kw: skips.append((key, detail))
         eng._book_entry = lambda *a: reads.append(a[7].as_detail() if a[7] is not None else {})
         real_load = _qs3.load
@@ -724,27 +726,74 @@ def main() -> int:
     from streams.helius_processed_ws import DRY_RUN_SIGNATURE as _DRY_RUN
     from streams.helius_processed_ws import HeliusStream as _Stream
 
-    def _sale_message(signature: str, tokens: int) -> dict:
-        """A log message the way the node sends it: a sale of `tokens` base units of `coin`."""
-        blank = {"pubkey": Pubkey.default(), "bool": False, "string": ""}
-        fields = {f["name"]: blank.get(f["type"], 0) if isinstance(f["type"], str) else [] for f in _codec().types["TradeEvent"]["type"]["fields"]}
-        fields |= {"mint": coin, "user": Pubkey.new_unique(), "token_amount": tokens, "sol_amount": 10**9, "virtual_token_reserves": late.virtual_token_reserves,
-                   "virtual_sol_reserves": late.virtual_sol_reserves, "real_token_reserves": late.real_token_reserves, "real_sol_reserves": late.real_sol_reserves}
-        raw = _codec().event_disc["TradeEvent"] + _codec()._encode({"defined": {"name": "TradeEvent"}}, fields)
-        return {"context": {"slot": 7}, "value": {"signature": signature, "err": None, "logs": ["Program data: " + _b64.b64encode(raw).decode()]}}
+    from ipc.bus import MsgKind as _Kind
+    from streams.universe import MarketService as _Market
+
+    def _trade_message(signature: str, *trades: tuple[Pubkey, int]) -> dict:
+        """One transaction's log message the way the node sends it: (wallet, base units of `coin` sold; below zero = bought) per trade."""
+        blank, logs = {"pubkey": Pubkey.default(), "bool": False, "string": ""}, []
+        for wallet, sold in trades:
+            fields = {f["name"]: blank.get(f["type"], 0) if isinstance(f["type"], str) else [] for f in _codec().types["TradeEvent"]["type"]["fields"]}
+            fields |= {"mint": coin, "user": wallet, "is_buy": sold < 0, "token_amount": abs(sold), "sol_amount": 10**9,
+                       "virtual_token_reserves": late.virtual_token_reserves, "virtual_sol_reserves": late.virtual_sol_reserves,
+                       "real_token_reserves": late.real_token_reserves, "real_sol_reserves": late.real_sol_reserves}
+            raw = _codec().event_disc["TradeEvent"] + _codec()._encode({"defined": {"name": "TradeEvent"}}, fields)
+            logs.append("Program data: " + _b64.b64encode(raw).decode())
+        return {"context": {"slot": 7}, "value": {"signature": signature, "err": None, "logs": logs}}
 
     heard: list[tuple[str, int]] = []
+    warned: list[tuple[object, dict]] = []
+    whale, checker = Pubkey.new_unique(), Pubkey.new_unique()
 
     async def _hear(ticks, _slot, signature, _key) -> None:
         heard.extend((signature, t.token_amount) for t in ticks)
 
-    async def _feed_messages() -> None:
-        stream = _Stream("wss://unused", None, name="test", on_curve=None, on_trades=_hear)
-        for signature, tokens in ((_DRY_RUN, 267 * 10**12), ("RealSale", 3 * 10**12), (_DRY_RUN, 90 * 10**12)):
-            await stream._handle_logs("logs:x", _sale_message(signature, tokens))
+    async def _feed_messages(listener) -> None:
+        stream = _Stream("wss://unused", None, name="test", on_curve=None, on_trades=_hear, on_tested=listener)
+        for message in (_trade_message(_DRY_RUN, (whale, 267 * 10**12)), _trade_message("RealSale", (whale, 30 * 10**12)),
+                        _trade_message(_DRY_RUN, (checker, -90 * 10**12), (checker, 90 * 10**12)), _trade_message(_DRY_RUN, (checker, 3 * 10**12))):
+            await stream._handle_logs("logs:x", message)
 
-    _aio_guard.run(_feed_messages())
-    check("live feed: a sale somebody only tested (never sent) is not taken for a real one", _DRY_RUN == "1" * 64 and heard == [("RealSale", 3 * 10**12)])
+    _aio_guard.run(_feed_messages(None))
+    check("live feed: a sale somebody only tested (never sent) is not taken for a real one", _DRY_RUN == "1" * 64 and heard == [("RealSale", 30 * 10**12)])
+    market_stub = _NS(records={coin: _NS(progress=80.0)}, _event=lambda kind, body: warned.append((kind, body)))
+    _aio_guard.run(_feed_messages(lambda *message: _Market._on_tested_trades(market_stub, *message)))
+    check("tested sales: a big one is passed on as a warning; a buy-and-sell check, a tiny one and a real sale are not",
+          [k for k, _b in warned] == [_Kind.TESTED_SALE] and warned[0][1]["pct"] == 26.7 and warned[0][1]["wallet"] == str(whale)
+          and warned[0][1]["mint"] == str(coin) and warned[0][1]["progress"] == 80.0)
+
+    def _react(*, switch: bool = True, age_s: float = 1.0, params: dict | None = None, pct: float = 26.7, creator: bool = False) -> list[str]:
+        """The warning reaches the engine while a bot holds the coin: why it sold (nothing when it kept the coin)."""
+        sold: list[str] = []
+        eng = object.__new__(_Engine)
+        eng.match, eng.stats, eng.tested_sales = None, _Counter(), _defaultdict(list)
+        eng.creators = {str(coin): bytes(whale)} if creator else {}
+        eng.bots, eng.positions = {"Bot_01": _Bot("Bot_01", "final_stretch", params or {}, 10**10)}, {"p": _pos("p", "Bot_01")}
+        eng.by_mint = {str(coin): {"p"}}
+        eng._events = _NS(poll=lambda _n: [(_Kind.TESTED_SALE, 0, {**warned[0][1], "pct": pct, "ts": 1000.0 - age_s})])
+        eng._exit, eng._spawn = lambda _held, decision: sold.append(decision.reason), lambda _job: None
+        real_load = _qs3.load
+        _qs3.load = lambda *_a, **_kw: {**_qs3.defaults(), "act_on_tested_sales": switch}
+        try:
+            eng._consume_events(1000.0)
+        finally:
+            _qs3.load = real_load
+        return sold
+
+    check("tested sales: a bot that would panic on the real sale sells at once; a small one only scares it when the creator tests it",
+          _react() == ["reflex_tested_sale"] and _react(pct=1.0) == [] and _react(pct=1.0, creator=True) == ["reflex_tested_sale"]
+          and _react(params={"reflex_sell_pct_supply": 30.0}) == [])
+    check("tested sales: an old warning changes nothing, and neither does any while the switch is off, which it is by default",
+          _react(age_s=120) == [] and _react(switch=False) == [] and _qs3.defaults()["act_on_tested_sales"] is False)
+
+    def _buy_after(seconds: float, pct: float, *, switch: bool = True) -> tuple[list[str], list[str]]:
+        bought, skips, _reads = _buy_with({"max_holder_pct": 100, "act_on_tested_sales": switch}, dust, late,
+                                          ((__import__("time").time() - seconds, bytes(whale), pct),))
+        return bought, [k for k, _d in skips]
+
+    check("tested sales: no bot buys within a minute of one (and says why), after that it buys again; small ones and the switch off do not stop it",
+          _buy_after(20, 26.7) == ([], ["skip_tested_sale"]) and _buy_after(90, 26.7) == (["Bot_01"], []) and _buy_after(20, 1.0) == (["Bot_01"], [])
+          and _buy_after(20, 26.7, switch=False) == (["Bot_01"], []))
 
     async def _ledger_round_trip(path: Path) -> list[dict]:
         from db.schema import open_writer
@@ -755,11 +804,15 @@ def main() -> int:
 
         conn = await open_writer(path)
         svc = _NS(conn=conn, _frozen_at=_never, _dirty_bots=set(), _started_ms=0)
-        for pid, held in (("with", seen.as_detail()), ("without", None)):
-            await TrainerService._write_position(svc, {"position_id": pid, "bot_id": "Bot_01", "mode": "PAPER_SIMULATE_TX", "venue": "PUMPFUN",
-                                                       "strategy": "final_stretch", "mint": "MINT", "status": "OPEN", "spend": 100, "holders": held})
-        await conn.commit()
-        await conn.close()
+        try:
+            for pid, held in (("with", seen.as_detail()), ("without", None)):
+                await TrainerService._write_position(svc, {"position_id": pid, "bot_id": "Bot_01", "mode": "PAPER_SIMULATE_TX", "venue": "PUMPFUN",
+                                                           "strategy": "final_stretch", "mint": "MINT", "status": "OPEN", "spend": 100, "holders": held})
+            for _again in range(2):  # a restarted trainer reads the last events again
+                await TrainerService._write_event(svc, _Kind.TESTED_SALE, warned[0][1])
+            await conn.commit()
+        finally:
+            await conn.close()  # an open connection would keep a failed run from ever ending
         from ui.desktop_api import DesktopApi as _Api
 
         api = _Api()
@@ -770,11 +823,17 @@ def main() -> int:
         return rows
 
     with tempfile.TemporaryDirectory() as tmp_led:
+        import sqlite3 as _sqlite_led
+
         from db.schema import init_db as _init_led
 
         led = Path(tmp_led) / "t.sqlite3"
         _init_led(led)
         saved = {r["position_id"]: r["holders"] for r in _aio_guard.run(_ledger_round_trip(led))}
+        with _sqlite_led.connect(led) as led_conn:
+            kept_tests = led_conn.execute("SELECT mint, user_address, slot, pct, progress FROM tested_sales").fetchall()
+        led_conn.close()
+    check("tested sales: each one is saved once", kept_tests == [(str(coin), str(whale), 7, 26.7, 80.0)])
     check("group dumps: the reading is saved with the trade and reaches the app; a trade without one shows none",
           saved["with"] == seen.as_detail() and saved["without"] is None)
 

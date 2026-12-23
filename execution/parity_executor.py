@@ -47,7 +47,7 @@ from ipc.status_file import PAUSE_FLAG, read_json, write_status
 from math_engine.bonding_curve import CurveState, progress_pct, quote_sell
 from math_engine.features import TokenFeatures
 from rpc.helius_client import SolanaRpc
-from strategies.base import ExitDecision, PositionView, TokenContext
+from strategies.base import TESTED_SALE_WAIT_S, ExitDecision, PositionView, TokenContext, panic_reason
 from strategies.registry import strategy as strategy_for
 
 logger = logging.getLogger("trench.engine")
@@ -181,6 +181,7 @@ class TradingEngine:
         self.dex: dict[str, dict[str, Any]] = {}
         self.dex_history: dict[str, deque[dict[str, Any]]] = defaultdict(lambda: deque(maxlen=720))
         self.tracked_sells: dict[str, deque[tuple[str, float]]] = defaultdict(lambda: deque(maxlen=64))
+        self.tested_sales: dict[str, deque[tuple[float, bytes, float]]] = defaultdict(lambda: deque(maxlen=64))  # mint -> (when, wallet, % of supply)
         self.paused = PAUSE_FLAG.exists()  # the pause survives restarts until you resume
         self.safe_mode = False
         self.safe_reason = ""
@@ -561,6 +562,8 @@ class TradingEngine:
         for store in (self.tracked_sells, self.dex, self.dex_history):
             for mint in [m for m in store if m not in held]:
                 del store[mint]
+        for mint in [m for m, tests in self.tested_sales.items() if now - tests[-1][0] >= TESTED_SALE_WAIT_S]:
+            del self.tested_sales[mint]
         if len(self.creators) > 50_000:
             self.creators = {m: c for m, c in self.creators.items() if m in held}
         if len(self.cache.token_programs) > 50_000:
@@ -600,12 +603,12 @@ class TradingEngine:
             if tick.flags & TICK_TRACKED_WALLET and not tick.flags & TICK_IS_BUY:
                 self.tracked_sells[mint].append((str(Pubkey.from_bytes(tick.trader)), t))
             if not tick.is_buy:
-                self._reflex(mint, tick.trader, tick.token_amount, tick.state.token_total_supply, now)
+                self._reflex(mint, tick.trader, 100.0 * tick.token_amount / max(1, tick.state.token_total_supply))
 
-    def _reflex(self, mint: str, trader: bytes, tokens: int, supply: int, now: float) -> None:
-        """Tick-level anti-rug reflex: decide within microseconds of the processed-slot sell."""
+    def _reflex(self, mint: str, trader: bytes, pct: float, *, tested: bool = False) -> None:
+        """Tick-level anti-rug reflex: decide within microseconds of the processed-slot sell of ``pct`` % of the supply. ``tested``: the
+        sale was only tried out so far, and the real one is likely seconds away."""
         dev = self.creators.get(mint)
-        pct = 100.0 * tokens / max(1, supply)
         for pid in list(self.by_mint.get(mint, ())):
             pos = self.positions[pid]
             if pos.exiting:
@@ -613,12 +616,9 @@ class TradingEngine:
             if self._in_match(pos.bot_id):
                 continue  # compete mode is self-discovery: no automatic panic sells, the competitor decides
             params = self.bots[pos.bot_id].params if pos.bot_id in self.bots else {}
-            reason = None
-            if dev and trader == dev and params.get("exit_on_dev_sell", True):
-                reason = "reflex_dev_sell"
-            elif pct >= float(params.get("reflex_sell_pct_supply", 2.0)):
-                reason = f"reflex_whale_sell_{pct:.1f}pct"
+            reason = panic_reason(params, bool(dev) and trader == dev, pct)
             if reason:
+                reason = "reflex_tested_sale" if tested else reason
                 pos.exiting = True
                 self.stats["reflex"] += 1
                 logger.warning("REFLEX %s %s %s", pos.bot_id, mint[:8], reason)
@@ -647,6 +647,10 @@ class TradingEngine:
                     self.dex_history[mint].append(point)
             elif kind == MsgKind.WALLET_TRADE and body.get("side") == "sell":
                 self.tracked_sells[mint].append((str(body.get("wallet", "")), float(body.get("ts") or now)))
+            elif kind == MsgKind.TESTED_SALE and now - float(body["ts"]) < TESTED_SALE_WAIT_S and quick.load()["act_on_tested_sales"]:
+                wallet, pct = bytes(Pubkey.from_string(body["wallet"])), float(body["pct"])
+                self.tested_sales[mint].append((float(body["ts"]), wallet, pct))
+                self._reflex(mint, wallet, pct, tested=True)
 
     def _estimated_graduation_sale(self, pos: Position, tokens: int, close: bool) -> Fill | None:
         """Paper only: when a graduated coin's pool cannot be simulated (cashback pools) the position must not sit forever and lock
@@ -689,7 +693,8 @@ class TradingEngine:
         # so each gets its turn) takes the trade. Two twins in one coin doubled every loss (one dump cost two bots 77% each).
         qs = quick.load()  # the app's quick settings (data/quick_settings.json)
         candidates = twin_order(signal.get("bots", []), self.bots, bool(qs["stars_first"]))
-        taken_by = ""
+        dev, taken_by = self.creators.get(mint), ""
+        tests = [(bool(dev) and wallet == dev, pct) for ts, wallet, pct in self.tested_sales.get(mint, ()) if time.time() - ts < TESTED_SALE_WAIT_S]
         for entry in candidates:  # [bot_id, size %, slippage bps] (+ "ovr:<rule>" when the bot bent one rule; recorded with the signal)
             bot_id, size_pct, slippage = entry[0], entry[1], entry[2]
             bot = self.bots.get(bot_id)
@@ -731,6 +736,11 @@ class TradingEngine:
             if qs["daily_loss_limit_enabled"] and bot.day_pnl <= -int(qs["daily_loss_limit_sol"] * 1e9) and not arena and not bot.star_pass(qs):
                 self.stats["skip_daily_loss"] += 1
                 self._decide(mint, bot_id, "skip_daily_loss", {"day_pnl": bot.day_pnl / 1e9, "limit": qs["daily_loss_limit_sol"]})
+                continue
+            scary = [pct for by_creator, pct in tests if panic_reason(bot.params, by_creator, pct)]
+            if scary and qs["act_on_tested_sales"] and not arena:
+                self.stats["skip_tested_sale"] += 1
+                self._decide(mint, bot_id, "skip_tested_sale", {"tested_pct": max(scary)})
                 continue
             wallet = self.pool()
             share = self.portion(bot)

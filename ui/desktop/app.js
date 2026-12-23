@@ -1205,7 +1205,7 @@ const STAT_NAME = {
   entries: "Paper entries opened", reflex: "Instant exits (creator or whale sold)", entry_reverted: "Entries reverted on chain",
   entry_failed: "Entries that failed to simulate", entry_dropped: "Entries dropped in transit (simulated)",
   skip_concurrency: "Skipped: too many open positions", skip_daily_loss: "Skipped: daily loss limit", skip_size: "Skipped: position too small",
-  skip_whale_holder: "Skipped: one wallet holds too much", skip_holder_group: "Skipped: big wallets could dump together",
+  skip_whale_holder: "Skipped: one wallet holds too much", skip_holder_group: "Skipped: big wallets could dump together", skip_tested_sale: "Skipped: a big wallet was testing its sale",
   skip_venue: "Skipped: venue not supported yet", skip_paused: "Skipped: entries paused", skip_safe_mode: "Skipped: safe mode", skip_starting: "Skipped: engine starting",
 };
 
@@ -1730,7 +1730,7 @@ function renderCompete() {
 const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
-  ["Rug guard", ["max_holder_pct", "max_group_drop_pct", "skip_worst_devs"]],
+  ["Rug guard", ["max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
   ["Team rules", ["one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];

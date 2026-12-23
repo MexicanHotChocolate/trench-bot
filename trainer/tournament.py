@@ -1025,6 +1025,9 @@ class TrainerService:
                 "INSERT OR IGNORE INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES (?,?,?,?,?,?,?)",
                 (b["mint"], b.get("grad_ts"), int(b.get("t_rel") or 0), b.get("ts"), b.get("slot"), int(b.get("base") or 0), int(b.get("quote") or 0)),
             )
+        elif kind == MsgKind.TESTED_SALE:
+            await self.conn.execute("INSERT OR IGNORE INTO tested_sales (mint, user_address, slot, ts, pct, progress) VALUES (?,?,?,?,?,?)",
+                                    (b["mint"], b["wallet"], b["slot"], b["ts"], b["pct"], b.get("progress")))
         elif kind == MsgKind.DEX_SNAPSHOT and b.get("tier") == "MIGRATED":
             # the price path after graduation: the data for "when to bow out" (BOOST buys, early-buyer dumps)
             await self.conn.execute(
@@ -1330,7 +1333,8 @@ class TrainerService:
                 try:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
-                    await self.conn.execute("DELETE FROM trades WHERE ts < ?", (int(time.time()) - 7 * 86_400,))
+                    for table in ("trades", "tested_sales"):
+                        await self.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (int(time.time()) - 7 * 86_400,))
                     await self.refit_rug_model()
                     await self.backup_db()
                 except Exception:

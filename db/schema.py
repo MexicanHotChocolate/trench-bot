@@ -458,8 +458,22 @@ SCHEMA_V11 = """
 ALTER TABLE positions_ledger ADD COLUMN entry_holders_json TEXT;
 """
 
+# Big sales somebody tried out without sending them (streams/universe.py), often seconds before the real one. Kept as long as the trades,
+# so tools/holder_report.py can check how often the price really crashed afterwards.
+SCHEMA_V12 = """
+CREATE TABLE IF NOT EXISTS tested_sales (
+    mint          TEXT NOT NULL,
+    user_address  TEXT NOT NULL,
+    slot          INTEGER NOT NULL,
+    ts            REAL NOT NULL,
+    pct           REAL NOT NULL,                 -- of the supply
+    progress      REAL,                          -- % of the curve at that moment
+    PRIMARY KEY (mint, user_address, slot)
+);
+"""
+
 MIGRATIONS: dict[int, str] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8, 9: SCHEMA_V9,
-                              10: SCHEMA_V10, 11: SCHEMA_V11}
+                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12}
 LATEST_VERSION = max(MIGRATIONS)
 
 
