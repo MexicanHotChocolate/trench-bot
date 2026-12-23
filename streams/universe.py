@@ -31,7 +31,7 @@ from typing import Any
 from solders.pubkey import Pubkey
 
 from background import Jobs
-from chain.constants import bonding_curve_pda
+from chain.constants import DEFAULT_PUBKEY, bonding_curve_pda
 from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from config import Settings
@@ -183,7 +183,9 @@ class TokenRecord:
     last_trade_ts: float = 0.0
     following: bool = False  # listened to since birth
     spared: bool = False  # ...on both connections
-    first_sig: str = ""  # the first transaction we saw: what came before it is fetched later
+    born_sig: str = ""  # the transaction that launched it, when the chain itself told us
+    first_sig: str = ""  # the first one after that we saw: what came before it is fetched later
+    birth_asked: bool = False
     birth_known: bool = False  # ...and has been
     crowd: Crowd | None = None  # every wallet that traded it
     crowd_sent: float = 0.0
@@ -242,7 +244,7 @@ class MarketService:
         # Free per-trade logs from the public RPC for every HOT and FOCUS coin (Helius keeps the top FOCUS coins as a
         # second, faster source). Trades seen on both feeds are dropped by signature.
         self.public_logs = SparedStream(PUBLIC_WS, _FreeBudget(), name="public-logs", on_curve=self._on_curve_ws, on_trades=self._on_trades,
-                                        on_slot=self._on_slot, on_tested=self._on_tested_trades)
+                                        on_slot=self._on_slot, on_tested=self._on_tested_trades, on_launch=self._on_launch)
         self._seen_sigs: OrderedDict[str, None] = OrderedDict()
         self._followed: set[Pubkey] = set()
         self.crews = Crews()
@@ -312,6 +314,7 @@ class MarketService:
         self.restore_registry()
         await self.helius.watch_slots()
         await self.public_logs.watch_slots()  # keeps the public socket's stall detector fed
+        await self.public_logs.watch_launches()
         await asyncio.gather(
             self.public_logs.run(),
             self.pumpportal.run(),
@@ -346,7 +349,48 @@ class MarketService:
             tick_record(ts_ns=ts_ns or time.time_ns(), mint=rec.mint, trader=trader, slot=slot, state=state, sol_amount=sol, token_amount=tokens, flags=flags, source=source)
         )
 
-    # ------------------------------------------------------------------ PumpPortal (free discovery)
+    # ------------------------------------------------------------------ new coins: from the chain, and from PumpPortal (both free)
+
+    async def _on_launch(self, body: dict[str, Any], ticks: list[TradeTick], slot: int, signature: str) -> None:
+        """A launch straight from the chain. PumpPortal announced only 562 of the 1,420 coins created in half an hour (2026-12-23), so the bot
+        never heard of most coins, nor of the crews that crashed them."""
+        mint, creator = body["mint"], body["user"]
+        ticks = [t for t in ticks if t.mint == mint]
+        rec = self.records.get(mint)
+        if rec is None:
+            now = time.time()
+            mayhem, sol_paired = bool(body.get("is_mayhem_mode")), body.get("quote_mint", DEFAULT_PUBKEY) == DEFAULT_PUBKEY
+            rec = TokenRecord(mint=mint, curve=body["bonding_curve"], created_ts=now, creator=creator, name=str(body.get("name", "")), symbol=str(body.get("symbol", "")),
+                              uri=str(body.get("uri", "")), dev_initial_tokens=sum(t.token_amount for t in ticks if t.is_buy and t.user == creator),
+                              is_mayhem=mayhem, sol_paired=sol_paired, tier_since=now, born_sig=signature)
+            supply, tokens = int(body["token_total_supply"]), int(body["virtual_token_reserves"])
+            state = ticks[-1].after if ticks else CurveState(tokens, int(body["virtual_sol_reserves"]), int(body["real_token_reserves"]), 0, supply, False, mayhem)
+            await self._register(rec, state, signature, slot=slot, source=SRC_HELIUS_LOGS, announced=0)
+        elif rec.born_sig or not rec.following or rec.birth_known or rec.crowd is None:
+            return  # the other connection was faster, or nobody follows it
+        else:  # PumpPortal was faster: its word about the creator's buy makes way for the trade itself
+            rec.born_sig = signature
+            rec.crowd.complete_birth()
+        if rec.following and ticks:
+            await self._on_trades(ticks, slot, signature, "")
+
+    async def _register(self, rec: TokenRecord, state: CurveState | None, signature: str, *, slot: int, source: int, announced: int) -> None:
+        """A coin nobody here knew: keep it, tell everybody, and follow it if it is a normal one. ``announced``: tokens its creator is said to have."""
+        if state is not None:
+            rec.state, rec.state_ts, rec.progress = state, rec.created_ts, (0.0 if rec.is_mayhem else progress_pct(state))
+            self._tick(rec, slot=slot, state=state, trader=rec.creator, flags=TICK_NEW_MINT | TICK_STATE_ONLY, source=source)
+        if rec.is_mayhem and not self.cfg.track_mayhem:
+            rec.tier = Tier.DEAD
+        self.records[rec.mint] = rec
+        if rec.creator is not None:
+            launches = self.creator_launches[rec.creator]
+            launches.append(rec.created_ts)
+            while launches and rec.created_ts - launches[0] > 72 * 3600:
+                launches.popleft()
+        self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90],
+                                        "creator_launches_72h": len(self.creator_launches[rec.creator]) if rec.creator else 0})
+        if rec.tier != Tier.DEAD and rec.sol_paired:
+            await self._follow(rec, announced)
 
     async def _on_new_token(self, msg: dict[str, Any]) -> None:
         mint = Pubkey.from_string(msg["mint"])
@@ -369,30 +413,19 @@ class MarketService:
         )
         v_sol = int(round(float(msg.get("vSolInBondingCurve") or 0) * 1_000_000_000))
         v_tok = int(round(float(msg.get("vTokensInBondingCurve") or 0) * 1_000_000))
+        state = None
         if v_sol > 0 and v_tok > _VIRTUAL_TOKEN_OFFSET:
             state = CurveState(v_tok, v_sol, v_tok - _VIRTUAL_TOKEN_OFFSET, 0 if rec.is_mayhem else max(0, v_sol - 30_000_000_000), 1_000_000_000_000_000, False, rec.is_mayhem)
-            rec.state, rec.state_ts, rec.progress = state, now, (0.0 if rec.is_mayhem else progress_pct(state))
-            self._tick(rec, slot=self.slot, state=state, trader=creator, flags=TICK_NEW_MINT | TICK_STATE_ONLY, source=SRC_PUMPPORTAL)
-        if rec.is_mayhem and not self.cfg.track_mayhem:
-            rec.tier = Tier.DEAD
-        self.records[mint] = rec
-        if creator is not None:
-            launches = self.creator_launches[creator]
-            launches.append(now)
-            while launches and now - launches[0] > 72 * 3600:
-                launches.popleft()
-        self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": str(msg.get("signature", ""))[:90], "creator_launches_72h": len(self.creator_launches[creator]) if creator else 0})
-        if rec.tier != Tier.DEAD:
-            await self._follow(rec)
+        await self._register(rec, state, str(msg.get("signature", "")), slot=self.slot, source=SRC_PUMPPORTAL, announced=rec.dev_initial_tokens)
 
     # ------------------------------------------------------------------ following coins from birth (free)
 
-    async def _follow(self, rec: TokenRecord) -> None:
+    async def _follow(self, rec: TokenRecord, announced: int) -> None:
         """Listen to a coin from its first second. Its trades wait here until it has come some way (``history_from_pct``), then all of them
         go out at once: the bots' features and the replay know the coin since birth, and dead coins cost nothing."""
         rec.following, rec.backlog = True, []
         rec.crowd = Crowd(from_birth=True)
-        rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", rec.dev_initial_tokens)
+        rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", announced)
         self._followed.add(rec.mint)
         await self.public_logs.watch_young(rec.mint, rec.curve)
 
@@ -440,7 +473,7 @@ class MarketService:
             return
         try:
             page = await self.rpc.signatures_for_address(rec.curve, limit=1000, before=rec.first_sig, subsystem="history", policy=AUDIT_RPC_POLICY)
-            wanted = [e["signature"] for e in reversed(page) if not e.get("err")][:BIRTH_TXS]
+            wanted = [e["signature"] for e in reversed(page) if not e.get("err") and e["signature"] != rec.born_sig][:BIRTH_TXS]
             gate = asyncio.Semaphore(4)
 
             async def fetch(signature: str) -> tuple[int, list[TradeTick]]:
@@ -613,19 +646,23 @@ class MarketService:
             rec.last_trade_ts = time.time()
             self.slot = max(self.slot, slot)
             if rec.crowd is not None:
-                rec.first_sig = rec.first_sig or signature
+                launch = signature == rec.born_sig != ""
+                rec.first_sig = rec.first_sig or ("" if launch else signature)
                 block = rec.crowd.block
                 dump = rec.crowd.on_trade(bytes(tick.user), tick.is_buy, tick.token_amount, tick.after.real_token_reserves, slot=slot,
-                                          price=tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), crews=self.crews)
+                                          price=tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), crews=self.crews, launch=launch)
                 rec.crowd_changed = True
                 if dump:
                     self._mass_dump(rec, dump, block)
             self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
                                   "flags": flags, "source": SRC_HELIUS_LOGS})
-            if rec.following and not rec.spared and rec.backlog is None:
-                rec.spared = True
-                await self.public_logs.watch_logs(rec.mint, rec.curve)  # it is going somewhere: the spare connection listens too
-                self.jobs.start(self._complete_birth(rec))
+            if rec.following and rec.backlog is None:
+                if not rec.spared:
+                    rec.spared = True
+                    await self.public_logs.watch_logs(rec.mint, rec.curve)  # it is going somewhere: the spare connection listens too
+                if rec.first_sig and not rec.birth_asked:
+                    rec.birth_asked = True
+                    self.jobs.start(self._complete_birth(rec))
             self._send_crowd(rec, rec.last_trade_ts)
             if rec.tier < Tier.HOT and rec.progress >= self.cfg.hot_promote_pct:
                 self._tier_wake.set()

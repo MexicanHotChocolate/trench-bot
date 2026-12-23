@@ -1177,6 +1177,62 @@ def main() -> int:
     check("coins from birth: the bots get the holder facts from the trades at once instead of waiting seconds for the on-chain audit",
           len(pre_audits) == 1 and pre_audits[0]["preliminary"] and pre_audits[0]["dev_pct"] == 2.0 and pre_audits[0]["authorities_revoked"] is True)
 
+    # a real launch from 2026-12-23: the CreateEvent, and the creator buying 40% of the supply in the same transaction
+    LAUNCH_LOGS = [
+        "Program data: G3KpTd7rY3YFAAAAQ2xhd2QFAAAAQ2xhd2RQAAAAaHR0cHM6Ly9pcGZzLmlvL2lwZnMvYmFma3JlaWd3NHphZ3V3bTNsMnIycXh6dnV1djdpZzc2dGR0ZjRydHo0dG5ydnpkenVlYjN1YWRlZWE72aCWuKojga/KbAYsUBx9NLC2XnI+h16Z7meSbKtc7943zcLraRwFKMauirCuozandAxn2eDI6eL6ZnOd8QxNMaSLBij1lSGKRMlUDAU175A2QgaHGAeTifOypkgCM10xpIsGKPWVIYpEyVQMBTXvkDZCBocYB5OJ87KmSAIzXdYALGsAAAAAABDYR+PPAwAArCP8BgAAAAB4xftR0QIAAIDGpH6NAwAG3fbh7nWP3hhCXbzkbM3athr8TYO5DSf+vfko2KGL/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAArCP8BgAAAAAAAAAAAAAAAAA=",
+        "Program data: vdt/007mYe472aCWuKojga/KbAYsUBx9NLC2XnI+h16Z7meSbKtc7xVBFi8EAAAANgouHZNtAQABMaSLBij1lSGKRMlUDAU175A2QgaHGAeTifOypkgCM13WACxrAAAAABXtOSsLAAAAygWqKlBiAgAVQRYvBAAAAMptl96+YwEAF2yyhLW8UJXMNDAWk+LPaOIiS0GMY5xFyKaFWGhaCG1fAAAAAAAAACjiLAoAAAAAMaSLBij1lSGKRMlUDAU175A2QgaHGAeTifOypkgCM10eAAAAAAAAAEOYNgMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAGJ1eQAAAAAAAAAAAAAAAAAAAAAAiBMAAAAAAAAUcRYFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABVBFi8EAAAAFe05KwsAAAAVQRYvBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    ]
+
+    def _launch(order: tuple[str, ...]) -> tuple[object, list[str], list, list]:
+        """The same launch told by the chain and / or PumpPortal, in this order, then a stranger's buy. (service, log subscriptions, new-coin messages, jobs)"""
+        from solders.signature import Signature as _Signature
+
+        from streams.helius_processed_ws import LAUNCHES as _LAUNCHES, HeliusStream as _Stream
+
+        subs, news, jobs = [], [], []
+
+        class _Logs:
+            async def watch_young(self, mint, _curve):
+                subs.append(f"young {mint}")
+
+            async def watch_logs(self, mint, _curve):
+                subs.append(f"+{mint}")
+
+        svc = object.__new__(_Market)
+        svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Logs()
+        svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
+        svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
+        svc.bus, svc._event = _NS(ticks=_NS(publish=lambda _t: None)), lambda kind, body: news.append(body) if kind == _Kind.NEW_TOKEN else None
+        svc.jobs = _NS(start=lambda job: (jobs.append(job.__name__), job.close()))
+        clawd, maker = "52dXScXoeEY7nK2KMVsZYfMh4rfdAA6EQbas1vSdpump", "4LnVzhGbVDQ8p7wmaFrZeQETn5LxYmft27o7qmjEv3tp"
+
+        async def _tell() -> None:
+            svc._tier_wake = _aio_guard.Event()
+            stream = _Stream("wss://unused", None, name="t", on_curve=None, on_trades=svc._on_trades, on_launch=svc._on_launch)
+            for who in order:
+                if who == "portal":
+                    await svc._on_new_token({"mint": clawd, "traderPublicKey": maker, "initialBuy": 401_953_593.887286, "vSolInBondingCurve": 47.969856789,
+                                             "vTokensInBondingCurve": 671_046_406.112714, "signature": "LAUNCH"})
+                else:
+                    sig = {"chain": "LAUNCH", "tested": str(_Signature.default()), "failed": "F"}[who]
+                    await stream._handle_logs(_LAUNCHES, {"context": {"slot": 50}, "value": {"signature": sig, "err": {"x": 1} if who == "failed" else None, "logs": LAUNCH_LOGS}})
+            rec = svc.records.get(Pubkey.from_string(clawd))
+            if rec is not None:  # 100 M more tokens were gone by the time we could listen
+                after = CurveState(560_000_000 * 10**6, 57_480_000_000, 280_100_000 * 10**6, 27_480_000_000, 10**15)
+                await svc._on_trades([_TradeTick(rec.mint, Pubkey.new_unique(), True, 10**9, 11_046_406 * 10**6, 0, after, 0, 0, 95, 30, "", Pubkey.default(), False)], 51, "next", "")
+
+        _aio_guard.run(_tell())
+        return svc, subs, news, jobs
+
+    told = [_launch(order) for order in (("chain", "chain", "portal"), ("portal", "chain", "chain"), ("chain",), ("portal",))]
+    told_reads = [next(iter(svc.records.values())).crowd.read() for svc, *_ in told]
+    check("new coins: a launch heard from the chain, from PumpPortal or from both is one coin, and its creator's buy counts once",
+          all(len(s.records) == 1 and len(news) == 1 and news[0]["sig"] == "LAUNCH" and [x[:5] for x in subs].count("young") == 1 for s, subs, news, _j in told)
+          and all(r["traders"] == 2 and r["creator_pct"] == 40.2 and r["early_pct"] == 50.2 for r in told_reads))
+    check("new coins: the rest of the first block is fetched after the first trade we heard ourselves, also when the creator alone takes the coin past 25%",
+          all(j == ["_complete_birth"] and next(iter(s.records.values())).first_sig == "next" for s, _x, _n, j in told))
+    check("new coins: launches that failed or were only tested are not coins", _launch(("failed", "tested"))[0].records == {})
+
     def _dead(progress: float, age: float, silent: float, **changes: object) -> bool:
         rec = _uni.TokenRecord(mint=coin, curve=coin, created_ts=10_000.0 - age, progress=progress, last_trade_ts=10_000.0 - silent, following=True)
         for key, value in changes.items():

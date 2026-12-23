@@ -30,7 +30,7 @@ from solders.signature import Signature
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from chain.constants import bonding_curve_pda
+from chain.constants import MINT_AUTHORITY_PDA, bonding_curve_pda
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from rpc.budget import CreditBudget
 
@@ -53,6 +53,8 @@ def _unsubscribe_method(key: str) -> str:
 CurveHandler = Callable[[Pubkey, int, BondingCurveAccount, bytes, int], Awaitable[None]]  # mint, slot, decoded, raw, lamports
 TradesHandler = Callable[[list[TradeTick], int, str, str], Awaitable[None]]  # ticks, slot, signature, watch key
 SlotHandler = Callable[[int], Awaitable[None]]
+LaunchHandler = Callable[[dict[str, Any], list[TradeTick], int, str], Awaitable[None]]  # the CreateEvent, trades of the same transaction, slot, signature
+LAUNCHES = "launches"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +76,7 @@ class HeliusStream:
         on_trades: TradesHandler,
         on_slot: SlotHandler | None = None,
         on_tested: TradesHandler | None = None,
+        on_launch: LaunchHandler | None = None,
         compression: str | None = None,
     ) -> None:
         self._url = ws_url
@@ -84,6 +87,7 @@ class HeliusStream:
         self._on_trades = on_trades
         self._on_slot = on_slot
         self._on_tested = on_tested
+        self._on_launch = on_launch
         self._desired: dict[str, _Sub] = {}
         self._mint_of_key: dict[str, Pubkey] = {}
         self._active: dict[int, str] = {}  # subscription id -> key
@@ -145,6 +149,13 @@ class HeliusStream:
 
     async def unwatch_wallet(self, wallet: Pubkey) -> None:
         await self._drop(f"wallet:{wallet}")
+
+    async def watch_launches(self) -> None:
+        """Every new coin on pump.fun, straight from the chain (about 1 MB a minute before compression)."""
+        if LAUNCHES not in self._desired:
+            sub = _Sub(LAUNCHES, "logsSubscribe", ({"mentions": [str(MINT_AUTHORITY_PDA)]}, {"commitment": "processed"}), "logsUnsubscribe")
+            self._desired[LAUNCHES] = sub
+            await self._subscribe(sub)
 
     async def watch_slots(self) -> None:
         sub = _Sub("slot", "slotSubscribe", (), "slotUnsubscribe")
@@ -275,11 +286,16 @@ class HeliusStream:
             return  # failed transactions changed nothing
         events = pump_codec().decode_log_events(value.get("logs") or [])
         ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
+        slot = int((result.get("context") or {}).get("slot", 0))
+        signature = str(value.get("signature", ""))
+        if key == LAUNCHES:
+            for name, body in events:
+                if name == "CreateEvent" and signature != DRY_RUN_SIGNATURE and self._on_launch is not None:
+                    await self._on_launch(body, ticks, slot, signature)
+            return
         if not ticks:
             return
-        slot = int((result.get("context") or {}).get("slot", 0))
         self.last_slot = max(self.last_slot, slot)
-        signature = str(value.get("signature", ""))
         if signature != DRY_RUN_SIGNATURE:
             await self._on_trades(ticks, slot, signature, key)
         elif self._on_tested is not None:
@@ -322,6 +338,10 @@ class SparedStream:
     async def unwatch_logs(self, mint: Pubkey) -> None:
         for stream in self.streams:
             await stream.unwatch_logs(mint)
+
+    async def watch_launches(self) -> None:
+        for stream in self.streams:
+            await stream.watch_launches()
 
     async def watch_slots(self) -> None:
         for stream in self.streams:

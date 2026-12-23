@@ -132,7 +132,7 @@ class Crowd:
             self.net[creator] = self.net.get(creator, 0) + tokens
             self.announced = tokens
 
-    def complete_birth(self, trades: Iterable[tuple[bytes, bool, int]], crews: KnowsCrews | None = None) -> None:
+    def complete_birth(self, trades: Iterable[tuple[bytes, bool, int]] = (), crews: KnowsCrews | None = None) -> None:
         """The (wallet, bought?, tokens) of the first block, fetched afterwards. They replace what the announcement said about the creator."""
         if self.announced:
             self.net[self.creator] -= self.announced
@@ -141,13 +141,14 @@ class Crowd:
             self._book(wallet, is_buy, tokens, crews)
 
     def on_trade(self, wallet: bytes, is_buy: bool, tokens: int, real_tokens_after: int, *, slot: int = 0, price: float = 0.0,
-                 crews: KnowsCrews | None = None) -> frozenset[bytes] | None:
-        """Book one trade. Returns the wallets of a mass dump when the block before this trade turns out to have been one."""
+                 crews: KnowsCrews | None = None, launch: bool = False) -> frozenset[bytes] | None:
+        """Book one trade. Returns the wallets of a mass dump when the block before this trade turns out to have been one.
+        ``launch``: it came with the launch itself, so more trades of that first block may still be unknown."""
         dump = None
         if slot > self.block:
             dump = self.close_block()
             self.block, self.block_open = slot, self.price or price
-        if self.early_tokens is None:
+        if self.early_tokens is None and not launch:
             before = real_tokens_after + tokens if is_buy else real_tokens_after - tokens
             self.early_tokens = max(0, CURVE_TOKENS - before)
         self._book(wallet, is_buy, tokens, crews)
