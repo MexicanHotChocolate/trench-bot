@@ -539,6 +539,55 @@ def main() -> int:
     check("crowd report: it reads the bot's own recordings, with the price each pool paid", [t.mint for t in from_db] == ["SEEN"] and from_db[0].pool == ((30.0, 0.5),)
           and from_db[0].rows[-1, sellers_col] == 0.0)
 
+    section("when bots train")
+    from types import SimpleNamespace as _TrainNS
+
+    from trainer import training as _training
+
+    async def _idle_requests(started_ago_h: float, last_entry_ago_h: float | None) -> list[str]:
+        """Which bots the trainer calls idle, for a bot program that has been running for ``started_ago_h`` hours."""
+        import aiosqlite as _aiosqlite_idle
+
+        now_ms = int(__import__("time").time() * 1000)
+        async with _aiosqlite_idle.connect(":memory:") as db:
+            await db.executescript("CREATE TABLE bot_genomes (bot_id TEXT, updated_ts INTEGER, is_alive INTEGER, strategy_type TEXT);"
+                                   "CREATE TABLE positions_ledger (bot_id TEXT, entry_signal_ts_ms INTEGER); CREATE TABLE rule_changes (bot_id TEXT, ts_ms INTEGER);"
+                                   "INSERT INTO bot_genomes VALUES ('Bot_01', 0, 1, 'final_stretch');")
+            if last_entry_ago_h is not None:
+                await db.execute("INSERT INTO positions_ledger VALUES ('Bot_01', ?)", (now_ms - int(last_entry_ago_h * 3_600_000),))
+            asked: list[str] = []
+            coach = object.__new__(_training.TrainingCoordinator)
+            coach.svc, coach._last_done, coach.active, coach.queue = _TrainNS(conn=db, _started_ms=now_ms - int(started_ago_h * 3_600_000)), {}, None, []
+            coach.request = lambda kind, bot_id, _why: asked.append(f"{kind} {bot_id}")
+            await coach._idle_check()
+            return asked
+
+    import asyncio as _aio_train
+
+    check("training: a bot is idle after a day of running without a trade, not because the computer was off or it just started",
+          _aio_train.run(_idle_requests(0.1, None)) == [] and _aio_train.run(_idle_requests(0.1, 400.0)) == [] and _aio_train.run(_idle_requests(30.0, 400.0)) == ["idle Bot_01"]
+          and _aio_train.run(_idle_requests(30.0, 2.0)) == [])
+
+    async def _after_session(kind: str, ago_s: float) -> list[str]:
+        """The engine's status still says a bot is in training; its session of this kind ended ``ago_s`` ago."""
+        now = __import__("time").time()
+        asked: list[str] = []
+        coach = object.__new__(_training.TrainingCoordinator)
+        coach._last_done, coach._last_idle_check, coach.active, coach.queue = {(kind, "Bot_07"): now - ago_s}, now, None, []
+        coach.svc = _TrainNS(settings=_TrainNS(min_position_sol=0.05, wallet_reset_below_pct=50.0))
+        coach.request = lambda what, bot_id, _why: asked.append(f"{what} {bot_id}")
+        status = {"ts": now, "pool": {"start": 10**9, "equity": 10**9}, "portions": {"Bot_07": {"size": 25 * 10**7, "balance": 25 * 10**7, "training": True}}}
+        real_status, real_ledger = _training._read_status, _training.read_paper_ledger
+        _training._read_status, _training.read_paper_ledger = lambda _name: status, lambda: {"bots": {}, "wallet": {}}
+        try:
+            await coach._reconcile()
+        finally:
+            _training._read_status, _training.read_paper_ledger = real_status, real_ledger
+        return asked
+
+    check("training: a bot that just finished any session is not sent straight back because the engine's status is a moment old",
+          _aio_train.run(_after_session("idle", 3)) == [] and _aio_train.run(_after_session("bot", 3)) == [] and _aio_train.run(_after_session("idle", 500)) == ["bot Bot_07"])
+
     section("background jobs")
     import asyncio as _aio_jobs
     import logging as _logging

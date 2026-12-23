@@ -499,8 +499,8 @@ class TrainingCoordinator:
             if bot_id in benched:
                 continue  # sitting out: its portion stays spent until a session clears the bench
             if (portion.get("training") or spent) and not self._busy(bot_id):
-                if time.time() - self._last_done.get(("bot", bot_id), 0.0) < 120:
-                    continue  # the engine has not reloaded the reset portion yet
+                if time.time() - max((t for (_kind, b), t in self._last_done.items() if b == bot_id), default=0.0) < 120:
+                    continue  # it just finished a session, of any kind: the engine has not reloaded its portion yet
                 self.request("bot", bot_id, f"used up its {int(portion.get('size') or 0) / 1e9:.2f} SOL portion "
                                             f"({int(portion.get('balance') or 0) / 1e9:+.3f} SOL left)")
 
@@ -517,7 +517,7 @@ class TrainingCoordinator:
         async with self.svc.conn.execute("SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id") as cur:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}
         for bot_id, _updated, last_entry in rows:
-            quiet_since = max(int(last_entry or 0), changed.get(bot_id, 0))
+            quiet_since = max(int(last_entry or 0), changed.get(bot_id, 0), self.svc._started_ms)  # a day of running, not of being switched off
             if now_ms - quiet_since < IDLE_AFTER_S * 1000 or self._busy(bot_id):
                 continue
             if time.time() - self._last_done.get(("idle", bot_id), 0.0) < IDLE_AFTER_S:
