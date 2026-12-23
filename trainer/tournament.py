@@ -950,8 +950,8 @@ class TrainerService:
                 entry_rent_lamports, tokens_remaining, high_water_mark_lamports, exit_signal_ts_ms, exit_reason,
                 exit_proceeds_lamports, exit_protocol_fee, exit_creator_fee, exit_tx_fee_lamports, exit_tip_lamports,
                 exit_rent_refund_lamports, net_realized_pnl_lamports, net_realized_roi_pct, is_out_of_sample, closed_ts_ms,
-                token_program, entry_progress, sim_mode, realized_lamports)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                token_program, entry_progress, sim_mode, realized_lamports, entry_holders_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(position_id) DO UPDATE SET
                 status=excluded.status, tokens_remaining=excluded.tokens_remaining, high_water_mark_lamports=excluded.high_water_mark_lamports,
                 exit_signal_ts_ms=excluded.exit_signal_ts_ms, exit_reason=excluded.exit_reason, exit_proceeds_lamports=excluded.exit_proceeds_lamports,
@@ -967,6 +967,7 @@ class TrainerService:
                 int(p.get("realized") or 0), int(p.get("x_pf") or 0), int(p.get("x_cf") or 0), int(p.get("x_tx") or 0), int(p.get("x_tip") or 0),
                 int(p.get("x_rent") or 0), int(net or 0), (100.0 * int(net or 0) / spend) if closed and spend else 0.0, oos,
                 p.get("closed_ts_ms"), p.get("token_program"), p.get("entry_progress"), p.get("sim_mode"), int(p.get("realized") or 0),
+                orjson.dumps(p["holders"]).decode() if p.get("holders") else None,
             ),
         )
         if closed:

@@ -35,6 +35,9 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                        "Before buying, and every 90 s while holding a coin on the curve, the bot reads the coin's holders on-chain. If one wallet "
                        "holds this share of the supply or more (rug setups: 40-60%; normal coins stay under ~4%), it does not buy, or sells at once. "
                        "100 = off."),
+    "max_group_drop_pct": ("int", 100, 20, 100, "Rug guard: group dump limit (% price fall)",
+                           "The same holder read, for groups: how far would the price fall if every wallet with 1% of the supply or more sold at "
+                           "once? At this limit or above the bot does not buy. The reading is saved with every trade either way. 100 = off."),
     "skip_worst_devs": ("bool", True, None, None, "Skip worst devs",
                         "Do not buy coins from creators on the worst-devs list (their earlier coins kept dumping or rugging; rebuilt every hour)."),
     "stars_first": ("bool", True, None, None, "Stars go first",

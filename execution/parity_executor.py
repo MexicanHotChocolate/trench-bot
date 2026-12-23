@@ -36,6 +36,7 @@ from execution.chain_cache import ChainCache, ata_rent_lamports
 from execution.litesvm_sim import CurveForkSimulator
 from execution.wallet import load_or_create_burner
 from filters.anti_rug_ml import GateResult
+from filters.holder_groups import HolderRead, read_holders
 from ipc import quick_settings as quick
 from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
@@ -107,8 +108,7 @@ HOLDER_POLL_FLOOR = 1500.0  # holder checks stop when fewer poll credits than th
 def top_holder_pct(largest: list[dict[str, Any]], exclude: set[str], supply: int = PUMP_SUPPLY) -> float:
     """The biggest single token account's share of the supply (%), leaving out ``exclude`` (the bonding curve's own account, which holds
     the unsold supply). ``largest`` is getTokenLargestAccounts' value list."""
-    amounts = [int(e.get("amount") or 0) for e in largest if str(e.get("address")) not in exclude]
-    return 100.0 * max(amounts) / supply if amounts and supply else 0.0
+    return read_holders(largest, exclude, supply).top_pct
 
 
 def twin_order(candidates: list[Any], bots: dict[str, BotAccount], stars_first: bool) -> list[Any]:
@@ -164,7 +164,7 @@ class TradingEngine:
         self.settings = settings
         self.bus = bus
         self.rpc = rpc
-        self._holder_cache: dict[str, tuple[float, float]] = {}  # mint -> (checked at, top holder %)
+        self._holder_cache: dict[str, tuple[float, HolderRead]] = {}  # mint -> (checked at, what its big holders have)
         self.wallet, created = load_or_create_burner(settings.burner_keypair_path)
         if created:
             logger.info("Created paper wallet key %s (keys/burner.json). It signs paper transactions and needs no SOL for paper trading.", self.wallet.pubkey())
@@ -480,9 +480,9 @@ class TradingEngine:
         (DATA_DIR / "stopped_by_user.flag").touch()
         (DATA_DIR / "stop.flag").touch()
 
-    async def _top_holder(self, mint: str, mint_key: Pubkey, token_program: Pubkey, *, max_age_s: float) -> float | None:
-        """The coin's biggest single holder as % of the supply, read on-chain (the curve's unsold supply left out). None when it could not
-        be read in time or today's poll credits are low: the guard then lets the trade through, as before it existed."""
+    async def _holders(self, mint: str, mint_key: Pubkey, token_program: Pubkey, *, max_age_s: float) -> HolderRead | None:
+        """What the coin's biggest holders have, alone and together, read on-chain (the curve's unsold supply left out). None when it could
+        not be read in time or today's poll credits are low: the guard then lets the trade through, as before it existed."""
         cached = self._holder_cache.get(mint)
         now = time.time()
         if cached is not None and now - cached[0] < max_age_s:
@@ -495,12 +495,13 @@ class TradingEngine:
         except Exception as exc:
             logger.debug("holder read %s failed: %s", mint[:8], exc)
             return None
-        pct = top_holder_pct(largest, {curve_account})
-        self._holder_cache[mint] = (now, pct)
+        state = self._state_now(mint)
+        read = read_holders(largest, {curve_account}, PUMP_SUPPLY, state.virtual_token_reserves if state is not None else None)
+        self._holder_cache[mint] = (now, read)
         if len(self._holder_cache) > 5000:
             for key in [k for k, (t, _p) in self._holder_cache.items() if now - t > 600]:
                 self._holder_cache.pop(key, None)
-        return pct
+        return read
 
     async def _holder_alarm_loop(self) -> None:
         """While a paper position's coin is still on the curve, re-read its holders every HOLDER_ALARM_EVERY_S: if one wallet has gathered
@@ -518,9 +519,10 @@ class TradingEngine:
                     by_mint[pos.mint].append(pos)
                 for mint, held in by_mint.items():
                     first = held[0]
-                    top = await self._top_holder(mint, first.mint_key, first.token_program, max_age_s=HOLDER_ALARM_EVERY_S)
-                    if top is None or top < limit:
+                    read = await self._holders(mint, first.mint_key, first.token_program, max_age_s=HOLDER_ALARM_EVERY_S)
+                    if read is None or read.top_pct < limit:
                         continue
+                    top = read.top_pct
                     for pos in held:
                         if pos.exiting:
                             continue
@@ -768,22 +770,32 @@ class TradingEngine:
             logger.warning("Token program lookup failed for %s: %s", mint[:8], exc)
             return
         limit = float(qs.get("max_holder_pct", 100) or 100)
-        if limit < 100 and not arena:
-            top = await self._top_holder(mint, mint_key, token_program, max_age_s=10.0)
-            if top is not None and top >= limit:
+        group_limit = float(qs.get("max_group_drop_pct", 100) or 100)
+        read: HolderRead | None = None
+        if (limit < 100 or group_limit < 100) and not arena:
+            read = await self._holders(mint, mint_key, token_program, max_age_s=10.0)
+            if read is not None and limit < 100 and read.top_pct >= limit:
                 for request in paper_requests:
                     self.stats["skip_whale_holder"] += 1
-                    self._decide(mint, request.key, "skip_whale_holder", {"top_holder_pct": round(top, 1), "limit": limit})
-                logger.warning("RUG GUARD %s: one wallet holds %.1f%% of the supply (limit %.0f%%), no buy", mint[:8], top, limit)
+                    self._decide(mint, request.key, "skip_whale_holder", {"top_holder_pct": round(read.top_pct, 1), "limit": limit})
+                logger.warning("RUG GUARD %s: one wallet holds %.1f%% of the supply (limit %.0f%%), no buy", mint[:8], read.top_pct, limit)
+                return
+            if read is not None and group_limit < 100 and read.group_drop_pct is not None and read.group_drop_pct >= group_limit:
+                for request in paper_requests:
+                    self.stats["skip_holder_group"] += 1
+                    self._decide(mint, request.key, "skip_holder_group", {**read.as_detail(), "limit": group_limit})
+                logger.warning("RUG GUARD %s: %d wallets hold %.1f%% of the supply, selling together would drop the price %.0f%% (limit %.0f%%), no buy",
+                               mint[:8], read.wallets, read.group_pct, read.group_drop_pct, group_limit)
                 return
         signal_ts_ms = int(float(signal.get("ts", time.time())) * 1000)
         results = await self.paper.buy_group(mint_key, token_program, paper_requests, lambda: self._state_now(mint))
         for request in paper_requests:
             fill = results.get(request.key)
             if fill is not None:
-                self._book_entry(signal, request, fill, mint, mint_key, token_program, signal_ts_ms)
+                self._book_entry(signal, request, fill, mint, mint_key, token_program, signal_ts_ms, read)
 
-    def _book_entry(self, signal: dict[str, Any], request: BuyRequest, fill: Fill, mint: str, mint_key: Pubkey, token_program: Pubkey, signal_ts_ms: int) -> None:
+    def _book_entry(self, signal: dict[str, Any], request: BuyRequest, fill: Fill, mint: str, mint_key: Pubkey, token_program: Pubkey, signal_ts_ms: int,
+                    read: HolderRead | None = None) -> None:
         bot = self.bots[request.key]
         position_id = uuid.uuid4().hex[:16]
         self._publish_fill(position_id, "BUY", fill, reason=str(signal.get("reason", ""))[:80], mint=mint)
@@ -801,7 +813,7 @@ class TradingEngine:
             ref_low=float(signal.get("ref_low", 0.0)), ref_high=float(signal.get("ref_high", 0.0)),
             entry_fill={"rtt_ms": fill.rtt_ms, "units": fill.units, "err": fill.error, "landing_ms": fill.landing_ms,
                         "landing_tokens": fill.landing_tokens, "protocol_fee": fill.protocol_fee, "creator_fee": fill.creator_fee,
-                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode},
+                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": read.as_detail() if read is not None else None},
         )
         if not fill.ok:  # reverted on landing: the transaction fee is the whole (real) cost
             pos.status, pos.exit_reason, pos.tokens_remaining = "REVERTED_ENTRY", fill.error or "reverted", 0
@@ -1050,7 +1062,7 @@ class TradingEngine:
             "x_pf": x.get("protocol_fee", 0), "x_cf": x.get("creator_fee", 0), "x_tx": x.get("tx_fee", 0), "x_tip": x.get("tip", 0),
             "x_rent": x.get("rent", 0), "exit_reason": pos.exit_reason, "exit_signal_ts_ms": pos.exit_signal_ts_ms,
             "closed": closed, "net_pnl": net if closed else None, "closed_ts_ms": int(time.time() * 1000) if closed else None,
-            "sim_mode": e.get("sim_mode"),
+            "sim_mode": e.get("sim_mode"), "holders": e.get("holders"),
         })
 
 

@@ -91,7 +91,8 @@ SKIP_LABELS = {
     "skip_benched": "sitting out: its rules lose on the newest coins",
     "skip_match": "paused: a compete match is running",
     "skip_coin_crowded": "enough bots already hold this coin", "skip_pool_full": "the shared wallet is already at its deployment cap", "skip_bot_share": "this bot already uses its share of the wallet",
-    "skip_training": "the bot is in a training session", "skip_twin": "a bot with the same strategy took this coin at the same moment", "skip_whale_holder": "rug guard: one wallet holds too much of the supply", "skip_council": "its councilor vetoed the trade", "skip_portion_spent": "the bot used up its wallet portion and goes to training",
+    "skip_training": "the bot is in a training session", "skip_twin": "a bot with the same strategy took this coin at the same moment", "skip_whale_holder": "rug guard: one wallet holds too much of the supply",
+    "skip_holder_group": "rug guard: a group of big wallets could crash the price together", "skip_council": "its councilor vetoed the trade", "skip_portion_spent": "the bot used up its wallet portion and goes to training",
 }
 _CLOSED = ("CLOSED_TP", "CLOSED_SL", "CLOSED_TIME", "CLOSED_ANTIRUG", "CLOSED_MIRROR", "REVERTED_ENTRY")
 _OPEN = ("OPEN", "PARTIAL", "AWAITING_PUMPSWAP")
@@ -1410,6 +1411,7 @@ class DesktopApi:
                 "curve_fees_sol": _sol(curve_fees), "network_fees_sol": _sol(network), "tips_sol": _sol(tips),
                 "units": r["entry_sim_units"], "landing_ms": r["entry_landing_delay_ms"], "sim_mode": r["sim_mode"] or "",
                 "mode": r["execution_mode"],
+                "holders": orjson.loads(r.get("entry_holders_json") or "null"),  # the big wallets at the buy; none on trades from before it was saved
             })
         return out
 

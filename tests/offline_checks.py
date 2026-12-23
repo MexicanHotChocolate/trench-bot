@@ -589,6 +589,26 @@ def main() -> int:
     check("rug guard: the biggest holder leaves out the curve's own account (42% whale found; 3% when the whale is gone; 0 for none)",
           abs(top_holder_pct(largest, {"CURVE"}) - 42.0) < 1e-9 and abs(top_holder_pct(largest[:1] + largest[2:], {"CURVE"}) - 3.0) < 1e-9
           and top_holder_pct([], {"CURVE"}) == 0.0 and PUMP_SUPPLY == 10**15)
+    from filters.holder_groups import price_drop_pct, read_holders
+    from math_engine.bonding_curve import CurveState as _Curve
+    from math_engine.bonding_curve import FeeBps as _Fees
+    from math_engine.bonding_curve import quote_sell as _quote_sell
+
+    late = _Curve(virtual_token_reserves=350_000_000_000_000, virtual_sol_reserves=92_000_000_000, real_token_reserves=70_100_000_000_000,
+                  real_sol_reserves=62_000_000_000, token_total_supply=1_000_000_000_000_000)  # 73% of the curve
+    after_dump = _quote_sell(late, 300 * 10**12, _Fees(protocol=95, creator=30)).after
+    real_drop = 100.0 * (1.0 - (after_dump.virtual_sol_reserves / after_dump.virtual_token_reserves)
+                         / (late.virtual_sol_reserves / late.virtual_token_reserves))
+    crew = [{"address": "CURVE", "amount": str(70 * 10**12)}] + [{"address": f"CREW{i}", "amount": str(30 * 10**12)} for i in range(10)]
+    dust = [{"address": f"SMALL{i}", "amount": str(4 * 10**12)} for i in range(9)]
+    seen = read_holders(crew + dust, {"CURVE"}, PUMP_SUPPLY, late.virtual_token_reserves)
+    check("group dumps: the predicted price fall matches the curve's own quote for the same sale",
+          abs(price_drop_pct(300 * 10**12, late.virtual_token_reserves) - real_drop) < 0.01 and 70 < real_drop < 72)
+    check("group dumps: ten wallets with 3% each pass the biggest-holder limit but are seen as one group (small wallets and the curve left out)",
+          abs(seen.top_pct - 3.0) < 1e-9 and seen.wallets == 10 and abs(seen.group_pct - 30.0) < 1e-9 and abs(seen.group_drop_pct - real_drop) < 0.01)
+    check("group dumps: no holders or no curve state gives no reading instead of a made-up one",
+          read_holders([], {"CURVE"}, PUMP_SUPPLY, 350 * 10**12).group_drop_pct == 0.0 and read_holders(crew, {"CURVE"}, PUMP_SUPPLY).group_drop_pct is None
+          and read_holders(crew, set(), 0).wallets == 0)
     with tempfile.TemporaryDirectory() as tmp_wd:
         real_path = _wd.KNOWLEDGE_PATH
         _wd.KNOWLEDGE_PATH = Path(tmp_wd) / "knowledge.json"
@@ -636,6 +656,99 @@ def main() -> int:
           _qs3.defaults()["max_holder_pct"] == 15 and _qs3.defaults()["skip_worst_devs"] is True
           and _qs3.apply_to_params(params, _qs3.defaults()).get("skip_worst_devs") is True
           and not _qs3.apply_to_params(params, {**_qs3.defaults(), "skip_worst_devs": False}).get("skip_worst_devs"))
+    import asyncio as _aio_guard
+    from collections import Counter as _Counter
+    from collections import defaultdict as _defaultdict
+
+    from execution.parity_executor import BotAccount as _Bot
+
+    def _buy_with(changes: dict[str, object], holders: list[dict[str, str]], state: object) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+        """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
+        bought: list[str] = []
+        skips: list[tuple[str, dict]] = []
+        reads: list[dict] = []
+
+        class _Paper:
+            async def buy_group(self, _mint, _program, requests, _state_now):
+                bought.extend(r.key for r in requests)
+                return {r.key: "fill" for r in requests}
+
+        class _Rpc:
+            budget = _NS(allowed=lambda *_a: True)
+
+            async def token_largest_accounts(self, _mint, *, subsystem):
+                return holders
+
+        class _Cache:
+            async def token_program(self, _mint):
+                return Pubkey.default()
+
+        eng = object.__new__(_Engine)
+        eng.paused = eng.safe_mode = eng.wallet_training = False
+        eng.paper, eng.rpc, eng.cache, eng.stats, eng.match = _Paper(), _Rpc(), _Cache(), _Counter(), None
+        eng.bots = {"Bot_01": _Bot("Bot_01", "final_stretch", {}, 10**10)}
+        eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
+        eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0)} if state is not None else {}
+        eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0)
+        eng.wallet_epoch, eng.pool_realized = {}, 0
+        eng._decide = lambda _mint, _bot, key, detail, **_kw: skips.append((key, detail))
+        eng._book_entry = lambda *a: reads.append(a[7].as_detail() if a[7] is not None else {})
+        real_load = _qs3.load
+        _qs3.load = lambda *_a, **_kw: {**_qs3.defaults(), **changes}
+        try:
+            _aio_guard.run(eng._on_signal({"mint": "So11111111111111111111111111111111111111112", "strategy": "final_stretch", "ts": 0.0,
+                                           "bots": [["Bot_01", 1.0, 300]]}))
+        finally:
+            _qs3.load = real_load
+        return bought, skips, reads
+
+    from chain.constants import bonding_curve_pda as _curve_pda
+
+    coin = Pubkey.from_string("So11111111111111111111111111111111111111112")
+    on_chain = [{**crew[0], "address": str(associated_token_address(_curve_pda(coin), coin, Pubkey.default()))}, *crew[1:], *dust]
+    guard_on = _buy_with({"max_group_drop_pct": 60}, on_chain, late)
+    guard_off = _buy_with({"max_group_drop_pct": 100}, on_chain, late)
+    no_state = _buy_with({"max_group_drop_pct": 60}, on_chain, None)
+    one_whale = _buy_with({"max_group_drop_pct": 60}, [{"address": "W", "amount": str(200 * 10**12)}], late)
+    check("group dumps: the engine does not buy a coin whose big wallets could crash it together, and says why with the numbers",
+          guard_on[0] == [] and [k for k, _d in guard_on[1]] == ["skip_holder_group"] and guard_on[1][0][1]["wallets"] == 10
+          and guard_on[1][0][1]["limit"] == 60.0 and 70 < guard_on[1][0][1]["group_drop_pct"] < 72)
+    check("group dumps: with the limit off, or no curve state to judge by, the bot buys as before and the reading goes with the trade",
+          guard_off[0] == ["Bot_01"] and guard_off[1] == [] and guard_off[2][0]["wallets"] == 10 and no_state[0] == ["Bot_01"]
+          and no_state[2][0]["group_drop_pct"] is None)
+    check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
+
+    async def _ledger_round_trip(path: Path) -> list[dict]:
+        from db.schema import open_writer
+        from trainer.tournament import TrainerService
+
+        async def _never(_bot: str) -> None:
+            return None
+
+        conn = await open_writer(path)
+        svc = _NS(conn=conn, _frozen_at=_never, _dirty_bots=set(), _started_ms=0)
+        for pid, held in (("with", seen.as_detail()), ("without", None)):
+            await TrainerService._write_position(svc, {"position_id": pid, "bot_id": "Bot_01", "mode": "PAPER_SIMULATE_TX", "venue": "PUMPFUN",
+                                                       "strategy": "final_stretch", "mint": "MINT", "status": "OPEN", "spend": 100, "holders": held})
+        await conn.commit()
+        await conn.close()
+        from ui.desktop_api import DesktopApi as _Api
+
+        api = _Api()
+        api._settings = _NS(db_path=path)
+        rows = api._trade_rows("", (), 10)
+        if api._conn is not None:
+            api._conn.close()
+        return rows
+
+    with tempfile.TemporaryDirectory() as tmp_led:
+        from db.schema import init_db as _init_led
+
+        led = Path(tmp_led) / "t.sqlite3"
+        _init_led(led)
+        saved = {r["position_id"]: r["holders"] for r in _aio_guard.run(_ledger_round_trip(led))}
+    check("group dumps: the reading is saved with the trade and reaches the app; a trade without one shows none",
+          saved["with"] == seen.as_detail() and saved["without"] is None)
     check("quiet hours are a one-number check (the researched window), never part of the random search",
           "quiet_hours" not in rp.TUNE_SPACE and rp.tune_quiet_hours(loose, marked) == (None, ""))
     from ipc import quick_settings as _qs2
