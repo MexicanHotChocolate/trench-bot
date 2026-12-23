@@ -1030,6 +1030,9 @@ class TrainerService:
         elif kind == MsgKind.TESTED_SALE:
             await self.conn.execute("INSERT OR IGNORE INTO tested_sales (mint, user_address, slot, ts, pct, progress) VALUES (?,?,?,?,?,?)",
                                     (b["mint"], b["wallet"], b["slot"], b["ts"], b["pct"], b.get("progress")))
+        elif kind == MsgKind.MASS_DUMP:
+            await self.conn.execute("INSERT OR IGNORE INTO mass_dumps (mint, part, ts, slot, progress, wallets) VALUES (?,?,?,?,?,?)",
+                                    (b["mint"], int(b["part"]), b["ts"], b.get("slot"), b.get("progress"), b["wallets"]))
         elif kind == MsgKind.DEX_SNAPSHOT and b.get("tier") == "MIGRATED":
             # the price path after graduation: the data for "when to bow out" (BOOST buys, early-buyer dumps)
             await self.conn.execute(
@@ -1335,8 +1338,8 @@ class TrainerService:
                 try:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
-                    for table in ("trades", "tested_sales"):
-                        await self.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (int(time.time()) - 7 * 86_400,))
+                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 30)):
+                        await self.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (int(time.time()) - days * 86_400,))
                     await self.refit_rug_model()
                     await self.backup_db()
                 except Exception:

@@ -56,7 +56,7 @@ from ipc.shm_ring import (
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
 from streams.curve_band_ws import PUBLIC_WS, CurveBandStream
-from streams.crowd import Crowd
+from streams.crowd import Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
 from streams.helius_processed_ws import HeliusStream, SparedStream
@@ -234,6 +234,7 @@ class MarketService:
                                         on_slot=self._on_slot, on_tested=self._on_tested_trades)
         self._seen_sigs: OrderedDict[str, None] = OrderedDict()
         self._followed: set[Pubkey] = set()
+        self.crews = Crews()
         self._tier_wake = asyncio.Event()  # a coin just took off: do not wait for the next round of tiers
         self.band = CurveBandStream(self._on_curve_band, known_mint=self._mint_for_curve)  # free: public RPC, 55-100% curves
         self.auditor = TokenAuditor(rpc)
@@ -262,8 +263,11 @@ class MarketService:
                 "SELECT creator_address, creation_ts FROM token_audit_cache WHERE creation_ts >= ? AND creator_address IS NOT NULL ORDER BY creation_ts",
                 (int(now - 72 * 3600),),
             ).fetchall()
+            crews = [r[0] for r in conn.execute("SELECT wallets FROM mass_dumps WHERE ts >= ? ORDER BY ts", (now - 7 * 86_400,))] if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'mass_dumps'").fetchone() else []
         finally:
             conn.close()
+        logger.info("Remembered %d wallets from earlier mass dumps", self.crews.restore(crews))
         restored = 0
         for row in rows:
             try:
@@ -414,6 +418,15 @@ class MarketService:
                 self._tick(rec, ts_ns=ts_ns, **old)
         self._tick(rec, **trade)
 
+    def _mass_dump(self, rec: TokenRecord, wallets: frozenset[bytes], block: int) -> None:
+        """One person just crashed a coin with these wallets. Remember them: the next coin they buy is known within seconds."""
+        self.crews.dumped(wallets)
+        parts = self.crews.pack(wallets)
+        for n, part in enumerate(parts):
+            self._event(MsgKind.MASS_DUMP, {"mint": str(rec.mint), "part": n, "ts": round(time.time(), 3), "slot": block,
+                                            "progress": round(rec.progress, 2), "wallets": part})
+        logger.info("MASS DUMP %s: %d wallets sold in one block; %d such wallets known now", str(rec.mint)[:8], len(wallets), len(self.crews))
+
     def _send_crowd(self, rec: TokenRecord, now: float) -> None:
         if rec.crowd is None or not rec.crowd_changed or rec.progress < self.cfg.crowd_from_pct or now - rec.crowd_sent < self.cfg.crowd_every_s:
             return
@@ -547,8 +560,12 @@ class MarketService:
             rec.last_trade_ts = time.time()
             self.slot = max(self.slot, slot)
             if rec.crowd is not None:
-                rec.crowd.on_trade(bytes(tick.user), tick.is_buy, tick.token_amount, tick.after.real_token_reserves)
+                block = rec.crowd.block
+                dump = rec.crowd.on_trade(bytes(tick.user), tick.is_buy, tick.token_amount, tick.after.real_token_reserves, slot=slot,
+                                          price=tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), crews=self.crews)
                 rec.crowd_changed = True
+                if dump:
+                    self._mass_dump(rec, dump, block)
             self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
                                   "flags": flags, "source": SRC_HELIUS_LOGS})
             self._send_crowd(rec, rec.last_trade_ts)
@@ -730,8 +747,13 @@ class MarketService:
             for mint, tier in desired.items():
                 await self._set_tier(self.records[mint], tier)
             await self._drop_dead_coins(now)
-            for mint in self._followed:  # the last trade before a pause must not stay unsaid
-                self._send_crowd(self.records[mint], now)
+            for mint in self._followed:
+                rec = self.records[mint]
+                if rec.crowd is not None and rec.crowd.block_sellers and self.slot > rec.crowd.block + 8:  # nobody traded after the dump
+                    dump = rec.crowd.close_block()
+                    if dump:
+                        self._mass_dump(rec, dump, rec.crowd.block)
+                self._send_crowd(rec, now)  # the last trade before a pause must not stay unsaid
             warm = {r.mint: r.curve for r in self.records.values() if r.tier == Tier.WARM}
             if not self.helius.connected.is_set():
                 warm.update({r.mint: r.curve for r in self.records.values() if r.tier in (Tier.HOT, Tier.FOCUS)})
@@ -861,7 +883,7 @@ class MarketService:
                     "poll_interval_s": round(self.poller.current_interval_s, 1), "audit_queue": self._audit_queue.qsize(),
                     "rpc_failovers": self.rpc.failovers, "caps": dict(zip(("focus", "hot"), self.effective_caps(now), strict=True)),
                     **self.band.status(),
-                    "followed": len(self._followed), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.bytes_received / 1e6, 2),
+                    "followed": len(self._followed), "crew_wallets": len(self.crews), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.bytes_received / 1e6, 2),
                     "public_logs_stalls": self.public_logs.stalls,
                 })
             await asyncio.sleep(1.0)

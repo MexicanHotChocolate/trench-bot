@@ -46,8 +46,15 @@ def _crowd(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
             not any("crowd" in r for r in ctx.gate.reasons))
 
 
+def _crew(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
+    limit = float(params.get("max_crew_pct", 100.0))
+    share = (ctx.crowd or {}).get("crew_pct")
+    return ("crew", "unknown" if share is None else round(float(share), 1), "not used" if limit >= 100 else f"≤ {limit:.0f}% of its wallets",
+            not any("crash crew" in r for r in ctx.gate.reasons))
+
+
 def _gate_and_ai(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
-    checks: list[Check] = [_crowd(ctx, params), ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed)]
+    checks: list[Check] = [_crew(ctx, params), _crowd(ctx, params), ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed)]
     min_ai = float(params.get("min_ai_score", 0.0))
     if min_ai > 0:
         checks.append(("ai", ctx.ai_score, f"≥ {min_ai:g}", ctx.ai_score is not None and ctx.ai_score >= min_ai))
@@ -194,6 +201,7 @@ def social_scout(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
         ("u60", s.unique_buyers_60, f"≥ {int(params['min_unique_buyers_60s'])}", s.unique_buyers_60 >= int(params["min_unique_buyers_60s"])),
         ("p_dump", "unknown" if ctx.p_dump is None else round(ctx.p_dump, 3), "not used" if ceiling >= 1.0 else f"≤ {ceiling:.2f}",
          ceiling >= 1.0 or (ctx.p_dump is not None and ctx.p_dump <= ceiling)),
+        _crew(ctx, params),
         _crowd(ctx, params),
         ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed),
     ]

@@ -1,8 +1,12 @@
 """Who is behind a coin? Every wallet that traded it, counted from the coin's first second.
 
 Most big losses are coins that fall 80-90% inside one block, before any order can land. In a recording of every pump.fun trade
-(2026-12-23) those coins had something in common long before the crash: a big crowd in which almost nobody had ever sold. People take
-profits on the way up. A crowd that only ever holds is one person with a hundred wallets, and it sells all at once.
+(2026-12-23) that happened 32 times an hour, and almost always the same way: 100 to 340 wallets sell in the same block, together holding
+half the coin. Before that they look like a natural crowd, buying small random amounts at random times. Two things give them away:
+
+* People take profits on the way up. A crowd in which almost nobody has ever sold is one person with a hundred wallets.
+* That person uses the same wallets again. After half an hour of watching, 85-99% of the wallets in a crash had already been in an earlier
+  one. Seconds after a coin's birth, such a crew made up half the buyers (median) of coins that crashed later, and none of the others'.
 
 So the bot follows each new coin from birth (one free log subscription per coin, dropped as soon as the coin dies) and keeps this
 ledger. What it cannot see is the very first moment: the trades in the block the coin was created in are over before anybody can
@@ -11,14 +15,95 @@ subscribe. They show up as ``early_pct``, the share of the supply that was alrea
 
 from __future__ import annotations
 
+import base64
+from collections import OrderedDict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from filters.holder_groups import BIG_WALLET_PCT
 
 SUPPLY = 1_000_000_000 * 10**6
 CURVE_TOKENS = 793_100_000 * 10**6  # what a normal coin's curve has to sell
 DUST = SUPPLY // 100_000  # a wallet left with less than 0.001% of the supply holds nothing
+MASS_DUMP_WALLETS = 30  # this many wallets selling one coin in one block...
+MASS_DUMP_FALL = 0.40  # ...while its price falls this much is one person at work
+CREW_SHARE = 0.5  # a wallet is crew when at least half of the coins it traded ended with it in a mass dump (others just sold in that second)
+CREW_RECORD = 34  # bytes per wallet in a stored mass dump: its key, and how many coins it had traded by then
+
+
+class KnowsCrews(Protocol):
+    def is_crew(self, wallet: bytes) -> bool: ...
+
+    def traded(self, wallet: bytes) -> None: ...
+
+
+class Crews:
+    """The wallets that crash coins together, learned from the dumps the bot has watched."""
+
+    def __init__(self, limit: int = 300_000) -> None:
+        self._limit = limit
+        self._coins: OrderedDict[bytes, int] = OrderedDict()  # wallet -> coins it traded
+        self._dumps: dict[bytes, int] = {}  # wallet -> mass dumps it took part in
+
+    def __len__(self) -> int:
+        return len(self._dumps)
+
+    def is_crew(self, wallet: bytes) -> bool:
+        dumps = self._dumps.get(wallet, 0)
+        return dumps > 0 and dumps >= CREW_SHARE * self._coins.get(wallet, dumps)
+
+    def traded(self, wallet: bytes) -> None:
+        """The wallet's first trade in one more coin."""
+        self._coins[wallet] = self._coins.get(wallet, 0) + 1
+        self._coins.move_to_end(wallet)
+        while len(self._coins) > self._limit:
+            gone, _count = self._coins.popitem(last=False)
+            self._dumps.pop(gone, None)
+
+    def dumped(self, wallets: Iterable[bytes]) -> None:
+        for wallet in wallets:
+            self._dumps[wallet] = self._dumps.get(wallet, 0) + 1
+
+    def pack(self, wallets: Iterable[bytes], per_part: int = 38) -> list[str]:
+        """A mass dump in pieces small enough for one bus message each."""
+        records = [w + min(65_535, self._coins.get(w, 1)).to_bytes(2, "little") for w in sorted(wallets) if len(w) == CREW_RECORD - 2]
+        return [base64.b64encode(b"".join(records[i:i + per_part])).decode() for i in range(0, len(records), per_part)]
+
+    def restore(self, stored: Iterable[str]) -> int:
+        """After a restart: every mass dump on record, oldest first."""
+        for part in stored:
+            for wallet, coins in unpack(part):
+                self._dumps[wallet] = self._dumps.get(wallet, 0) + 1
+                self._coins[wallet] = max(coins, self._coins.get(wallet, 0), self._dumps[wallet])
+        return len(self._dumps)
+
+
+def unpack(part: str) -> Iterator[tuple[bytes, int]]:
+    """(wallet, coins it had traded by then) of one stored piece of a mass dump."""
+    raw = base64.b64decode(part)
+    for i in range(0, len(raw) - CREW_RECORD + 1, CREW_RECORD):
+        yield raw[i:i + CREW_RECORD - 2], int.from_bytes(raw[i + CREW_RECORD - 2:i + CREW_RECORD], "little")
+
+
+class CrewHistory:
+    """What the bot knew about a wallet at an earlier moment, for replaying recordings without looking ahead."""
+
+    def __init__(self, dumps: Iterable[tuple[float, bytes, int]]) -> None:
+        self._seen: dict[bytes, list[tuple[float, int]]] = {}
+        for ts, wallet, coins in sorted(dumps, key=lambda d: d[0]):
+            self._seen.setdefault(wallet, []).append((ts, coins))
+        self.now = 0.0
+
+    def __len__(self) -> int:
+        return len(self._seen)
+
+    def is_crew(self, wallet: bytes) -> bool:
+        before = [coins for ts, coins in self._seen.get(wallet, ()) if ts < self.now]
+        return bool(before) and len(before) >= CREW_SHARE * max(before[-1], len(before))
+
+    def traded(self, wallet: bytes) -> None:
+        """Counted when the dump was stored."""
 
 
 @dataclass(slots=True)
@@ -30,7 +115,12 @@ class Crowd:
     early_tokens: int | None = None  # out of the curve before the first trade we saw
     net: dict[bytes, int] = field(default_factory=dict)  # wallet -> tokens bought minus sold
     sellers: set[bytes] = field(default_factory=set)
+    crew: set[bytes] = field(default_factory=set)  # its wallets that were known to crash coins when they came in
     trades: int = 0
+    price: float = 0.0
+    block: int = 0  # the block being filled: who sells in it, and the price before it
+    block_sellers: set[bytes] = field(default_factory=set)
+    block_open: float = 0.0
 
     def created(self, creator: bytes, tokens: int) -> None:
         """The creator's own first buy comes with the announcement of the coin."""
@@ -38,14 +128,33 @@ class Crowd:
         if creator and tokens > 0:
             self.net[creator] = self.net.get(creator, 0) + tokens
 
-    def on_trade(self, wallet: bytes, is_buy: bool, tokens: int, real_tokens_after: int) -> None:
+    def on_trade(self, wallet: bytes, is_buy: bool, tokens: int, real_tokens_after: int, *, slot: int = 0, price: float = 0.0,
+                 crews: KnowsCrews | None = None) -> frozenset[bytes] | None:
+        """Book one trade. Returns the wallets of a mass dump when the block before this trade turns out to have been one."""
+        dump = None
+        if slot > self.block:
+            dump = self.close_block()
+            self.block, self.block_open = slot, self.price or price
         if self.early_tokens is None:
             before = real_tokens_after + tokens if is_buy else real_tokens_after - tokens
             self.early_tokens = max(0, CURVE_TOKENS - before)
+        if crews is not None and wallet not in self.net:
+            if crews.is_crew(wallet):
+                self.crew.add(wallet)
+            crews.traded(wallet)
         self.trades += 1
+        self.price = price
         self.net[wallet] = self.net.get(wallet, 0) + (tokens if is_buy else -tokens)
         if not is_buy:
             self.sellers.add(wallet)
+            self.block_sellers.add(wallet)
+        return dump
+
+    def close_block(self) -> frozenset[bytes] | None:
+        """The block is over: who sold in it, if it was a mass dump."""
+        sellers, self.block_sellers = self.block_sellers, set()
+        fell = 1.0 - self.price / self.block_open if self.block_open > 0 else 0.0
+        return frozenset(sellers) if len(sellers) >= MASS_DUMP_WALLETS and fell >= MASS_DUMP_FALL else None
 
     def read(self) -> dict[str, Any]:
         """The numbers the rules and the app use, all in percent."""
@@ -56,6 +165,7 @@ class Crowd:
             "born": self.from_birth,
             "traders": traders,
             "sellers_pct": round(100.0 * len(self.sellers) / traders, 1) if traders else 0.0,
+            "crew_pct": round(100.0 * len(self.crew) / traders, 1) if traders else 0.0,
             "holders": len(held),
             "top_pct": round(100.0 * max(held, default=0) / SUPPLY, 2),
             "top10_pct": round(100.0 * sum(sorted(held, reverse=True)[:10]) / SUPPLY, 2),

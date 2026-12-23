@@ -12,7 +12,8 @@ Features (each mapped to a 0..1 "risk" before the model):
     F9 sell_absorption    recovery after a >= 2 SOL dump (low = no real demand)
     F10 metadata_reuse    image CID or X handle already used by another coin
 
-One more hard kill needs no model: a crowd in which almost nobody has ever sold is not a crowd (streams/crowd.py, ``min_sellers_pct``).
+Two more hard kills need no model (both from streams/crowd.py): a crowd in which almost nobody has ever sold is not a crowd
+(``min_sellers_pct``), and wallets known from earlier mass dumps are here to do it again (``max_crew_pct``).
 
 The default weights are a documented *prior* (the thresholds in the source blueprint were
 heuristics, not results from the cited papers). ``fit_logistic`` refits them from labelled
@@ -134,6 +135,7 @@ class GateThresholds:
     allow_metadata_reuse: bool = False
     max_p_rug: float = 0.25
     min_sellers_pct: float = 0.0  # share of a coin's wallets that must have sold at least once (0 = not checked)
+    max_crew_pct: float = 100.0  # share of its wallets that may be known from earlier mass dumps (100 = not checked)
     require_audit: bool = True
 
     @classmethod
@@ -160,12 +162,21 @@ def fake_crowd(crowd: Mapping[str, Any] | None, need_pct: float) -> str | None:
     return f"fake crowd (only {share:.0f}% ever sold)" if share < need_pct else None
 
 
+def known_crew(crowd: Mapping[str, Any] | None, limit_pct: float) -> str | None:
+    """A crash crew is in this coin: why it must not be bought, or None."""
+    share = float((crowd or {}).get("crew_pct") or 0.0)
+    return f"crash crew ({share:.0f}% of its wallets)" if limit_pct < 100 and share > limit_pct else None
+
+
 def evaluate_gate(audit: Mapping[str, Any] | None, snap: FeatureSnapshot, thresholds: GateThresholds, model: RugModel,
                   crowd: Mapping[str, Any] | None = None) -> GateResult:
     reasons: list[str] = []
     doubt = fake_crowd(crowd, thresholds.min_sellers_pct)
     if doubt:
         reasons.append(doubt)
+    crew = known_crew(crowd, thresholds.max_crew_pct)
+    if crew:
+        reasons.append(crew)
     if audit is None:
         if thresholds.require_audit:
             reasons.append("unaudited")

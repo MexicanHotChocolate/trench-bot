@@ -42,6 +42,10 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                          "Real people take profits on the way up. When almost none of a coin's wallets has ever sold, they usually belong to one person, "
                          "and they all sell in the same second. The bot follows every coin from birth and only buys when enough of its wallets have "
                          "sold at least once (25%, training may change it per bot). A coin it did not see from birth is not bought."),
+    "crash_crew_guard": ("bool", True, None, None, "Rug guard: skip known crash crews",
+                         "Many coins are run by one person with a hundred or more wallets who sells them all in the same second. They use the same wallets "
+                         "again and again. The bot remembers every wallet it saw in such a crash and does not buy a coin when more than 10% of its "
+                         "wallets are known (training may change that per bot)."),
     "skip_worst_devs": ("bool", True, None, None, "Skip worst devs",
                         "Do not buy coins from creators on the worst-devs list (their earlier coins kept dumping or rugging; rebuilt every hour)."),
     "act_on_tested_sales": ("bool", False, None, None, "Rug guard: react to tested sales",
@@ -151,6 +155,8 @@ def apply_to_params(params: Mapping[str, Any], settings: Mapping[str, Any] | Non
         changes["quiet_hours"] = 0
     if not qs["fake_crowd_guard"] and float(params.get("min_sellers_pct", 0.0) or 0.0) > 0:
         changes["min_sellers_pct"] = 0.0
+    if not qs["crash_crew_guard"] and float(params.get("max_crew_pct", 100.0)) < 100.0:
+        changes["max_crew_pct"] = 100.0
     if qs["skip_worst_devs"] and not params.get("skip_worst_devs"):
         changes["skip_worst_devs"] = True
     return {**params, **changes} if changes else params

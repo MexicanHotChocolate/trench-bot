@@ -472,8 +472,23 @@ CREATE TABLE IF NOT EXISTS tested_sales (
 );
 """
 
+# Mass dumps the bot watched: the wallets that sold one coin in one block (streams/crowd.py packs them, a few dozen per piece). The next coin
+# these wallets buy is recognised within seconds, also after a restart.
+SCHEMA_V13 = """
+CREATE TABLE IF NOT EXISTS mass_dumps (
+    mint      TEXT NOT NULL,
+    part      INTEGER NOT NULL,
+    ts        REAL NOT NULL,
+    slot      INTEGER,
+    progress  REAL,                              -- % of the curve before the crash
+    wallets   TEXT NOT NULL,
+    PRIMARY KEY (mint, part)
+);
+CREATE INDEX IF NOT EXISTS ix_mass_dumps_ts ON mass_dumps (ts);
+"""
+
 MIGRATIONS: dict[int, str] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8, 9: SCHEMA_V9,
-                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12}
+                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12, 13: SCHEMA_V13}
 LATEST_VERSION = max(MIGRATIONS)
 
 

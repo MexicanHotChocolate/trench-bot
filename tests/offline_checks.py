@@ -834,7 +834,10 @@ def main() -> int:
           guard_off[0] == ["Bot_01"] and guard_off[1] == [] and guard_off[2][0]["wallets"] == 10 and no_state[0] == ["Bot_01"]
           and no_state[2][0]["group_drop_pct"] is None)
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
+    from streams.crowd import CrewHistory as _CrewHistory
+    from streams.crowd import Crews as _Crews
     from streams.crowd import Crowd as _Crowd
+    from streams.crowd import unpack as _unpack
 
     def _ledger(*wallets: tuple[int, int], from_birth: bool = True) -> dict:
         """A coin's own count: (tokens bought, tokens sold later) per wallet, in millions."""
@@ -943,6 +946,7 @@ def main() -> int:
 
         svc = object.__new__(_Market)
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Logs()
+        svc.crews = _Crews()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc._event = lambda kind, body: events.append((kind, body))
@@ -996,6 +1000,81 @@ def main() -> int:
     late_svc, _late_ticks, late_events, _late_logs = _follow_coin(rising, announce=False)
     check("coins from birth: trades of a coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
 
+    def _curve_at(v_sol: float) -> CurveState:
+        """A normal coin's curve holding ``v_sol`` virtual SOL."""
+        vs, vt = int(v_sol * 1e9), int(32_190_000_000 * 10**15 // int(v_sol * 1e9))
+        return CurveState(vt, vs, vt - 279_900_000_000_000, vs - 30_000_000_000, 10**15)
+
+    def _wallet(n: int) -> bytes:
+        return n.to_bytes(32, "big")
+
+    def _life(buyers: range, sellers: range, crews: object, *, blocks: int = 1, fall: float = 0.7) -> tuple[_Crowd, frozenset | None]:
+        """One coin: these wallets buy one per block, then these sell within ``blocks`` blocks while the price falls. (ledger, the dump it saw)"""
+        book, seen_dump, block = _Crowd(from_birth=True), None, 0
+        for block, w in enumerate(buyers, 1):
+            book.on_trade(_wallet(w), True, 10**12, 5 * 10**14, slot=block, price=1.0, crews=crews)
+        for k, w in enumerate(sellers):
+            price = 1.0 - fall * (k + 1) / len(sellers)
+            seen_dump = book.on_trade(_wallet(w), False, 10**12, 6 * 10**14, slot=block + 1 + k * blocks // max(1, len(sellers)), price=price, crews=crews) or seen_dump
+        return book, book.on_trade(_wallet(999_999), True, 10**12, 6 * 10**14, slot=block + 99, price=1.0 - fall, crews=crews) or seen_dump
+
+    check("crash crews: many wallets selling in one block while the price collapses is a mass dump; spread out, few or harmless sales are not",
+          _life(range(1, 60), range(1, 50), None)[1] == frozenset(_wallet(w) for w in range(1, 50)) and _life(range(1, 60), range(1, 50), None, blocks=30)[1] is None
+          and _life(range(1, 60), range(1, 12), None)[1] is None and _life(range(1, 60), range(1, 50), None, fall=0.1)[1] is None)
+    known = _Crews()
+    for bystander_coin in range(6):  # wallet 40 trades everything and is only unlucky to sell in the crash's second
+        _life(range(40, 41), range(0), known)
+    crashed_book, crashed_by = _life(range(1, 60), range(1, 51), known)
+    known.dumped(crashed_by or ())
+    second, _dump = _life(range(20, 80), range(0), known)
+    check("crash crews: the wallets of a crash are recognised in the next coin they buy, somebody who just sold in that second is not",
+          crashed_book.read()["crew_pct"] == 0.0 and len(known) == 50 and second.crew == {_wallet(w) for w in range(20, 51) if w != 40}
+          and second.read()["crew_pct"] == round(100 * 30 / 61, 1))
+    pieces = known.pack(crashed_by or ())
+    again = _Crews()
+    again.restore(pieces)
+    check("crash crews: they are remembered across a restart, in pieces that fit the bus",
+          len(pieces) == 2 and max(len(x) for x in pieces) < 1900 and sorted(w for x in pieces for w, _n in _unpack(x)) == sorted(crashed_by or ())
+          and _life(range(20, 80), range(0), again)[0].crew == second.crew)
+    past = _CrewHistory([(1000.0, _wallet(1), 1), (2000.0, _wallet(1), 9), (1000.0, _wallet(2), 1)])
+    judged_at = {}
+    for at in (999.0, 1500.0, 2500.0):
+        past.now = at
+        judged_at[at] = (past.is_crew(_wallet(1)), past.is_crew(_wallet(2)), past.is_crew(_wallet(3)))
+    check("crash crews: a replay only knows what the bot knew at that moment", judged_at == {999.0: (False, False, False), 1500.0: (True, True, False), 2500.0: (False, True, False)})
+
+    async def _crash_through_the_bot(path: Path) -> tuple[list[dict], int, float]:
+        """Live trades of a crash through the market process, its events into the database, and a restarted market process reading them back."""
+        from db.schema import open_writer
+        from trainer.tournament import TrainerService
+
+        svc, said = object.__new__(_Market), []
+        svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
+        svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
+        svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
+        svc.records = {coin: _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), following=True)}
+        steps = [(w, True, 60 + w / 4, w) for w in range(1, 46)] + [(w, False, 71 - w * 0.8, 100) for w in range(1, 46)] + [(77, True, 36.0, 200)]
+        for n, (w, buys, v_sol, block) in enumerate(steps):
+            tick = _TradeTick(coin, Pubkey.from_bytes(_wallet(w)), buys, 10**8, 10**12, 0, _curve_at(v_sol), 0, 0, 95, 30, "", Pubkey.default(), False)
+            await svc._on_trades([tick], block, f"s{n}", "")
+        dumps = [b for k, b in said if k == _Kind.MASS_DUMP]
+        conn = await open_writer(path)
+        try:
+            for body in [*dumps, *dumps]:  # a restarted trainer reads the last events again
+                await TrainerService._write_event(_NS(conn=conn), _Kind.MASS_DUMP, body)
+            await conn.commit()
+        finally:
+            await conn.close()
+        fresh = object.__new__(_Market)
+        fresh.settings, fresh.cfg, fresh.crews, fresh.records, fresh.creator_launches = _NS(db_path=path), _uni.UniverseConfig(), _Crews(), {}, _defaultdict(list)
+        fresh.restore_registry()
+        return dumps, len(fresh.crews), svc.records[coin].crowd.read()["crew_pct"]
+
+    with tempfile.TemporaryDirectory() as tmp_crew:
+        crash_events, remembered, _own = _aio_guard.run(_crash_through_the_bot(Path(tmp_crew) / "t.sqlite3"))
+    check("crash crews: a live crash goes from the trades to the database, once, and a restarted bot still knows all 45 wallets",
+          [e["part"] for e in crash_events] == [0, 1] and remembered == 45 and crash_events[0]["slot"] == 100)
+
     async def _two_connections() -> list[int]:
         pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
         await pair.watch_logs(coin, coin)
@@ -1020,6 +1099,12 @@ def main() -> int:
           _Limits.from_params(_clamped("final_stretch", {})).min_sellers_pct == 25.0 and _qs3.defaults()["fake_crowd_guard"] is True
           and _qs3.apply_to_params({"min_sellers_pct": 25.0}, {**_qs3.defaults(), "fake_crowd_guard": False})["min_sellers_pct"] == 0.0
           and _crowd_gate(None, need=0.0)[0])
+    crewed = {"born": True, "sellers_pct": 40.0, "crew_pct": 52.0}
+    crew_gate = [evaluate_gate(clean_audit, snap, _Limits(min_sellers_pct=25.0, max_crew_pct=x), RugModel(), crewed) for x in (10.0, 60.0, 100.0)]
+    check("crash crews: every bot refuses a coin with more than 10% known wallets, unless its own limit or the switch says otherwise",
+          [g.passed for g in crew_gate] == [False, True, True] and crew_gate[0].reasons == ("crash crew (52% of its wallets)",)
+          and _Limits.from_params(_clamped("social_scout", {})).max_crew_pct == 10.0 and _qs3.defaults()["crash_crew_guard"] is True
+          and _qs3.apply_to_params({"max_crew_pct": 10.0}, {**_qs3.defaults(), "crash_crew_guard": False})["max_crew_pct"] == 100.0)
     fake = {"born": True, "sellers_pct": 6.0, "traders": 157}
     fake_ctx = dc_replace(ctx, crowd=fake, gate=evaluate_gate(clean_audit, ctx.snap, _Limits(min_sellers_pct=25.0), RugModel(), fake))
     check("fake crowds: the Thinking view names it as the reason, with the number",
@@ -1029,11 +1114,6 @@ def main() -> int:
 
     from execution import backends as _be
     from solders.keypair import Keypair as _Keypair
-
-    def _curve_at(v_sol: float) -> CurveState:
-        """A normal coin's curve holding ``v_sol`` virtual SOL."""
-        vs, vt = int(v_sol * 1e9), int(32_190_000_000 * 10**15 // int(v_sol * 1e9))
-        return CurveState(vt, vs, vt - 279_900_000_000_000, vs - 30_000_000_000, 10**15)
 
     def _sell_through(chain_now: CurveState, last_seen: CurveState | None, seen_slot: int) -> _be.Fill:
         """The real sale code on a faked chain at slot 1000, while the trade stream's last word is ``last_seen`` from ``seen_slot``."""

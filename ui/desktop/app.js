@@ -1246,6 +1246,7 @@ function renderHealth() {
     ["RPC failovers", running ? `${num((m.rpc_failovers || 0) + (e.rpc_failovers || 0))}<span class="faint"> to the public RPC</span>` : DASH],
     ["Curve poll interval", isNum(m.poll_interval_s) ? `${m.poll_interval_s}s` : DASH],
     ["Coins followed from birth", isNum(m.followed) ? `${num(m.followed)}<span class="faint"> · free, two connections</span>` : DASH],
+    ["Known crash wallets", isNum(m.crew_wallets) ? num(m.crew_wallets) : DASH],
     ["Audit queue", isNum(m.audit_queue) ? num(m.audit_queue) : DASH],
     ["Latest slot", isNum(m.slot) ? num(m.slot) : DASH],
   ]);
@@ -1732,7 +1733,7 @@ function renderCompete() {
 const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
-  ["Rug guard", ["fake_crowd_guard", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
+  ["Rug guard", ["fake_crowd_guard", "crash_crew_guard", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
   ["Team rules", ["one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];

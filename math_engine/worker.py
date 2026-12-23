@@ -363,7 +363,10 @@ class MathWorker:
         return cached[1]
 
     def _context(self, info: TokenInfo, snap: FeatureSnapshot, now: float, genome: Genome) -> TokenContext:
-        limits = genome.thresholds if quick.load()["fake_crowd_guard"] else replace(genome.thresholds, min_sellers_pct=0.0)
+        qs, limits = quick.load(), genome.thresholds
+        if not (qs["fake_crowd_guard"] and qs["crash_crew_guard"]):
+            limits = replace(limits, min_sellers_pct=limits.min_sellers_pct if qs["fake_crowd_guard"] else 0.0,
+                             max_crew_pct=limits.max_crew_pct if qs["crash_crew_guard"] else 100.0)
         gate = evaluate_gate(info.audit, snap, limits, self.model, info.crowd)
         return TokenContext(
             mint=info.mint,
@@ -506,7 +509,7 @@ class MathWorker:
                     "ai": info.ai_score,
                     "mkt": self._market_roi(now),
                     # who is behind the coin at this moment, so the results can be judged by it later
-                    "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct")] if info.crowd is not None and info.crowd.get("born") else None,
+                    "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct", "crew_pct")] if info.crowd is not None and info.crowd.get("born") else None,
                 },
                 "council": votes,
             }
