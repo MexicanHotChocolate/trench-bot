@@ -33,10 +33,10 @@ from solders.pubkey import Pubkey
 from background import Jobs
 from chain.constants import bonding_curve_pda
 from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
-from chain.pump_state import BondingCurveAccount, TradeTick
+from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from config import Settings
 from db.schema import open_reader
-from filters.token_audit import TokenAuditor
+from filters.token_audit import AUDIT_RPC_POLICY, TokenAuditor
 from ipc.status_file import write_status
 from ipc.bus import Bus, MsgKind, MultiCursor, publish
 from ipc.records import tick_record
@@ -46,6 +46,7 @@ from ipc.shm_ring import (
     SRC_POLLER,
     SRC_PUMPPORTAL,
     TICK_DEV_WALLET,
+    TICK_HISTORY,
     TICK_IS_BUY,
     TICK_MAYHEM,
     TICK_MIGRATION,
@@ -69,6 +70,7 @@ ROLE = "market"
 # replay needs to value a post-graduation hold coin by coin. Dexscreener lists a new pool a median 3.7 min late, after the hold is over.
 TESTED_SALE_MIN_PCT = 0.5  # % of the supply: the lowest panic limit a bot can have
 GRAD_SAMPLE_OFFSETS_S = (30, 60, 120, 180, 300)
+BIRTH_TXS = 40  # at most this many transactions of a coin's first moment are fetched (most coins have 1 to 20)
 GRAD_SAMPLE_HEADROOM = 500.0  # poll credits always left for the curve poller
 GRAD_SAMPLE_MAX_OPEN = 40
 
@@ -180,6 +182,7 @@ class TokenRecord:
     last_trade_ts: float = 0.0
     following: bool = False  # listened to since birth
     spared: bool = False  # ...on both connections
+    first_sig: str = ""  # the first transaction we saw: what came before it is fetched later
     crowd: Crowd | None = None  # every wallet that traded it
     crowd_sent: float = 0.0
     crowd_changed: bool = False
@@ -427,6 +430,36 @@ class MarketService:
                 self._tick(rec, ts_ns=ts_ns, **old)
         self._tick(rec, **trade)
 
+    async def _complete_birth(self, rec: TokenRecord) -> None:
+        """Fetch the trades of the coin's first block, which were over before we could listen: who the insiders are, and the start of the recording.
+        If the server does not answer, the ledger stays as it is: right about everybody who came later."""
+        if not rec.first_sig or not self.rpc.budget.allowed("history", 5):
+            return
+        try:
+            page = await self.rpc.signatures_for_address(rec.curve, limit=1000, before=rec.first_sig, subsystem="history", policy=AUDIT_RPC_POLICY)
+            wanted = [e["signature"] for e in reversed(page) if not e.get("err")][:BIRTH_TXS]
+            gate = asyncio.Semaphore(4)
+
+            async def fetch(signature: str) -> tuple[int, list[TradeTick]]:
+                async with gate:
+                    tx = await self.rpc.get_transaction(signature, subsystem="history", policy=AUDIT_RPC_POLICY) or {}
+                events = pump_codec().decode_log_events((tx.get("meta") or {}).get("logMessages") or [])
+                ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
+                return int(tx.get("slot") or 0), [t for t in ticks if t.mint == rec.mint]
+
+            found = await asyncio.wait_for(asyncio.gather(*(fetch(s) for s in wanted)), timeout=20.0)
+        except Exception as exc:
+            logger.debug("first trades of %s not fetched: %s", str(rec.mint)[:8], exc)
+            return
+        early = [(slot, t) for slot, ticks in found for t in ticks]
+        if rec.crowd is None or not early:
+            return
+        rec.crowd.complete_birth(((bytes(t.user), t.is_buy, t.token_amount) for _slot, t in early), self.crews)
+        rec.crowd_changed = True
+        for slot, t in early:
+            self._tick(rec, slot=slot, state=t.after, trader=t.user, sol=t.sol_amount, tokens=t.token_amount, source=SRC_HELIUS_LOGS,
+                       flags=TICK_HISTORY | (TICK_IS_BUY if t.is_buy else 0), ts_ns=t.timestamp * 1_000_000_000)
+
     def _crews_known(self, now: float) -> bool:
         """Has the bot watched enough crashes lately to say that a coin is free of known crews?"""
         cfg = self.cfg
@@ -576,6 +609,7 @@ class MarketService:
             rec.last_trade_ts = time.time()
             self.slot = max(self.slot, slot)
             if rec.crowd is not None:
+                rec.first_sig = rec.first_sig or signature
                 block = rec.crowd.block
                 dump = rec.crowd.on_trade(bytes(tick.user), tick.is_buy, tick.token_amount, tick.after.real_token_reserves, slot=slot,
                                           price=tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), crews=self.crews)
@@ -587,6 +621,7 @@ class MarketService:
             if rec.following and not rec.spared and rec.backlog is None:
                 rec.spared = True
                 await self.public_logs.watch_logs(rec.mint, rec.curve)  # it is going somewhere: the spare connection listens too
+                self.jobs.start(self._complete_birth(rec))
             self._send_crowd(rec, rec.last_trade_ts)
             if rec.tier < Tier.HOT and rec.progress >= self.cfg.hot_promote_pct:
                 self._tier_wake.set()

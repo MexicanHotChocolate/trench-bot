@@ -414,6 +414,13 @@ def main() -> int:
     both = rp.Corpus.build([seen_born, seen_late, winner])
     check("replay: the crowd is counted for coins recorded from birth and unknown for the rest",
           20 < seen_born.rows[-1, sellers_col] < 25 and np.isnan(seen_late.rows[:, sellers_col]).all() and np.isnan(winner.rows[:, sellers_col]).all())
+    creator_plan = [(1_800_000_000, "creator", 1, 10**9, 20 * 10**12, 80_000_000_000, 402 * 10**12, 50_000_000_000, 122 * 10**12)] + [
+        (1_800_000_000 + k, f"w{k}", 1, 10**8, 10**12, 81_000_000_000 + k, 397 * 10**12 - k, 51_000_000_000 + k, 117 * 10**12) for k in range(1, 4)]
+    creator_audit = {"top10_holder_pct": 20.0, "mint_auth_revoked": 1, "freeze_auth_revoked": 1, "dev_holder_pct": 2.0, "slot0_bundler_pct": 5.0, "deployer_rugs_72h": 0,
+                     "creator_address": "creator", "graduation_ts": None, "creation_ts": 1_800_000_000.0, "dev_initial_buy_tokens": 20 * 10**12}
+    top_col = rp.COLS.index("top1")
+    check("replay: the creator's first buy counts once, whether it was recorded or only announced",
+          [round(float(rp._tape_from_trades("C", plan, creator_audit, RugModel(), 1.9e9).rows[-1, top_col]), 3) for plan in (creator_plan, creator_plan[1:])] == [2.0, 2.0])
     check("replay: the fake crowd rule keeps bots out of coins it can judge, and old recordings still train them",
           {t.mint for t in rp.replay_bot(both, {**loose, "min_sellers_pct": 40.0})} == {"LATE", "WIN"}
           and {t.mint for t in rp.replay_bot(both, {**loose, "min_sellers_pct": 20.0})} == {"BORN", "LATE", "WIN"})
@@ -1124,6 +1131,7 @@ def main() -> int:
         svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
+        svc.jobs = _NS(start=lambda job: job.close())
         svc._event = lambda kind, body: events.append((kind, body))
 
         async def _live() -> None:
@@ -1174,6 +1182,7 @@ def main() -> int:
           and not _dead(5, 60, 45, sticky={"pos:x"}) and _dead(99, 60, 1, tier=_uni.Tier.MIGRATED))
     late_svc, _late_ticks, late_events, _late_logs = _follow_coin(rising, announce=False)
     check("coins from birth: trades of a coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
+
 
     def _curve_at(v_sol: float) -> CurveState:
         """A normal coin's curve holding ``v_sol`` virtual SOL."""
@@ -1232,7 +1241,7 @@ def main() -> int:
         async def _listen(*_a) -> None:
             return None
 
-        svc.public_logs = _NS(watch_logs=_listen)
+        svc.public_logs, svc.jobs = _NS(watch_logs=_listen), _NS(start=lambda job: job.close())
         svc.records = {coin: _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), following=True)}
         steps = [(w, True, 60 + w / 4, w) for w in range(1, 46)] + [(w, False, 71 - w * 0.8, 100) for w in range(1, 46)] + [(77, True, 36.0, 200)]
         for n, (w, buys, v_sol, block) in enumerate(steps):
@@ -1256,6 +1265,43 @@ def main() -> int:
         crash_events, remembered, _own = _aio_guard.run(_crash_through_the_bot(Path(tmp_crew) / "t.sqlite3"))
     check("crash crews: a live crash goes from the trades to the database, once, and a restarted bot still knows all 45 wallets",
           [e["part"] for e in crash_events] == [0, 1] and remembered == 45 and crash_events[0]["slot"] == 100)
+
+    async def _fetch_birth(answers: bool) -> tuple[dict, list]:
+        """The creator's announced buy, two later trades, then the first block arrives from the chain: creator 20 M, an insider 150 M who sells 10 M."""
+        sent: list = []
+        insider, creator = Pubkey.new_unique(), Pubkey.from_bytes(bytes([99]) * 32)
+
+        def _tx(user: Pubkey, sold: int, slot: int) -> dict:
+            return {"slot": slot, "meta": {"logMessages": _trade_message("x", (user, sold))["value"]["logs"]}}
+
+        txs = {"make": _tx(creator, -20 * 10**12, 50), "in": _tx(insider, -150 * 10**12, 50), "out": _tx(insider, 10 * 10**12, 51)}
+
+        class _Chain:
+            budget = _NS(allowed=lambda *_a: True)
+
+            async def signatures_for_address(self, _curve, *, before, **_kw):
+                if not answers:
+                    raise RuntimeError("429")
+                return [{"signature": "out"}, {"signature": "lost", "err": {"x": 1}}, {"signature": "in"}, {"signature": "make"}] if before == "sig0" else []
+
+            async def get_transaction(self, signature, **_kw):
+                return txs[signature]
+
+        svc = object.__new__(_Market)
+        svc.rpc, svc.crews, svc.bus = _Chain(), _Crews(), _NS(ticks=_NS(publish=sent.append))
+        rec = _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), first_sig="sig0")
+        rec.crowd.created(bytes(creator), 20 * 10**12)
+        rec.crowd.on_trade(_wallet(1), True, 10**12, 6 * 10**14, slot=60)
+        rec.crowd.on_trade(_wallet(2), True, 10**12, 6 * 10**14, slot=61)
+        await svc._complete_birth(rec)
+        return rec.crowd.read(), sent
+
+    whole, birth_ticks = _aio_guard.run(_fetch_birth(True))
+    without, no_ticks = _aio_guard.run(_fetch_birth(False))
+    check("coins from birth: the insiders of the first block are fetched by name, the creator is not counted twice, and the recording starts at the start",
+          whole["traders"] == 4 and whole["creator_pct"] == 2.0 and whole["top_pct"] == 14.0 and whole["sellers_pct"] == 25.0
+          and [int(t["slot"]) for t in birth_ticks] == [50, 50, 51] and all(int(t["flags"]) & 128 for t in birth_ticks))
+    check("coins from birth: when the server does not answer, the ledger stays as it was", without["traders"] == 3 and without["creator_pct"] == 2.0 and no_ticks == [])
 
     async def _two_connections() -> list[int]:
         pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)

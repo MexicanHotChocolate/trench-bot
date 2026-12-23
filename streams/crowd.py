@@ -9,8 +9,9 @@ half the coin. Before that they look like a natural crowd, buying small random a
   one. Seconds after a coin's birth, such a crew made up half the buyers (median) of coins that crashed later, and none of the others'.
 
 So the bot follows each new coin from birth (one free log subscription per coin, dropped as soon as the coin dies) and keeps this
-ledger. What it cannot see is the very first moment: the trades in the block the coin was created in are over before anybody can
-subscribe. They show up as ``early_pct``, the share of the supply that was already gone at the first trade the bot saw.
+ledger. The trades in the coin's very first block, often half the supply, are over before anybody can subscribe. They show up as
+``early_pct``, the share that was already gone at the first trade the bot saw, and are fetched by name once the coin gets somewhere
+(``complete_birth``).
 """
 
 from __future__ import annotations
@@ -113,6 +114,7 @@ class Crowd:
     from_birth: bool  # followed since it was created: only then does the reading say anything
     creator: bytes = b""
     early_tokens: int | None = None  # out of the curve before the first trade we saw
+    announced: int = 0  # the creator's first buy as announced, until the real trade is known
     net: dict[bytes, int] = field(default_factory=dict)  # wallet -> tokens bought minus sold
     sellers: set[bytes] = field(default_factory=set)
     crew: set[bytes] = field(default_factory=set)  # its wallets that were known to crash coins when they came in
@@ -127,6 +129,15 @@ class Crowd:
         self.creator = creator
         if creator and tokens > 0:
             self.net[creator] = self.net.get(creator, 0) + tokens
+            self.announced = tokens
+
+    def complete_birth(self, trades: Iterable[tuple[bytes, bool, int]], crews: KnowsCrews | None = None) -> None:
+        """The (wallet, bought?, tokens) of the first block, fetched afterwards. They replace what the announcement said about the creator."""
+        if self.announced:
+            self.net[self.creator] -= self.announced
+            self.announced = 0
+        for wallet, is_buy, tokens in trades:
+            self._book(wallet, is_buy, tokens, crews)
 
     def on_trade(self, wallet: bytes, is_buy: bool, tokens: int, real_tokens_after: int, *, slot: int = 0, price: float = 0.0,
                  crews: KnowsCrews | None = None) -> frozenset[bytes] | None:
@@ -138,17 +149,21 @@ class Crowd:
         if self.early_tokens is None:
             before = real_tokens_after + tokens if is_buy else real_tokens_after - tokens
             self.early_tokens = max(0, CURVE_TOKENS - before)
+        self._book(wallet, is_buy, tokens, crews)
+        self.price = price
+        if not is_buy:
+            self.block_sellers.add(wallet)
+        return dump
+
+    def _book(self, wallet: bytes, is_buy: bool, tokens: int, crews: KnowsCrews | None) -> None:
         if crews is not None and wallet not in self.net:
             if crews.is_crew(wallet):
                 self.crew.add(wallet)
             crews.traded(wallet)
         self.trades += 1
-        self.price = price
         self.net[wallet] = self.net.get(wallet, 0) + (tokens if is_buy else -tokens)
         if not is_buy:
             self.sellers.add(wallet)
-            self.block_sellers.add(wallet)
-        return dump
 
     def close_block(self) -> frozenset[bytes] | None:
         """The block is over: who sold in it, if it was a mass dump."""

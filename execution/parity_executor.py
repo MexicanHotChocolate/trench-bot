@@ -41,7 +41,7 @@ from filters.holder_groups import HolderRead, price_drop_pct, read_holders
 from ipc import quick_settings as quick
 from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
-from ipc.shm_ring import TICK_IS_BUY, TICK_MIGRATION, TICK_STATE_ONLY, TICK_TRACKED_WALLET
+from ipc.shm_ring import TICK_HISTORY, TICK_IS_BUY, TICK_MIGRATION, TICK_STATE_ONLY, TICK_TRACKED_WALLET
 from ipc.shm_counters import utc_day
 from trainer.paper_ledger import read_paper_ledger
 from ipc.status_file import PAUSE_FLAG, read_json, write_status
@@ -617,6 +617,8 @@ class TradingEngine:
         self._tick_last, records, _lost = self.bus.ticks.read_since(self._tick_last, max_records=8192)
         for rec in records:
             tick = read_tick(rec)
+            if tick.flags & TICK_HISTORY:
+                continue
             mint = str(Pubkey.from_bytes(tick.mint))
             if tick.slot >= self._slot_seen(mint):  # a slower source never overwrites a newer state
                 self.curve_states[mint] = (tick.state, now, tick.slot)

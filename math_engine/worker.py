@@ -49,6 +49,7 @@ from ipc.shm_ring import (
     STATE_MIGRATED,
     STATE_SIGNALLED,
     STATE_TRADE_DATA,
+    TICK_HISTORY,
     TICK_IS_BUY,
     TICK_MIGRATION,
     TICK_STATE_ONLY,
@@ -222,6 +223,8 @@ class MathWorker:
             if not self.owns(mint):
                 continue
             tick = read_tick(rec)
+            if tick.flags & TICK_HISTORY:
+                continue
             info = self._token(mint)
             info.last_seen = now
             info.is_mayhem = info.is_mayhem or tick.state.is_mayhem_mode

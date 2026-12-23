@@ -200,6 +200,7 @@ def pool_prices(conn: sqlite3.Connection, mint: str) -> tuple[tuple[float, float
         "SELECT t_rel, base_reserve, quote_reserve FROM grad_samples WHERE mint = ? AND base_reserve > 0 ORDER BY t_rel", (mint,)))
 
 
+BIRTH_TRADES = 60  # the creator's own first buy, when it was recorded, is among the first trades
 FROM_BIRTH_S = 5.0  # a recording that starts this soon after the launch has the coin's whole life
 
 
@@ -225,7 +226,10 @@ def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: s
     # the live ledger of who is behind the coin, from the same code; it says nothing about a coin the bot found halfway up the curve
     born = _column(audit_row, "creation_ts")
     crowd = Crowd(from_birth=bool(trades) and born is not None and float(trades[0][0]) - float(born) <= FROM_BIRTH_S)
-    crowd.created(creator.encode(), int(_column(audit_row, "dev_initial_buy_tokens") or 0))
+    announced = int(_column(audit_row, "dev_initial_buy_tokens") or 0)
+    if any(str(t[1]) == creator and t[2] and abs(int(t[4]) - announced) <= 1_000_000 for t in trades[:BIRTH_TRADES]):
+        announced = 0  # the creator's first buy is among the recorded trades: do not count it twice
+    crowd.created(creator.encode(), announced)
     rows: list[list[float]] = []
     sells: list[tuple[float, float, bool]] = []
     started = False
