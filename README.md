@@ -100,7 +100,7 @@ python -m tests.offline_checks
 - It loses money overall. See above
 - Selling can fail and retry for a while, mostly on tiny or quiet coins. I saw it happen while testing
 - Groups of wallets that all dump together are behind a lot of the big losses. The bot now works out how far the price would fall if a coin's big wallets sold at once, but I don't know the right limit yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
-- Big wallets often test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But a few of the others shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades
+- Some big wallets test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But most dumps come without a warning: 37 coins halved like that, and only 4 of them had one. And a few of the coins with a warning shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades
 - The wallet copying bots barely traded, so I don't know if that idea works
 - Two weeks is a short test, and I've only run it on my own PC
 

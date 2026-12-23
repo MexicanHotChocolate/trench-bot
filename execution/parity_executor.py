@@ -607,7 +607,7 @@ class TradingEngine:
 
     def _reflex(self, mint: str, trader: bytes, pct: float, *, tested: bool = False) -> None:
         """Tick-level anti-rug reflex: decide within microseconds of the processed-slot sell of ``pct`` % of the supply. ``tested``: the
-        sale was only tried out so far, and the real one is likely seconds away."""
+        sale was only tried out so far, and the real one may be seconds away."""
         dev = self.creators.get(mint)
         for pid in list(self.by_mint.get(mint, ())):
             pos = self.positions[pid]

@@ -458,7 +458,7 @@ class MarketService:
             self._tick(rec, slot=slot, state=tick.after, trader=tick.user, sol=tick.sol_amount, tokens=tick.token_amount, flags=flags, source=SRC_HELIUS_LOGS)
 
     async def _on_tested_trades(self, ticks: list[TradeTick], slot: int, _signature: str, _key: str) -> None:
-        """One transaction somebody tried out but did not send. Wallet apps and bots do that right before the real thing, so a big sale in
+        """One transaction somebody tried out but did not send. Some wallet apps and bots do that right before the real thing, so a big sale in
         one warns of a dump. Most of them buy and sell in one go (to see if a coin can be sold at all): only what is left over counts."""
         net: defaultdict[tuple[Pubkey, Pubkey], int] = defaultdict(int)
         for tick in ticks:

@@ -458,7 +458,7 @@ SCHEMA_V11 = """
 ALTER TABLE positions_ledger ADD COLUMN entry_holders_json TEXT;
 """
 
-# Big sales somebody tried out without sending them (streams/universe.py), often seconds before the real one. Kept as long as the trades,
+# Big sales somebody tried out without sending them (streams/universe.py), at times seconds before the real one. Kept as long as the trades,
 # so tools/holder_report.py can check how often the price really crashed afterwards.
 SCHEMA_V12 = """
 CREATE TABLE IF NOT EXISTS tested_sales (
