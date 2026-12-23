@@ -38,6 +38,10 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
     "max_group_drop_pct": ("int", 100, 20, 100, "Rug guard: group dump limit (% price fall)",
                            "The same holder read, for groups: how far would the price fall if every wallet with 1% of the supply or more sold at "
                            "once? At this limit or above the bot does not buy. While either limit is on, the reading is saved with every trade. 100 = off."),
+    "fake_crowd_guard": ("bool", True, None, None, "Rug guard: skip fake crowds",
+                         "Real people take profits on the way up. When almost none of a coin's wallets has ever sold, they usually belong to one person, "
+                         "and they all sell in the same second. The bot follows every coin from birth and only buys when enough of its wallets have "
+                         "sold at least once (25%, training may change it per bot). A coin it did not see from birth is not bought."),
     "skip_worst_devs": ("bool", True, None, None, "Skip worst devs",
                         "Do not buy coins from creators on the worst-devs list (their earlier coins kept dumping or rugging; rebuilt every hour)."),
     "act_on_tested_sales": ("bool", False, None, None, "Rug guard: react to tested sales",
@@ -145,6 +149,8 @@ def apply_to_params(params: Mapping[str, Any], settings: Mapping[str, Any] | Non
         changes["override_min_signs"] = 0
     if not qs["quiet_hours_enabled"] and int(params.get("quiet_hours", 0) or 0) > 0:
         changes["quiet_hours"] = 0
+    if not qs["fake_crowd_guard"] and float(params.get("min_sellers_pct", 0.0) or 0.0) > 0:
+        changes["min_sellers_pct"] = 0.0
     if qs["skip_worst_devs"] and not params.get("skip_worst_devs"):
         changes["skip_worst_devs"] = True
     return {**params, **changes} if changes else params

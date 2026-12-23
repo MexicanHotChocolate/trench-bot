@@ -20,7 +20,7 @@ import math
 import time
 from collections import defaultdict, deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +85,7 @@ class TokenInfo:
     is_mayhem: bool = False
     tier: str = ""
     audit: dict[str, Any] | None = None
+    crowd: dict[str, Any] | None = None  # who is behind it (streams/crowd.py)
     ai_score: float | None = None
     social: dict[str, Any] | None = None
     migrated_ts: float | None = None
@@ -259,6 +260,9 @@ class MathWorker:
             elif kind == MsgKind.AUDIT:
                 info.audit = {**body, **self._creator_facts(info, body)}
                 info.dirty = True
+            elif kind == MsgKind.CROWD:
+                info.crowd = body
+                info.dirty = True
             elif kind == MsgKind.MIGRATION:
                 info.migrated_ts = info.migrated_ts or time.time()
                 info.dirty = True
@@ -359,7 +363,8 @@ class MathWorker:
         return cached[1]
 
     def _context(self, info: TokenInfo, snap: FeatureSnapshot, now: float, genome: Genome) -> TokenContext:
-        gate = evaluate_gate(info.audit, snap, genome.thresholds, self.model)
+        limits = genome.thresholds if quick.load()["fake_crowd_guard"] else replace(genome.thresholds, min_sellers_pct=0.0)
+        gate = evaluate_gate(info.audit, snap, limits, self.model, info.crowd)
         return TokenContext(
             mint=info.mint,
             now=now,
@@ -370,6 +375,7 @@ class MathWorker:
             p_dump=self._p_dump(info, snap, gate.p_rug, now),
             market_roi=self._market_roi(now),
             created_ts=float(info.created_ts or 0.0),
+            crowd=info.crowd,
             ai_score=info.ai_score,
             social=info.social,
             is_mayhem=info.is_mayhem,
@@ -499,6 +505,8 @@ class MathWorker:
                     "obs": round(snap.observed_s, 1),
                     "ai": info.ai_score,
                     "mkt": self._market_roi(now),
+                    # who is behind the coin at this moment, so the results can be judged by it later
+                    "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct")] if info.crowd is not None and info.crowd.get("born") else None,
                 },
                 "council": votes,
             }

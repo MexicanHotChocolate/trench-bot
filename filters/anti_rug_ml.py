@@ -12,6 +12,8 @@ Features (each mapped to a 0..1 "risk" before the model):
     F9 sell_absorption    recovery after a >= 2 SOL dump (low = no real demand)
     F10 metadata_reuse    image CID or X handle already used by another coin
 
+One more hard kill needs no model: a crowd in which almost nobody has ever sold is not a crowd (streams/crowd.py, ``min_sellers_pct``).
+
 The default weights are a documented *prior* (the thresholds in the source blueprint were
 heuristics, not results from the cited papers). ``fit_logistic`` refits them from labelled
 ``feature_snapshots`` once the bot has observed enough outcomes; the trainer stores the result
@@ -131,6 +133,7 @@ class GateThresholds:
     max_creator_launches_72h: int = 3
     allow_metadata_reuse: bool = False
     max_p_rug: float = 0.25
+    min_sellers_pct: float = 0.0  # share of a coin's wallets that must have sold at least once (0 = not checked)
     require_audit: bool = True
 
     @classmethod
@@ -147,8 +150,22 @@ class GateResult:
     risks: Mapping[str, float]
 
 
-def evaluate_gate(audit: Mapping[str, Any] | None, snap: FeatureSnapshot, thresholds: GateThresholds, model: RugModel) -> GateResult:
+def fake_crowd(crowd: Mapping[str, Any] | None, need_pct: float) -> str | None:
+    """Why this coin's crowd cannot be trusted, or None. A coin the bot did not follow from birth cannot be judged, and is not bought blind."""
+    if need_pct <= 0:
+        return None
+    if crowd is None or not crowd.get("born"):
+        return "crowd_unknown"
+    share = float(crowd.get("sellers_pct") or 0.0)
+    return f"fake_crowd:{share:.0f}%_sold" if share < need_pct else None
+
+
+def evaluate_gate(audit: Mapping[str, Any] | None, snap: FeatureSnapshot, thresholds: GateThresholds, model: RugModel,
+                  crowd: Mapping[str, Any] | None = None) -> GateResult:
     reasons: list[str] = []
+    doubt = fake_crowd(crowd, thresholds.min_sellers_pct)
+    if doubt:
+        reasons.append(doubt)
     if audit is None:
         if thresholds.require_audit:
             reasons.append("unaudited")

@@ -329,7 +329,7 @@ def main() -> int:
     from filters.anti_rug_ml import RugModel
     from trainer import replay as rp
 
-    def synthetic_coin(mint: str, plan: list[tuple[int, list[tuple[str, float]]]], *, graduated_ts: float | None = None) -> rp.Tape:
+    def synthetic_coin(mint: str, plan: list[tuple[int, list[tuple[str, float]]]], *, graduated_ts: float | None = None, born: float | None = None) -> rp.Tape:
         """plan: (second, [("buy", sol) | ("sell", pct_of_supply) | ("devsell", pct)]) on a standard curve."""
         vt0, vs0, rt0 = 1_073_000_000_000_000, 30_000_000_000, 793_100_000_000_000
         k = vs0 * vt0
@@ -359,7 +359,7 @@ def main() -> int:
                 if real_tok == 0:
                     break
         audit = {"top10_holder_pct": 20.0, "mint_auth_revoked": 1, "freeze_auth_revoked": 1, "dev_holder_pct": 2.0, "slot0_bundler_pct": 5.0,
-                 "deployer_rugs_72h": 0, "creator_address": "creator", "graduation_ts": graduated_ts}
+                 "deployer_rugs_72h": 0, "creator_address": "creator", "graduation_ts": graduated_ts, "creation_ts": born}
         return rp._tape_from_trades(mint, trades, audit, RugModel(), 1_900_000_000.0)
 
     climb = [(s, [("buy", 0.45), ("buy", 0.4), ("buy", 0.35), ("sell", 0.02)]) for s in range(0, 140)]
@@ -662,8 +662,8 @@ def main() -> int:
 
     from execution.parity_executor import BotAccount as _Bot
 
-    def _buy_with(changes: dict[str, object], holders: list[dict[str, str]], state: object,
-                  tested: tuple[tuple[float, bytes, float], ...] = ()) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+    def _buy_with(changes: dict[str, object], holders: list[dict[str, str]] | None, state: object,
+                  tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
         """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
         bought: list[str] = []
         skips: list[tuple[str, dict]] = []
@@ -678,6 +678,8 @@ def main() -> int:
             budget = _NS(allowed=lambda *_a: True)
 
             async def token_largest_accounts(self, _mint, *, subsystem):
+                if holders is None:
+                    raise RuntimeError("429: Too many requests for a specific RPC call")
                 return holders
 
         class _Cache:
@@ -692,6 +694,7 @@ def main() -> int:
         eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0, 0)} if state is not None else {}
         eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0)
         eng.wallet_epoch, eng.pool_realized, eng.creators = {}, 0, {}
+        eng.crowds = {"So11111111111111111111111111111111111111112": crowd} if crowd is not None else {}
         eng.tested_sales = {"So11111111111111111111111111111111111111112": tested}
         eng._decide = lambda _mint, _bot, key, detail, **_kw: skips.append((key, detail))
         eng._book_entry = lambda *a: reads.append(a[7].as_detail() if a[7] is not None else {})
@@ -719,6 +722,22 @@ def main() -> int:
           guard_off[0] == ["Bot_01"] and guard_off[1] == [] and guard_off[2][0]["wallets"] == 10 and no_state[0] == ["Bot_01"]
           and no_state[2][0]["group_drop_pct"] is None)
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
+    from streams.crowd import Crowd as _Crowd
+
+    def _ledger(*wallets: tuple[int, int], from_birth: bool = True) -> dict:
+        """A coin's own count: (tokens bought, tokens sold later) per wallet, in millions."""
+        book, left = _Crowd(from_birth=from_birth), 793_100_000 * 10**6
+        for i, (bought_m, sold_m) in enumerate(wallets):
+            for amount, is_buy in ((bought_m, True), (sold_m, False)):
+                if amount:
+                    left += -amount * 10**12 if is_buy else amount * 10**12
+                    book.on_trade(bytes([i + 1]) * 32, is_buy, amount * 10**12, left)
+        return book.read()
+
+    whale_book, calm_book = _ledger((200, 0), (5, 5)), _ledger((20, 5), (15, 0), (5, 5))
+    check("rug guard without a Helius key: when the server refuses to list holders, the bot's own count finds the whale",
+          [k for k, _d in _buy_with({}, None, late, crowd=whale_book)[1]] == ["skip_whale_holder"]
+          and _buy_with({}, None, late, crowd=calm_book)[0] == ["Bot_01"] and calm_book["top_pct"] == 1.5 and calm_book["big_wallets"] == 2)
 
     import base64 as _b64
 
@@ -794,6 +813,101 @@ def main() -> int:
     check("tested sales: no bot buys within a minute of one (and says why), after that it buys again; small ones and the switch off do not stop it",
           _buy_after(20, 26.7) == ([], ["skip_tested_sale"]) and _buy_after(90, 26.7) == (["Bot_01"], []) and _buy_after(20, 1.0) == (["Bot_01"], [])
           and _buy_after(20, 26.7, switch=False) == (["Bot_01"], []))
+
+    from chain.pump_state import TradeTick as _TradeTick
+    from streams import universe as _uni
+    from streams.helius_processed_ws import SparedStream as _Spared
+
+    def _follow_coin(trades: list[tuple[int, bool, float]], *, announce: bool = True) -> tuple[object, list, list[tuple[object, dict]], list[str]]:
+        """A coin's life through the market process: announced, then (wallet, buys?, SOL) trades. (service, ticks sent on, events, log subscriptions)"""
+        ticks, events, logs = [], [], []
+
+        class _Logs:
+            async def watch_logs(self, mint, _curve):
+                logs.append(f"+{mint}")
+
+            async def unwatch_logs(self, mint):
+                logs.append(f"-{mint}")
+
+        svc = object.__new__(_Market)
+        svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Logs()
+        svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
+        svc.bus = _NS(ticks=_NS(publish=ticks.append))
+        svc._event = lambda kind, body: events.append((kind, body))
+
+        async def _live() -> None:
+            svc._tier_wake = _aio_guard.Event()
+            creator = Pubkey.from_bytes(bytes([99]) * 32)
+            vs, vt = 30.0, 1_073_000_000 * 10**6
+            if announce:
+                await svc._on_new_token({"mint": str(coin), "traderPublicKey": str(creator), "initialBuy": 20_000_000.0, "bondingCurveKey": str(_curve_pda(coin))})
+            for n, (wallet, buys, sol_in) in enumerate(trades):
+                new_vs = vs + (sol_in if buys else -sol_in)
+                new_vt = int(32_190_000_000 * 10**15 // int(new_vs * 1e9))
+                after = CurveState(new_vt, int(new_vs * 1e9), new_vt - 279_900_000 * 10**6, int((new_vs - 30) * 1e9), 10**15)
+                tick = _TradeTick(coin, Pubkey.from_bytes(bytes([wallet]) * 32), buys, int(sol_in * 1e9), abs(new_vt - vt), 0, after, 0, 0, 95, 30, "", Pubkey.default(), False)
+                await svc._on_trades([tick], 100 + n, f"sig{n}", "")
+                await svc._on_trades([tick], 100 + n, f"sig{n}", "")  # the spare connection says it again
+                vs, vt = new_vs, new_vt
+
+        _aio_guard.run(_live())
+        return svc, ticks, events, logs
+
+    rising = [(1, True, 5.0), (2, True, 5.0), (3, True, 5.0), (2, False, 2.0), (4, True, 25.0), (5, True, 10.0), (3, False, 1.0), (6, True, 5.0)]
+    tiny_svc, tiny_ticks, tiny_events, tiny_logs = _follow_coin(rising[:3])
+    full_svc, full_ticks, full_events, _full_logs = _follow_coin(rising)
+    crowd_events = [b for k, b in full_events if k == _Kind.CROWD]
+    pre_audits = [b for k, b in full_events if k == _Kind.AUDIT]
+    trade_ticks = [t for t in full_ticks if int(t["token_amount"]) > 0]
+    check("coins from birth: a new coin is listened to at once, and while it is tiny its trades wait instead of flooding the bots",
+          tiny_logs == [f"+{coin}"] and not [t for t in tiny_ticks if int(t["token_amount"]) > 0] and len(tiny_svc.records[coin].backlog) == 3
+          and not [k for k, _b in tiny_events if k == _Kind.CROWD])
+    check("coins from birth: once it takes off every trade since birth is handed over, in order and each one once",
+          len(trade_ticks) == 8 and [int(t["slot"]) for t in trade_ticks] == list(range(100, 108)) and full_svc.records[coin].backlog is None
+          and [int(t["ts_ns"]) for t in trade_ticks] == sorted(int(t["ts_ns"]) for t in trade_ticks))
+    last_read = full_svc.records[coin].crowd.read()
+    check("coins from birth: the crowd is counted right (7 wallets with the creator, 2 of them ever sold)",
+          crowd_events and crowd_events[0]["born"] is True and last_read["traders"] == 7 and last_read["sellers_pct"] == 28.6
+          and last_read["creator_pct"] == 2.0 and last_read["early_pct"] == 0.0)
+    check("coins from birth: the bots get the holder facts from the trades at once instead of waiting seconds for the on-chain audit",
+          len(pre_audits) == 1 and pre_audits[0]["preliminary"] and pre_audits[0]["dev_pct"] == 2.0 and pre_audits[0]["authorities_revoked"] is True)
+
+    def _dead(progress: float, age: float, silent: float, **changes: object) -> bool:
+        rec = _uni.TokenRecord(mint=coin, curve=coin, created_ts=10_000.0 - age, progress=progress, last_trade_ts=10_000.0 - silent, following=True)
+        for key, value in changes.items():
+            setattr(rec, key, value)
+        return _Market._gone_nowhere(_NS(cfg=_uni.UniverseConfig()), rec, 10_000.0)
+
+    check("coins from birth: a coin that went nowhere is dropped; a young one, one still trading, a big one and one a bot holds are kept",
+          _dead(5, 60, 45) and _dead(12, 700, 1) and not _dead(5, 20, 20) and not _dead(12, 100, 5) and not _dead(40, 3000, 900)
+          and not _dead(5, 60, 45, sticky={"pos:x"}) and _dead(99, 60, 1, tier=_uni.Tier.MIGRATED))
+    late_svc, _late_ticks, late_events, _late_logs = _follow_coin(rising, announce=False)
+    check("coins from birth: trades of a coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
+
+    async def _two_connections() -> list[int]:
+        pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
+        await pair.watch_logs(coin, coin)
+        before = [len(s._desired) for s in pair.streams]
+        await pair.unwatch_logs(coin)
+        return before + [len(s._desired) for s in pair.streams] + [int(pair.is_connected)]
+
+    check("free server: both connections listen to the same coins, so the cut it makes about once a minute loses nothing",
+          _aio_guard.run(_two_connections()) == [1, 1, 0, 0, 0])
+
+    from filters.anti_rug_ml import GateThresholds as _Limits
+    from strategies.params import clamp_params as _clamped
+
+    def _crowd_gate(crowd: dict | None, need: float = 25.0) -> tuple[bool, tuple[str, ...]]:
+        got = evaluate_gate(clean_audit, snap, _Limits(min_sellers_pct=need), RugModel(), crowd)
+        return got.passed, got.reasons
+
+    check("fake crowds: a crowd in which almost nobody ever sold is refused, a trading one passes, an unknown one is not bought blind",
+          _crowd_gate({"born": True, "sellers_pct": 6.0}) == (False, ("fake_crowd:6%_sold",)) and _crowd_gate({"born": True, "sellers_pct": 25.0})[0]
+          and _crowd_gate(None) == (False, ("crowd_unknown",)) and _crowd_gate({"born": False, "sellers_pct": 80.0}) == (False, ("crowd_unknown",)))
+    check("fake crowds: every bot checks it from now on (also those from before the rule), and one switch in the app turns it off for all",
+          _Limits.from_params(_clamped("final_stretch", {})).min_sellers_pct == 25.0 and _qs3.defaults()["fake_crowd_guard"] is True
+          and _qs3.apply_to_params({"min_sellers_pct": 25.0}, {**_qs3.defaults(), "fake_crowd_guard": False})["min_sellers_pct"] == 0.0
+          and _crowd_gate(None, need=0.0)[0])
 
     from execution import backends as _be
     from solders.keypair import Keypair as _Keypair

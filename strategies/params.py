@@ -53,6 +53,8 @@ _COMMON_GATE: tuple[ParamSpec, ...] = (
     _p("max_p_rug", 0.25, 0.05, 0.6),
     _p("min_ai_score", 0.0, 0.0, 9.0),
     _p("min_p_win", 0.40, 0.0, 0.8),  # learned win odds; only applies once the entry model is trusted
+    # a real crowd takes profits: at least this share of a coin's wallets must have sold at least once (streams/crowd.py; 0 = not checked)
+    _p("min_sellers_pct", 25.0, 0.0, 60.0, sigma=0.0),
     _p("allow_mayhem", False, kind="bool"),
     _p("councilor", 0, 0, 3, "int", sigma=0.0),  # 0 none (control), 1 majority, 2 track record, 3 cautious (strategies/council.py)
 )

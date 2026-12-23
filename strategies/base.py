@@ -38,6 +38,7 @@ class TokenContext:
     p_dump: float | None = None  # the trusted dump-risk model's odds of a coordinated dump (loss of 50%+), None while it is still learning
     market_roi: float | None = None  # the market reading: how coins that crossed 62% in the last 2 h fared (trainer/regime.py), None if unknown
     created_ts: float = 0.0  # when the coin launched (or was first seen, for coins found late); 0 = unknown
+    crowd: Mapping[str, Any] | None = None  # who is behind the coin (streams/crowd.py), None when nobody counted
 
 
 @dataclass(frozen=True, slots=True)

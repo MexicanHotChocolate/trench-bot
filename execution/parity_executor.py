@@ -37,7 +37,7 @@ from execution.chain_cache import ChainCache, ata_rent_lamports
 from execution.litesvm_sim import CurveForkSimulator
 from execution.wallet import load_or_create_burner
 from filters.anti_rug_ml import GateResult
-from filters.holder_groups import HolderRead, read_holders
+from filters.holder_groups import HolderRead, price_drop_pct, read_holders
 from ipc import quick_settings as quick
 from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
@@ -110,6 +110,8 @@ TIER_RANK = {"star": 0, "normal": 1, "weak": 2, "drainer": 3}
 PUMP_SUPPLY = 1_000_000_000 * 10**6
 HOLDER_ALARM_EVERY_S = 90.0  # how often an open position's coin is re-checked while it is on the curve
 HOLDER_POLL_FLOOR = 1500.0  # holder checks stop when fewer poll credits than this are left today (the curve poller comes first)
+HOLDER_REFUSED_AFTER = 2  # holder reads refused in a row before the engine stops asking...
+HOLDER_REFUSED_S = 600.0  # ...for this long: the free public server never answers this request, and asking cost up to 2 s before every buy
 
 
 def top_holder_pct(largest: list[dict[str, Any]], exclude: set[str], supply: int = PUMP_SUPPLY) -> float:
@@ -167,11 +169,15 @@ class Position:
 
 
 class TradingEngine:
+    _holder_refusals = 0  # holder reads the server refused in a row
+    _holder_ask_after = 0.0  # do not ask it again before this
+
     def __init__(self, settings: Settings, bus: Bus, rpc: SolanaRpc) -> None:
         self.settings = settings
         self.bus = bus
         self.rpc = rpc
         self._holder_cache: dict[str, tuple[float, HolderRead]] = {}  # mint -> (checked at, what its big holders have)
+        self.crowds: dict[str, dict[str, Any]] = {}  # mint -> who is behind it, counted from its trades (streams/crowd.py)
         self.wallet, created = load_or_create_burner(settings.burner_keypair_path)
         if created:
             logger.info("Created paper wallet key %s (keys/burner.json). It signs paper transactions and needs no SOL for paper trading.", self.wallet.pubkey())
@@ -489,20 +495,27 @@ class TradingEngine:
         (DATA_DIR / "stop.flag").touch()
 
     async def _holders(self, mint: str, mint_key: Pubkey, token_program: Pubkey, *, max_age_s: float) -> HolderRead | None:
-        """What the coin's biggest holders have, alone and together, read on-chain (the curve's unsold supply left out). None when it could
-        not be read in time or today's poll credits are low: the guard then lets the trade through, as before it existed."""
+        """What the coin's biggest holders have, alone and together, read on-chain (the curve's unsold supply left out). When the server does not
+        answer (the free one refuses this request) or today's poll credits are low, the bot's own count of the coin's trades stands in for it.
+        None only for a coin nobody counted from birth: the guard then has nothing to judge by."""
         cached = self._holder_cache.get(mint)
         now = time.time()
         if cached is not None and now - cached[0] < max_age_s:
             return cached[1]
-        if not self.rpc.budget.allowed("poll", HOLDER_POLL_FLOOR):
-            return None
+        if now < self._holder_ask_after or not self.rpc.budget.allowed("poll", HOLDER_POLL_FLOOR):
+            return self._holders_from_trades(mint)
         try:
             curve_account = str(associated_token_address(bonding_curve_pda(mint_key), mint_key, token_program))
             largest = await asyncio.wait_for(self.rpc.token_largest_accounts(mint_key, subsystem="poll"), timeout=2.0)
         except Exception as exc:
             logger.debug("holder read %s failed: %s", mint[:8], exc)
-            return None
+            self._holder_refusals += 1
+            if self._holder_refusals >= HOLDER_REFUSED_AFTER:
+                self._holder_refusals, self._holder_ask_after = 0, now + HOLDER_REFUSED_S
+                logger.warning("The server does not list holders (%s). For the next %.0f minutes the rug guard counts them from the trades.",
+                               type(exc).__name__, HOLDER_REFUSED_S / 60)
+            return self._holders_from_trades(mint)
+        self._holder_refusals = 0
         state = self._state_now(mint)
         read = read_holders(largest, {curve_account}, PUMP_SUPPLY, state.virtual_token_reserves if state is not None else None)
         self._holder_cache[mint] = (now, read)
@@ -510,6 +523,16 @@ class TradingEngine:
             for key in [k for k, (t, _p) in self._holder_cache.items() if now - t > 600]:
                 self._holder_cache.pop(key, None)
         return read
+
+    def _holders_from_trades(self, mint: str) -> HolderRead | None:
+        """The same reading from the coin's trades since birth. Tokens moved between wallets without a trade stay with the buyer here."""
+        crowd = self.crowds.get(mint)
+        if not crowd or not crowd.get("born"):
+            return None
+        state, big = self._state_now(mint), float(crowd.get("big_pct") or 0.0)
+        drop = price_drop_pct(big / 100.0 * PUMP_SUPPLY, state.virtual_token_reserves) if state is not None else None
+        self.stats["holders_from_trades"] += 1
+        return HolderRead(float(crowd.get("top_pct") or 0.0), big, int(crowd.get("big_wallets") or 0), drop)
 
     async def _holder_alarm_loop(self) -> None:
         """While a paper position's coin is still on the curve, re-read its holders every HOLDER_ALARM_EVERY_S: if one wallet has gathered
@@ -571,6 +594,7 @@ class TradingEngine:
                 del store[mint]
         for mint in [m for m, tests in self.tested_sales.items() if now - tests[-1][0] >= TESTED_SALE_WAIT_S]:
             del self.tested_sales[mint]
+        self.crowds = {m: c for m, c in self.crowds.items() if m in held or now - float(c.get("ts") or 0.0) < 1800}
         if len(self.creators) > 50_000:
             self.creators = {m: c for m, c in self.creators.items() if m in held}
         if len(self.cache.token_programs) > 50_000:
@@ -656,6 +680,8 @@ class TradingEngine:
                     self.dex_history[mint].append(point)
             elif kind == MsgKind.WALLET_TRADE and body.get("side") == "sell":
                 self.tracked_sells[mint].append((str(body.get("wallet", "")), float(body.get("ts") or now)))
+            elif kind == MsgKind.CROWD:
+                self.crowds[mint] = body
             elif kind == MsgKind.TESTED_SALE and now - float(body["ts"]) < TESTED_SALE_WAIT_S and quick.load()["act_on_tested_sales"]:
                 wallet, pct = bytes(Pubkey.from_string(body["wallet"])), float(body["pct"])
                 self.tested_sales[mint].append((float(body["ts"]), wallet, pct))
@@ -877,7 +903,7 @@ class TradingEngine:
             ref_low=float(signal.get("ref_low", 0.0)), ref_high=float(signal.get("ref_high", 0.0)),
             entry_fill={"rtt_ms": fill.rtt_ms, "units": fill.units, "err": fill.error, "landing_ms": fill.landing_ms,
                         "landing_tokens": fill.landing_tokens, "protocol_fee": fill.protocol_fee, "creator_fee": fill.creator_fee,
-                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": read.as_detail() if read is not None else None},
+                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": self._who_holds(mint, read)},
         )
         if not fill.ok:  # reverted on landing: the transaction fee is the whole (real) cost
             pos.status, pos.exit_reason, pos.tokens_remaining = "REVERTED_ENTRY", fill.error or "reverted", 0
@@ -897,6 +923,12 @@ class TradingEngine:
         self._publish_position(pos)
         self.stats["entries"] += 1
         logger.info("ENTRY %s %s %s spend=%.4f tokens=%d mode=%s", bot.bot_id, bot.strategy, mint[:8], request.spend_lamports / 1e9, fill.tokens, fill.mode)
+
+    def _who_holds(self, mint: str, read: HolderRead | None) -> dict[str, Any] | None:
+        """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought."""
+        crowd = self.crowds.get(mint) or {}
+        known = {"sellers_pct": crowd.get("sellers_pct"), "traders": crowd.get("traders")} if crowd.get("born") else {}
+        return {**(read.as_detail() if read is not None else {}), **known} or None
 
     # ------------------------------------------------------------------ exits
 

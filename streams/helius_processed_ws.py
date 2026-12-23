@@ -19,6 +19,7 @@ import base64
 import contextlib
 import itertools
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +39,8 @@ logger = logging.getLogger("trench.helius_ws")
 # A node also sends log subscribers the trades somebody only tested (simulated transactions, which have an all-zero signature). They
 # never reach the chain: on a live recording not one of them moved the price.
 DRY_RUN_SIGNATURE = str(Signature.default())
+HEALTHY_AFTER_S = 10.0  # a connection that lasted this long was fine: reconnect without a pause
+SPARE_DELAY_S = 25.0  # the spare connection starts this much later, so both are never cut in the same moment
 
 
 def _unsubscribe_method(key: str) -> str:
@@ -71,8 +74,10 @@ class HeliusStream:
         on_trades: TradesHandler,
         on_slot: SlotHandler | None = None,
         on_tested: TradesHandler | None = None,
+        compression: str | None = None,
     ) -> None:
         self._url = ws_url
+        self._compression = compression
         self._budget = budget
         self.name = name
         self._on_curve = on_curve
@@ -177,9 +182,10 @@ class HeliusStream:
     async def run(self) -> None:
         backoff = 1.0
         while True:
+            opened = 0.0
             try:
-                async with connect(self._url, max_size=2**24, ping_interval=20, ping_timeout=20, open_timeout=10, compression=None) as ws:
-                    self._ws = ws
+                async with connect(self._url, max_size=2**24, ping_interval=20, ping_timeout=20, open_timeout=10, compression=self._compression) as ws:
+                    self._ws, opened = ws, time.monotonic()
                     self._active.clear()
                     self._key_to_sub_id.clear()
                     self._pending.clear()
@@ -203,10 +209,16 @@ class HeliusStream:
             except asyncio.CancelledError:
                 raise
             except (ConnectionClosed, InvalidStatus, OSError, TimeoutError) as exc:
-                logger.warning("%s WebSocket disconnected (%s); reconnecting in %.0fs.", self.name, type(exc).__name__, backoff)
+                lived = time.monotonic() - opened if opened else 0.0
+                if lived > HEALTHY_AFTER_S:
+                    logger.info("%s WebSocket cut after %.0fs (%s); back at once.", self.name, lived, type(exc).__name__)
+                else:
+                    logger.warning("%s WebSocket disconnected (%s); reconnecting in %.0fs.", self.name, type(exc).__name__, backoff)
             finally:
                 self._ws = None
                 self.connected.clear()
+            if opened and time.monotonic() - opened > HEALTHY_AFTER_S:
+                continue  # it worked until the server cut it, as the free one does about once a minute: come back at once
             await asyncio.sleep(backoff)
             backoff = min(30.0, backoff * 2)
 
@@ -277,3 +289,47 @@ class HeliusStream:
         if self._ws is not None:
             with contextlib.suppress(Exception):
                 await self._ws.close()
+
+
+class SparedStream:
+    """Two connections with the same subscriptions. The free public server cuts every connection about once a minute, and what happens until
+    it is back is lost for good: a wallet's sale, a crash, a graduation. With a spare the other one hears it. Every trade arrives twice; the
+    caller drops the second copy by its signature."""
+
+    def __init__(self, ws_url: str, budget: Any, *, name: str, **handlers: Any) -> None:
+        self.streams = tuple(HeliusStream(ws_url, budget, name=f"{name}-{i + 1}", compression="deflate", **handlers) for i in range(2))
+
+    @property
+    def is_connected(self) -> bool:
+        return any(s.connected.is_set() for s in self.streams)
+
+    @property
+    def bytes_received(self) -> int:
+        return sum(s.bytes_received for s in self.streams)
+
+    @property
+    def stalls(self) -> int:
+        return sum(s.stalls for s in self.streams)
+
+    async def watch_logs(self, mint: Pubkey, curve: Pubkey) -> None:
+        for stream in self.streams:
+            await stream.watch_logs(mint, curve)
+
+    async def unwatch_logs(self, mint: Pubkey) -> None:
+        for stream in self.streams:
+            await stream.unwatch_logs(mint)
+
+    async def watch_slots(self) -> None:
+        for stream in self.streams:
+            await stream.watch_slots()
+
+    async def run(self) -> None:
+        async def spare() -> None:
+            await asyncio.sleep(SPARE_DELAY_S)
+            await self.streams[1].run()
+
+        await asyncio.gather(self.streams[0].run(), spare())
+
+    async def close(self) -> None:
+        for stream in self.streams:
+            await stream.close()

@@ -41,6 +41,7 @@ class MsgKind(IntEnum):
     MENTION = 7
     GRAD_SAMPLE = 8  # a graduated coin's PumpSwap pool reserves at fixed seconds after graduation
     TESTED_SALE = 9  # somebody tried out a big sale without sending it (yet)
+    CROWD = 11  # who is behind a coin: how many of its wallets ever sold, its biggest holder (streams/crowd.py)
     # math -> *
     SIGNAL = 10
     # commands
