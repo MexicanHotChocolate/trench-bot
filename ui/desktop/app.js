@@ -1205,6 +1205,7 @@ const STAT_NAME = {
   entries: "Paper entries opened", reflex: "Instant exits (creator or whale sold)", entry_reverted: "Entries reverted on chain",
   entry_failed: "Entries that failed to simulate", entry_dropped: "Entries dropped in transit (simulated)",
   skip_concurrency: "Skipped: too many open positions", skip_daily_loss: "Skipped: daily loss limit", skip_size: "Skipped: position too small",
+  skip_whale_holder: "Skipped: one wallet holds too much", skip_holder_group: "Skipped: big wallets could dump together",
   skip_venue: "Skipped: venue not supported yet", skip_paused: "Skipped: entries paused", skip_safe_mode: "Skipped: safe mode", skip_starting: "Skipped: engine starting",
 };
 
@@ -1505,9 +1506,11 @@ async function tradeDetail(id) {
     ? `<div class="big-line ${tone(t.net_sol)}">${esc(sol(t.net_sol, { signed: true }))}</div><p class="muted" style="margin-top:4px"><span class="${tone(t.roi)}">${esc(pct(t.roi))}</span> on ${esc(sol(t.spend_sol))} · held ${esc(dur(t.hold_s))}</p>`
     : `<div class="big-line">${esc(sol(t.spend_sol))}</div><p class="muted" style="margin-top:4px">${t.status === "AWAITING_PUMPSWAP" ? "Coin graduated to PumpSwap; selling there is not built yet, so it is held" : "Still open"} · held ${esc(dur(t.hold_s))}</p>`;
   const s = r.signal;
+  const h = t.holders;
   const bought = [
     `<p>${esc(t.entry_reason || (s && s.reason) || "No reason was recorded for this entry.")}</p>`,
     isNum(t.entry_progress) ? `<p class="faint">Bought at ${pct(t.entry_progress, { signed: false })} of the bonding curve${s && isNum(s.p_rug) ? ` · estimated rug risk ${pct(s.p_rug * 100, { signed: false, digits: 0 })}` : ""}${s && isNum(s.score) ? ` · signal score ${num(s.score, 2)}` : ""}</p>` : "",
+    h && isNum(h.wallets) ? `<p class="faint">${h.wallets ? `${num(h.wallets)} big ${h.wallets === 1 ? "wallet" : "wallets"} (1% or more) held ${pct(h.group_pct, { signed: false })} of the supply${isNum(h.group_drop_pct) ? ` · all selling at once would have dropped the price ${pct(h.group_drop_pct, { signed: false, digits: 0 })}` : ""}` : "No wallet held 1% of the supply or more"}</p>` : "",
   ].join("");
   const sold = t.closed
     ? `<p>${esc(t.exit_reason || "Closed")}</p>`
@@ -1727,7 +1730,7 @@ function renderCompete() {
 const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
-  ["Rug guard", ["max_holder_pct", "skip_worst_devs"]],
+  ["Rug guard", ["max_holder_pct", "max_group_drop_pct", "skip_worst_devs"]],
   ["Team rules", ["one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];
