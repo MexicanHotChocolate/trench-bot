@@ -835,30 +835,37 @@ class TrainingCoordinator:
         self._reload_engine()
         return msg
 
-    async def _live_tiers(self) -> dict[str, tuple[str, dict[str, Any]]]:
-        """Each bot's tier and live record of training trades over the last RECORD_HOURS (compete-match trades excluded)."""
+    async def _live_trades(self, hours: float) -> dict[str, list[tuple[float, float]]]:
+        """Each bot's training trades with its CURRENT rules (since the last change, compete-match trades excluded), oldest first: (net SOL, ROI %).
+        A small bet (paper_ledger.py UNPROVEN_SHARE) counts as if it had the normal size, so the tiers mean the same for every bot."""
         from db.filters import not_arena
-        from trainer.paper_ledger import RECORD_HOURS, stake_tier
 
-        since = int((time.time() - RECORD_HOURS * 3600) * 1000)
+        normal = self.svc.settings.min_position_sol
+        since = int((time.time() - hours * 3600) * 1000)
         async with self.svc.conn.execute("SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id") as cur:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}  # the record judges the CURRENT rules: trades since the last change
         async with self.svc.conn.execute(
-            "SELECT bot_id, entry_signal_ts_ms, net_realized_pnl_lamports FROM positions_ledger WHERE closed_ts_ms >= ? AND status != 'REVERTED_ENTRY' "
-            f"AND {not_arena()}", (since,)
+            "SELECT bot_id, entry_signal_ts_ms, net_realized_pnl_lamports, entry_spend_lamports FROM positions_ledger WHERE closed_ts_ms >= ? "
+            f"AND status != 'REVERTED_ENTRY' AND {not_arena()} ORDER BY closed_ts_ms", (since,)
         ) as cur:
             rows = await cur.fetchall()
-        acc: dict[str, list[float]] = {}
-        for bot_id, entered, net in rows:
+        out: dict[str, list[tuple[float, float]]] = {}
+        for bot_id, entered, net, spent in rows:
             if int(entered or 0) < changed.get(bot_id, 0):
                 continue
-            a = acc.setdefault(bot_id, [0, 0.0, 0.0, 0.0])
-            n = int(net or 0) / 1e9
-            a[0] += 1
-            a[1] += n
-            a[2 if n > 0 else 3] += abs(n)
+            bet = int(spent or 0) / 1e9
+            roi = int(net or 0) / 1e9 / bet if bet > 0 else 0.0
+            out.setdefault(bot_id, []).append((roi * max(bet, normal), 100.0 * roi))
+        return out
+
+    async def _live_tiers(self) -> dict[str, tuple[str, dict[str, Any]]]:
+        """Each bot's tier and live record of training trades over the last RECORD_HOURS."""
+        from trainer.paper_ledger import RECORD_HOURS, stake_tier
+
         out = {}
-        for bot_id, (trades, net, won, lost) in acc.items():
+        for bot_id, record in (await self._live_trades(RECORD_HOURS)).items():
+            trades, net = len(record), sum(n for n, _roi in record)
+            won, lost = sum(n for n, _roi in record if n > 0), -sum(n for n, _roi in record if n <= 0)
             pf = (won / lost) if lost > 0 else None
             out[bot_id] = (stake_tier(int(trades), net, pf), {"trades": int(trades), "net_sol": round(net, 4),
                                                               "profit_factor": round(pf, 2) if pf is not None else None, "hours": RECORD_HOURS})
@@ -866,13 +873,19 @@ class TrainingCoordinator:
 
     async def _stake_review(self, s: Session, bots: dict[str, dict[str, Any]]) -> str:
         """Money follows results: each bot's share of the paper wallet from its live record of training trades over the last
-        RECORD_HOURS (star 0.40, normal 0.25, weak 0.15 SOL); a drainer sits out until it is replaced at the next evolution."""
-        from trainer.paper_ledger import RECORD_HOURS, TIER_STAKES, set_stake
+        RECORD_HOURS (star 0.40, normal 0.25, weak 0.15 SOL); a drainer sits out until it is replaced at the next evolution. And only a
+        bot whose record is proof bets the normal size (paper_ledger.py)."""
+        from trainer.paper_ledger import PROOF_HOURS, RECORD_HOURS, TIER_STAKES, proof, set_proof, set_stake
 
         tiers = await self._live_tiers()
+        long_record = await self._live_trades(PROOF_HOURS)
         ledger = read_paper_ledger()
-        changes, drained = [], []
+        changes, drained, proved = [], [], []
         for bot_id in bots:
+            result = proof([roi for _net, roi in long_record.get(bot_id, ())])
+            set_proof(bot_id, result)
+            if result["proven"] != bool((ledger["bots"].get(bot_id) or {}).get("proven")):
+                proved.append(f"{bot_id} {'proved itself and bets the normal size' if result['proven'] else 'bets small again'}")
             tier, record = tiers.get(bot_id) or ("normal", {"trades": 0, "net_sol": 0.0, "profit_factor": None, "hours": RECORD_HOURS})
             trades, net, pf = record["trades"], record["net_sol"], record["profit_factor"]
             entry = ledger["bots"].get(bot_id) or {}
@@ -891,6 +904,8 @@ class TrainingCoordinator:
         parts = []
         if changes:
             parts.append("stakes by live record: " + ", ".join(changes))
+        if proved:
+            parts.append("; ".join(proved))
         if drained:
             parts.append(f"{', '.join(drained)} sit out (drained the wallet) until evolution replaces them")
         return "; ".join(parts)

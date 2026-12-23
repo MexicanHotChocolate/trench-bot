@@ -1081,7 +1081,8 @@ function botStateBadge(b) {
   const stake = b.tier === "star" ? `<span class="sub pos" title="${esc(`Money follows results: a bigger share of the wallet (${num(b.stake_sol, 2)} SOL).${rec}`)}">Star · stake ${num(b.stake_sol, 2)} SOL</span>`
     : b.tier === "weak" ? `<span class="sub" title="${esc(`Money follows results: a smaller share of the wallet (${num(b.stake_sol, 2)} SOL).${rec}`)}">Reduced stake ${num(b.stake_sol, 2)} SOL</span>`
     : b.tier === "drainer" ? `<span class="sub neg" title="${esc(`${b.benched}${rec}`)}">Sits out: drained the wallet</span>` : "";
-  return `<span class="badge ${cls}" title="${esc(b.state_label)}">${esc(short)}</span>${stake}`;
+  const proof = b.small_bets ? `<span class="sub" title="${esc(`Prove it first: a fifth of the normal bet until at least ${num(b.proof_needs)} trades with its current rules show a profit that is not just luck.`)}">Small bets · ${num(b.proof_trades)} of ${num(b.proof_needs)} trades</span>` : "";
+  return `<span class="badge ${cls}" title="${esc(b.state_label)}">${esc(short)}</span>${stake}${proof}`;
 }
 
 function gateCell(g) {
@@ -1734,7 +1735,7 @@ const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
   ["Rug guard", ["fake_crowd_guard", "crash_crew_guard", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
-  ["Team rules", ["one_bot_per_signal", "stars_first", "bench_enabled"]],
+  ["Team rules", ["prove_first", "one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];
 

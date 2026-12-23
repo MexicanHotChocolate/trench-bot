@@ -52,6 +52,9 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                             "Some wallet apps and bots try a sale out before they send it, and the free public server shows that. On: when a wallet "
                             "tries one that would make a bot panic-sell, the bot sells at once and does not buy that coin for a minute. Off: they are "
                             "only recorded, and tools/holder_report.py works out if reacting would have paid."),
+    "prove_first": ("bool", True, None, None, "Prove it first",
+                    "A bot bets a fifth of the normal size until its trades with its current rules show a profit that is very unlikely to be luck (at "
+                    "least 50 trades). On the 1,847 published trades no bot ever got that far: betting this way they would have lost 1.27 SOL instead of 6.33."),
     "stars_first": ("bool", True, None, None, "Stars go first",
                     "A bot with a star record (making money since its last rule change) gets first pick when bots of its strategy want the same "
                     "coin, and a losing streak, the daily loss limit or a wallet-wide retrain does not pause it. Paper only: a live bot keeps every limit."),

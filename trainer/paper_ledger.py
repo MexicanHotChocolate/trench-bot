@@ -15,6 +15,7 @@ import json
 import math
 import os
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +103,32 @@ def stake_tier(trades: int, net_sol: float, profit_factor: float | None) -> str:
     if trades >= 10 and net_sol < 0 and pf < 0.8:
         return "weak"
     return "normal"
+
+
+# Prove it first (2026-12-23): the 1,847 published trades lost 6.33 SOL, and past winners were no better than the rest afterwards. A bot
+# therefore bets UNPROVEN_SHARE of the normal size until its record with its current rules is a profit that luck would hardly explain.
+# The same trades would have lost 1.27 SOL that way, and no bot would have been let through (with 30 trades and t >= 1, which is what
+# a lucky week looks like, some were, and lost).
+UNPROVEN_SHARE = 0.2
+PROOF_TRADES = 50
+PROOF_T = 2.0
+PROOF_HOURS = 14 * 24.0
+
+
+def proof(rois: Sequence[float]) -> dict[str, Any]:
+    """How sure a bot's record is, from the result of each trade (in % or any other unit): trades, their t-value, and if that is proof."""
+    n = len(rois)
+    mean = sum(rois) / n if n else 0.0
+    spread = math.sqrt(sum((r - mean) ** 2 for r in rois) / (n - 1)) if n > 1 else 0.0
+    t = mean / (spread / math.sqrt(n)) if spread > 0 else 0.0
+    return {"trades": n, "mean": round(mean, 2), "t": round(t, 2), "proven": n >= PROOF_TRADES and t >= PROOF_T}
+
+
+def set_proof(bot_id: str, result: dict[str, Any], path: Path = PAPER_LEDGER) -> None:
+    ledger = read_paper_ledger(path)
+    entry = ledger["bots"].setdefault(bot_id, {})
+    entry["proof"], entry["proven"] = result, bool(result.get("proven"))
+    write_paper_ledger(ledger, path)
 
 
 def set_stake(bot_id: str, tier: str, portion_sol: float | None, record: dict[str, Any], path: Path = PAPER_LEDGER) -> None:

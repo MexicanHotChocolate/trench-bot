@@ -43,7 +43,7 @@ from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
 from ipc.shm_ring import TICK_HISTORY, TICK_IS_BUY, TICK_MIGRATION, TICK_STATE_ONLY, TICK_TRACKED_WALLET
 from ipc.shm_counters import utc_day
-from trainer.paper_ledger import read_paper_ledger
+from trainer.paper_ledger import UNPROVEN_SHARE, read_paper_ledger
 from ipc.status_file import PAUSE_FLAG, read_json, write_status
 from math_engine.bonding_curve import CurveState, progress_pct, quote_sell
 from math_engine.features import TokenFeatures
@@ -95,6 +95,7 @@ class BotAccount:
     portion_sol: float | None = None  # this bot's share of the paper wallet by its tier (None = the default)
     benched: bool = False  # sitting out: its rules lose on the newest coins (trainer/training.py); no new entries until cleared
     tier: str = "normal"  # star | normal | weak | drainer: its live record since its last rule change (trainer stake review)
+    proven: bool = False  # its record is a profit that luck would hardly explain (trainer/paper_ledger.py proof): only then it bets the normal size
 
     def star_pass(self, qs: dict[str, Any]) -> bool:
         """A paper star goes first among twins and is not paused by a losing streak, the daily loss limit or a wallet-wide retrain
@@ -270,6 +271,7 @@ class TradingEngine:
                 benched=bool(entry.get("benched")),
                 portion_sol=float(stake) if isinstance(stake, (int, float)) and stake > 0 else None,
                 tier=str(entry.get("tier") or "normal"),
+                proven=bool(entry.get("proven")),
             )
         self.bots = fresh
 
@@ -341,6 +343,7 @@ class TradingEngine:
             bot.benched = bool((ledger["bots"].get(bot.bot_id) or {}).get("benched"))
             stake = (ledger["bots"].get(bot.bot_id) or {}).get("portion_sol")  # money follows results (trainer/paper_ledger.py tiers)
             bot.portion_sol = float(stake) if isinstance(stake, (int, float)) and stake > 0 else None
+            bot.proven = bool((ledger["bots"].get(bot.bot_id) or {}).get("proven"))
         self.wallet_training = bool(self.wallet_epoch.get("training"))
 
     def pool(self) -> dict[str, int]:
@@ -839,6 +842,8 @@ class TradingEngine:
             if arena:  # the competitor chose its size; the match caps every trade
                 cap = float((self.match or {}).get("max_trade_sol", 0.1)) * 1e9
                 size = int(min(max(float(signal.get("size_sol") or 0.0) * 1e9, min_size), cap))
+            elif qs["prove_first"] and not bot.proven:
+                size, min_size = (max(MIN_POSITION_LAMPORTS, int(x * UNPROVEN_SHARE)) for x in (size, min_size))
             pending = sum(r.spend_lamports for r in paper_requests)
             if share["free"] < min_size:
                 self.stats["skip_portion_spent"] += 1

@@ -595,6 +595,44 @@ def main() -> int:
     check("training: a bot that just finished any session is not sent straight back because the engine's status is a moment old",
           _aio_train.run(_after_session("idle", 3)) == [] and _aio_train.run(_after_session("bot", 3)) == [] and _aio_train.run(_after_session("idle", 500)) == ["bot Bot_07"])
 
+    async def _records() -> dict[str, list[tuple[float, float]]]:
+        """Bot_01: an old trade before its rules changed, then a normal bet and a small one; Bot_02: a failed order."""
+        from db.schema import open_writer as _open_records
+
+        now_ms = int(__import__("time").time() * 1000)
+        with tempfile.TemporaryDirectory() as tmp_records:
+            db = await _open_records(Path(tmp_records) / "t.sqlite3")
+            try:
+                await db.execute("INSERT INTO rule_changes (ts_ms, bot_id, source, old_json, new_json, evidence_json) VALUES (?, 'Bot_01', 'x', '{}', '{}', '{}')", (now_ms - 5_000_000,))
+                for n, (bot, ago, net, spent, status) in enumerate((("Bot_01", 9_000_000, 50_000_000, 100_000_000, "CLOSED_TP"), ("Bot_01", 4_000_000, -10_000_000, 100_000_000, "CLOSED_SL"),
+                                                                    ("Bot_01", 3_000_000, 4_000_000, 20_000_000, "CLOSED_TP"), ("Bot_02", 3_000_000, -5_000, 5_000, "REVERTED_ENTRY"))):
+                    row = {"position_id": f"p{n}", "bot_id": bot, "entry_signal_ts_ms": now_ms - ago, "closed_ts_ms": now_ms - ago + 60_000, "net_realized_pnl_lamports": net,
+                           "entry_spend_lamports": spent, "status": status}
+                    needed = [c for c in await (await db.execute("PRAGMA table_info(positions_ledger)")).fetchall() if c[3] and c[4] is None and c[1] not in row and not c[5]]
+                    row.update({c[1]: "x" if "TEXT" in c[2].upper() else 0 for c in needed})
+                    row.update({"strategy_type": "final_stretch", "venue": "PUMPFUN", "execution_mode": "PAPER_SIMULATE_TX"})
+                    await db.execute(f"INSERT INTO positions_ledger ({','.join(row)}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
+                coach = object.__new__(_training.TrainingCoordinator)
+                coach.svc = _TrainNS(conn=db, settings=_TrainNS(min_position_sol=0.08))
+                return await coach._live_trades(72.0)
+            finally:
+                await db.close()
+
+    live_trades = _aio_train.run(_records())
+    check("prove it first: a bot's record starts at its last rule change, failed orders do not count, and a small bet counts like a normal one",
+          set(live_trades) == {"Bot_01"} and [(round(n, 4), round(r, 1)) for n, r in live_trades["Bot_01"]] == [(-0.01, -10.0), (0.016, 20.0)])
+    from trainer import paper_ledger as _proofs
+
+    lucky, solid = [60.0, -30.0] * 30, [40.0, 40.0, -30.0] * 20
+    check("prove it first: 50 trades and a profit that luck would hardly explain are proof; fewer, or a wild record that is barely up, are not",
+          _proofs.proof(solid)["proven"] and not _proofs.proof(solid[:49])["proven"] and not _proofs.proof(lucky[:50] + [-30.0] * 8)["proven"]
+          and not _proofs.proof([])["proven"] and not _proofs.proof([-x for x in solid])["proven"])
+    with tempfile.TemporaryDirectory() as tmp_proof:
+        proof_file = Path(tmp_proof) / "ledger.json"
+        _proofs.set_proof("Bot_09", _proofs.proof(solid), proof_file)
+        proved_entry = _proofs.read_paper_ledger(proof_file)["bots"]["Bot_09"]
+    check("prove it first: the proof is kept where the engine and the app read it", proved_entry["proven"] is True and proved_entry["proof"]["trades"] == 60)
+
     section("background jobs")
     import asyncio as _aio_jobs
     import logging as _logging
@@ -907,8 +945,11 @@ def main() -> int:
 
     holder_calls: list[int] = []
 
+    bets: list[int] = []
+
     def _buy_with(changes: dict[str, object], holders: list[dict[str, str]] | None, state: object,
-                  tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None, key: bool = True) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+                  tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None, key: bool = True,
+                  proven: bool = False) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
         """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
         bought: list[str] = []
         skips: list[tuple[str, dict]] = []
@@ -917,6 +958,7 @@ def main() -> int:
         class _Paper:
             async def buy_group(self, _mint, _program, requests, _state_now):
                 bought.extend(r.key for r in requests)
+                bets.extend(r.spend_lamports for r in requests)
                 return {r.key: "fill" for r in requests}
 
         class _Rpc:
@@ -935,7 +977,7 @@ def main() -> int:
         eng = object.__new__(_Engine)
         eng.paused = eng.safe_mode = eng.wallet_training = False
         eng.paper, eng.rpc, eng.cache, eng.stats, eng.match = _Paper(), _Rpc(), _Cache(), _Counter(), None
-        eng.bots = {"Bot_01": _Bot("Bot_01", "final_stretch", {}, 10**10)}
+        eng.bots = {"Bot_01": _Bot("Bot_01", "final_stretch", {}, 10**10, proven=proven)}
         eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
         eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0, 0)} if state is not None else {}
         eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0, has_helius=key)
@@ -957,6 +999,8 @@ def main() -> int:
 
     coin = Pubkey.from_string("So11111111111111111111111111111111111111112")
     on_chain = [{**crew[0], "address": str(associated_token_address(_curve_pda(coin), coin, Pubkey.default()))}, *crew[1:], *dust]
+    _buy_with({"max_holder_pct": 100}, dust, late), _buy_with({"max_holder_pct": 100}, dust, late, proven=True), _buy_with({"max_holder_pct": 100, "prove_first": False}, dust, late)
+    check("prove it first: an unproven bot bets a fifth, a proven one (or everybody, with the switch off) the normal size", bets == [20_000_000, 100_000_000, 100_000_000])
     guard_on = _buy_with({"max_group_drop_pct": 60}, on_chain, late)
     guard_off = _buy_with({"max_group_drop_pct": 100}, on_chain, late)
     no_state = _buy_with({"max_group_drop_pct": 60}, on_chain, None)
