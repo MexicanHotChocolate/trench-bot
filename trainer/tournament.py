@@ -1375,7 +1375,7 @@ class TrainerService:
                 try:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
-                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 30)):
+                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9)):
                         await self.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (int(time.time()) - days * 86_400,))
                     await self.refit_rug_model()
                     await self.backup_db()

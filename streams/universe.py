@@ -57,7 +57,7 @@ from ipc.shm_ring import (
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
 from streams.curve_band_ws import PUBLIC_WS, CurveBandStream
-from streams.crowd import Crews, Crowd
+from streams.crowd import CREW_MEMORY_S, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
 from streams.helius_processed_ws import HeliusStream, SparedStream
@@ -274,7 +274,7 @@ class MarketService:
                 "SELECT creator_address, creation_ts FROM token_audit_cache WHERE creation_ts >= ? AND creator_address IS NOT NULL ORDER BY creation_ts",
                 (int(now - 72 * 3600),),
             ).fetchall()
-            crews = conn.execute("SELECT wallets, part, ts FROM mass_dumps WHERE ts >= ? ORDER BY ts", (now - 7 * 86_400,)).fetchall() if conn.execute(
+            crews = conn.execute("SELECT wallets, part, ts FROM mass_dumps WHERE ts >= ? ORDER BY ts", (now - CREW_MEMORY_S,)).fetchall() if conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'mass_dumps'").fetchone() else []
         finally:
             conn.close()

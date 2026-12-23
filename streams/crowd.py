@@ -30,6 +30,7 @@ DUST = SUPPLY // 100_000  # a wallet left with less than 0.001% of the supply ho
 MASS_DUMP_WALLETS = 30  # this many wallets selling one coin in one block...
 MASS_DUMP_FALL = 0.40  # ...while its price falls this much is one person at work
 CREW_SHARE = 0.5  # a wallet is crew when at least half of the coins it traded ended with it in a mass dump (others just sold in that second)
+CREW_MEMORY_S = 2 * 86_400.0  # crews move on to new wallets within a day or so: older crashes say nothing about the next coin
 CREW_RECORD = 34  # bytes per wallet in a stored mass dump: its key, and how many coins it had traded by then
 
 

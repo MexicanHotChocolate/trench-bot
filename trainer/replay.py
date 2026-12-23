@@ -30,7 +30,7 @@ import pickle
 import random
 import sqlite3
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -46,7 +46,7 @@ from math_engine.features import TokenFeatures
 from strategies.overrides import MAX_P_DUMP as OVERRIDE_MAX_P_DUMP
 from strategies.overrides import near as override_near
 from strategies.params import clamp_params, specs
-from streams.crowd import CrewHistory, Crowd, unpack
+from streams.crowd import CREW_MEMORY_S, CrewHistory, Crowd, unpack
 
 logger = logging.getLogger("trench.replay")
 
@@ -209,12 +209,14 @@ def _column(row: Any, name: str) -> Any:
     return row[name] if row is not None and name in row.keys() else None
 
 
-def crew_history(conn: sqlite3.Connection) -> CrewHistory:
-    """Every mass dump the bot has on record, for telling what it knew about a wallet at an earlier moment."""
+def crew_history(conn: sqlite3.Connection, mints: Iterable[str]) -> CrewHistory:
+    """What the bot could know about crash crews when it met these coins: the mass dumps from two days before the first of them on."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'mass_dumps'").fetchone():
         return CrewHistory(())  # the bot has not been started since it learned to recognise crews
+    firsts = [ts for m in mints if (ts := conn.execute("SELECT MIN(ts) FROM trades WHERE mint = ?", (m,)).fetchone()[0]) is not None]
+    since = min(firsts, default=0) - CREW_MEMORY_S
     return CrewHistory((float(ts), str(Pubkey.from_bytes(wallet)).encode(), coins)
-                       for ts, part in conn.execute("SELECT ts, wallets FROM mass_dumps") for wallet, coins in unpack(part))
+                       for ts, part in conn.execute("SELECT ts, wallets FROM mass_dumps WHERE ts >= ?", (since,)) for wallet, coins in unpack(part))
 
 
 def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: sqlite3.Row | None, model: RugModel, now: float,
@@ -323,8 +325,8 @@ def update_corpus(db_path: Path, *, model: RugModel | None = None, path: Path = 
         candidates = conn.execute(
             "SELECT mint, COUNT(*) AS n, MAX(real_sol) AS top FROM trades GROUP BY mint HAVING MAX(real_sol) >= ?", (int(MIN_PROGRESS / 100 * 85e9),)
         ).fetchall()
-        crews = crew_history(conn)
         todo = [(r["mint"], int(r["n"])) for r in candidates if not (r["mint"] in tapes and (tapes[r["mint"]].settled or tapes[r["mint"]].n_trades == int(r["n"])))]
+        crews = crew_history(conn, (mint for mint, _n in todo))
         for done, (mint, _n) in enumerate(todo):
             trades = conn.execute(
                 "SELECT ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok FROM trades WHERE mint = ? ORDER BY ts, rowid",
