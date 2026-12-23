@@ -191,6 +191,12 @@ def add_creator_history(tapes: Sequence[Tape], db_path: Path) -> None:
         t.audit["dev_buy_pct"] = creators.dev_buy_pct(dev_buy)
 
 
+def pool_prices(conn: sqlite3.Connection, mint: str) -> tuple[tuple[float, float], ...]:
+    """(seconds after graduation, lamports per base unit) from the coin's own PumpSwap pool, as the market process read it."""
+    return tuple((float(t), float(quote) / float(base)) for t, base, quote in conn.execute(
+        "SELECT t_rel, base_reserve, quote_reserve FROM grad_samples WHERE mint = ? AND base_reserve > 0 ORDER BY t_rel", (mint,)))
+
+
 FROM_BIRTH_S = 5.0  # a recording that starts this soon after the launch has the coin's whole life
 
 
@@ -315,8 +321,7 @@ def update_corpus(db_path: Path, *, model: RugModel | None = None, path: Path = 
                     tape.graduated_ts = float(row[0])
         for mint, tape in tapes.items():  # what the coin's own pool paid after graduation
             if not tape.pool and not (math.isnan(tape.complete_t) and math.isnan(tape.graduated_ts)):
-                tape.pool = tuple((float(t), float(quote) / float(base)) for t, base, quote in conn.execute(
-                    "SELECT t_rel, base_reserve, quote_reserve FROM grad_samples WHERE mint = ? AND base_reserve > 0 ORDER BY t_rel", (mint,)))
+                tape.pool = pool_prices(conn, mint)
     finally:
         conn.close()
     save_corpus(tapes, path)

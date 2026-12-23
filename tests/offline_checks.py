@@ -427,6 +427,43 @@ def main() -> int:
         check("replay: weeks of older recordings are upgraded, not thrown away", upgraded["WIN"].rows.shape == winner.rows.shape and upgraded["WIN"].pool == ()
               and [t.mint for t in rp.replay_bot(rp.Corpus.build(list(upgraded.values())), loose)] == ["WIN"])
 
+    from tools import crowd_report as _crowd_tool
+
+    crash_plan = [(s, [("buy", 0.45), ("buy", 0.4), ("buy", 0.35)]) for s in range(0, 17)] + [(17, [("sell", 40.0)])] + [(s, [("buy", 0.01)]) for s in range(18, 30)]
+    crashing = synthetic_coin("CRASH", crash_plan, born=1_800_000_000.0 - 1)
+    judged = {o.coin: o for o in _crowd_tool.outcomes([seen_born, seen_late, crashing])}
+    check("crowd report: every coin seen from birth is bought once, good or bad; one found halfway is left out",
+          set(judged) == {"BORN", "CRASH"} and judged["BORN"].graduated and judged["BORN"].roi_pct > 20 and judged["CRASH"].roi_pct < -50
+          and judged["CRASH"].sellers_pct == 0.0 and judged["BORN"].sellers_pct > 20)
+
+    def _coins(n: int, sellers: float, roi: float, spread: float) -> list:
+        return [_crowd_tool.Outcome(f"{sellers}{k}", sellers, roi + (spread if k % 2 else -spread), roi > 0) for k in range(n)]
+
+    say = lambda good, bad: _crowd_tool.report([*good, *bad], 25.0).splitlines()[-1]  # noqa: E731
+    check("crowd report: it only judges with enough coins, and says so when the rule helps, hurts or makes no difference",
+          say(_coins(10, 40, 30, 10), _coins(40, 5, -30, 40)).startswith("Too early") and "works on your coins" in say(_coins(40, 40, 15, 30), _coins(40, 5, -30, 40))
+          and "still lost money" in say(_coins(40, 40, -5, 20), _coins(40, 5, -60, 20)) and "hurts" in say(_coins(40, 40, -30, 30), _coins(40, 5, 10, 30))
+          and "No clear difference" in say(_coins(40, 40, 2, 40), _coins(40, 5, 0, 40)))
+    with tempfile.TemporaryDirectory() as tmp_crowd:
+        from contextlib import closing as _closing_crowd
+        import sqlite3 as _sqlite_crowd
+
+        from db.schema import init_db as _init_crowd
+
+        crowd_db = Path(tmp_crowd) / "t.sqlite3"
+        _init_crowd(crowd_db)
+        with _closing_crowd(_sqlite_crowd.connect(crowd_db)) as crowd_conn:
+            for mint, born_at in (("SEEN", 1_800_000_000 - 1), ("FOUND", 1_800_000_000 - 900)):
+                crowd_conn.execute("INSERT INTO token_audit_cache (mint_address, creator_address, creation_ts, last_updated_ts) VALUES (?, 'creator', ?, 0)", (mint, born_at))
+                crowd_conn.executemany("INSERT INTO trades (mint, slot, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok) "
+                                       "VALUES (?,?,?,?,1,1,1,?,?,?,?)", [(mint, k, 1_800_000_000 + k, f"w{k}", 30_000_000_000 + k * 10**9, 32_190_000 * 10**18 // (30_000_000_000 + k * 10**9),
+                                                                           k * 10**9, 32_190_000 * 10**18 // (30_000_000_000 + k * 10**9) - 279_900_000 * 10**6) for k in range(1, 80)])
+            crowd_conn.execute("INSERT INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES ('SEEN', 0, 30, 0, 0, 200, 100)")
+            crowd_conn.commit()
+        from_db = _crowd_tool.from_birth(crowd_db)
+    check("crowd report: it reads the bot's own recordings, with the price each pool paid", [t.mint for t in from_db] == ["SEEN"] and from_db[0].pool == ((30.0, 0.5),)
+          and from_db[0].rows[-1, sellers_col] == 0.0)
+
     section("background jobs")
     import asyncio as _aio_jobs
     import logging as _logging
