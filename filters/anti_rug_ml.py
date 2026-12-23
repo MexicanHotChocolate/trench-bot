@@ -155,9 +155,9 @@ def fake_crowd(crowd: Mapping[str, Any] | None, need_pct: float) -> str | None:
     if need_pct <= 0:
         return None
     if crowd is None or not crowd.get("born"):
-        return "crowd_unknown"
+        return "crowd unknown (not seen from birth)"
     share = float(crowd.get("sellers_pct") or 0.0)
-    return f"fake_crowd:{share:.0f}%_sold" if share < need_pct else None
+    return f"fake crowd (only {share:.0f}% ever sold)" if share < need_pct else None
 
 
 def evaluate_gate(audit: Mapping[str, Any] | None, snap: FeatureSnapshot, thresholds: GateThresholds, model: RugModel,

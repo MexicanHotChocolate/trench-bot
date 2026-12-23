@@ -14,6 +14,7 @@ early trades, ~2-3 for the funder. Results are published as an AUDIT event and c
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -35,6 +36,8 @@ from rpc.budget import BudgetExceeded
 from rpc.helius_client import RpcError, SolanaRpc
 
 logger = logging.getLogger("trench.audit")
+
+METADATA_GRACE_S = 1.0  # how long the finished on-chain facts wait for the coin's web page
 
 _IPFS_CID = re.compile(r"(?:ipfs/|ipfs://)([A-Za-z0-9]{46,64})")
 _X_HANDLE = re.compile(r"(?:twitter\.com|x\.com)/(?!i/|intent/|home|search)([A-Za-z0-9_]{1,15})", re.IGNORECASE)
@@ -93,14 +96,23 @@ class TokenAuditor:
         budget = self._rpc.budget
         before = budget.used("audit") + budget.used("history")
         curve = bonding_curve_pda(mint)
-        for step in (self._holders, self._early_trades, self._funder, self._metadata):
+
+        async def run(step: Any) -> None:
             try:
                 await step(result, mint, curve, creator, uri, known_creation_slot)
-            except BudgetExceeded as exc:
-                result.errors.append(f"{step.__name__}: {exc}")
-                break
-            except (RpcError, RetriesExhausted, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            except (BudgetExceeded, RpcError, RetriesExhausted, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                 result.errors.append(f"{step.__name__}: {type(exc).__name__}: {str(exc)[:120]}")
+
+        # All at once: a coin goes from 50% to 73% of its curve in seconds, and the slowest step (the coin's picture page, often 6 s) used to
+        # hold back the answers that decide a trade. Those wait at most METADATA_GRACE_S for it now.
+        facts = asyncio.gather(*(run(step) for step in (self._holders, self._early_trades, self._funder)))
+        page = asyncio.create_task(run(self._metadata))
+        await facts
+        done, _late = await asyncio.wait({page}, timeout=METADATA_GRACE_S)
+        if not done:
+            page.cancel()
+            await asyncio.gather(page, return_exceptions=True)
+            result.errors.append("_metadata: too slow, left out")
         result.credits_used = round(budget.used("audit") + budget.used("history") - before, 2)
         return result
 

@@ -1245,6 +1245,7 @@ function renderHealth() {
     ["Curve band stream", running ? `${m.band_connected ? "Connected" : `<span class="warn">Reconnecting</span>`}<span class="faint"> · ${num(m.band_discovered || 0)} coins found, free public RPC</span>` : DASH],
     ["RPC failovers", running ? `${num((m.rpc_failovers || 0) + (e.rpc_failovers || 0))}<span class="faint"> to the public RPC</span>` : DASH],
     ["Curve poll interval", isNum(m.poll_interval_s) ? `${m.poll_interval_s}s` : DASH],
+    ["Coins followed from birth", isNum(m.followed) ? `${num(m.followed)}<span class="faint"> · free, two connections</span>` : DASH],
     ["Audit queue", isNum(m.audit_queue) ? num(m.audit_queue) : DASH],
     ["Latest slot", isNum(m.slot) ? num(m.slot) : DASH],
   ]);
@@ -1510,6 +1511,7 @@ async function tradeDetail(id) {
   const bought = [
     `<p>${esc(t.entry_reason || (s && s.reason) || "No reason was recorded for this entry.")}</p>`,
     isNum(t.entry_progress) ? `<p class="faint">Bought at ${pct(t.entry_progress, { signed: false })} of the bonding curve${s && isNum(s.p_rug) ? ` · estimated rug risk ${pct(s.p_rug * 100, { signed: false, digits: 0 })}` : ""}${s && isNum(s.score) ? ` · signal score ${num(s.score, 2)}` : ""}</p>` : "",
+    h && isNum(h.sellers_pct) ? `<p class="faint">${pct(h.sellers_pct, { signed: false, digits: 0 })} of its ${num(h.traders)} wallets had sold before the bot bought.</p>` : "",
     h && isNum(h.wallets) ? `<p class="faint">${h.wallets ? `${num(h.wallets)} big ${h.wallets === 1 ? "wallet" : "wallets"} (1% or more) held ${pct(h.group_pct, { signed: false })} of the supply${isNum(h.group_drop_pct) ? ` · all selling at once would have dropped the price ${pct(h.group_drop_pct, { signed: false, digits: 0 })}` : ""}` : "No wallet held 1% of the supply or more"}</p>` : "",
   ].join("");
   const sold = t.closed
@@ -1730,7 +1732,7 @@ function renderCompete() {
 const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
-  ["Rug guard", ["max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
+  ["Rug guard", ["fake_crowd_guard", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
   ["Team rules", ["one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];

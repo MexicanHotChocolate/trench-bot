@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -84,7 +85,6 @@ def main() -> int:
         quote_buy_exact_sol_in,
         quote_sell,
     )
-    from ipc.shm_ring import SegmentSpec, unique_segment_name
 
     fresh = CurveState(1_073_000_000_000_000, 30_000_000_000, 793_100_000_000_000, 0, 1_000_000_000_000_000)
     fees = FeeBps(protocol=95, creator=30)
@@ -942,12 +942,18 @@ def main() -> int:
         return got.passed, got.reasons
 
     check("fake crowds: a crowd in which almost nobody ever sold is refused, a trading one passes, an unknown one is not bought blind",
-          _crowd_gate({"born": True, "sellers_pct": 6.0}) == (False, ("fake_crowd:6%_sold",)) and _crowd_gate({"born": True, "sellers_pct": 25.0})[0]
-          and _crowd_gate(None) == (False, ("crowd_unknown",)) and _crowd_gate({"born": False, "sellers_pct": 80.0}) == (False, ("crowd_unknown",)))
+          _crowd_gate({"born": True, "sellers_pct": 6.0}) == (False, ("fake crowd (only 6% ever sold)",)) and _crowd_gate({"born": True, "sellers_pct": 25.0})[0]
+          and _crowd_gate(None) == (False, ("crowd unknown (not seen from birth)",)) and _crowd_gate({"born": False, "sellers_pct": 80.0}) == (False, ("crowd unknown (not seen from birth)",)))
     check("fake crowds: every bot checks it from now on (also those from before the rule), and one switch in the app turns it off for all",
           _Limits.from_params(_clamped("final_stretch", {})).min_sellers_pct == 25.0 and _qs3.defaults()["fake_crowd_guard"] is True
           and _qs3.apply_to_params({"min_sellers_pct": 25.0}, {**_qs3.defaults(), "fake_crowd_guard": False})["min_sellers_pct"] == 0.0
           and _crowd_gate(None, need=0.0)[0])
+    fake = {"born": True, "sellers_pct": 6.0, "traders": 157}
+    fake_ctx = dc_replace(ctx, crowd=fake, gate=evaluate_gate(clean_audit, ctx.snap, _Limits(min_sellers_pct=25.0), RugModel(), fake))
+    check("fake crowds: the Thinking view names it as the reason, with the number",
+          all(summarize(explain_entry(kind, fake_ctx, {**rules, "min_sellers_pct": 25.0}))[2][:2] == ("crowd", 6.0) or kind != "final_stretch"
+              for kind, rules in (("final_stretch", params), ("wallet_convergence", wc_params)))
+          and any(c[0] == "crowd" and not c[3] for c in explain_entry("wallet_convergence", fake_ctx, {**wc_params, "min_sellers_pct": 25.0})))
 
     from execution import backends as _be
     from solders.keypair import Keypair as _Keypair
@@ -1347,7 +1353,7 @@ def main() -> int:
         all(_clamp_fs("final_stretch", pack)[k] == v for k, v in pack.items() if k in _clamp_fs("final_stretch", pack)) for pack in _PACKS.values()))
     from strategies.base import common_exit as _common_exit
 
-    class _Pos:
+    class _DeskPos:
         cost_lamports, mark_value_lamports, realized_lamports, high_water_lamports = 100_000_000, 112_000_000, 0, 112_000_000
         opened_ts, entry_dev_sold_pct, partial_done, tokens_remaining, entry_progress = 0.0, 0.0, 0, 1, 70.0
 
@@ -1357,8 +1363,8 @@ def main() -> int:
     class _Ctx:
         snap, now, migrated = _Snap(), 10.0, False
 
-    tp_on = _common_exit(_Pos(), _Ctx(), {"take_profit_pct": 10.0, "stop_loss_pct": 60.0, "trailing_stop_pct": 100.0, "max_hold_s": 3600})
-    tp_off = _common_exit(_Pos(), _Ctx(), {"take_profit_pct": 0.0, "stop_loss_pct": 60.0, "trailing_stop_pct": 100.0, "max_hold_s": 3600})
+    tp_on = _common_exit(_DeskPos(), _Ctx(), {"take_profit_pct": 10.0, "stop_loss_pct": 60.0, "trailing_stop_pct": 100.0, "max_hold_s": 3600})
+    tp_off = _common_exit(_DeskPos(), _Ctx(), {"take_profit_pct": 0.0, "stop_loss_pct": 60.0, "trailing_stop_pct": 100.0, "max_hold_s": 3600})
     check("take profit: sells everything at the target, and 0 means off", tp_on is not None and tp_on.reason == "take_profit" and tp_on.fraction == 1.0
           and tp_off is None)
 

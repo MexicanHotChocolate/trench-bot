@@ -38,8 +38,16 @@ def _p_win(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
     return ("p_win", "still learning" if ctx.p_win is None else round(ctx.p_win, 3), f"≥ {floor:.2f}", ok)
 
 
+def _crowd(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
+    """Part of the rug filter, shown on its own because it is the reason most coins are skipped."""
+    need = float(params.get("min_sellers_pct", 0.0) or 0.0)
+    share = (ctx.crowd or {}).get("sellers_pct") if (ctx.crowd or {}).get("born") else None
+    return ("crowd", "unknown" if share is None else round(float(share), 1), "not used" if need <= 0 else f"≥ {need:.0f}% of its wallets have sold before",
+            not any("crowd" in r for r in ctx.gate.reasons))
+
+
 def _gate_and_ai(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
-    checks: list[Check] = [("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed)]
+    checks: list[Check] = [_crowd(ctx, params), ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed)]
     min_ai = float(params.get("min_ai_score", 0.0))
     if min_ai > 0:
         checks.append(("ai", ctx.ai_score, f"≥ {min_ai:g}", ctx.ai_score is not None and ctx.ai_score >= min_ai))
@@ -186,6 +194,7 @@ def social_scout(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
         ("u60", s.unique_buyers_60, f"≥ {int(params['min_unique_buyers_60s'])}", s.unique_buyers_60 >= int(params["min_unique_buyers_60s"])),
         ("p_dump", "unknown" if ctx.p_dump is None else round(ctx.p_dump, 3), "not used" if ceiling >= 1.0 else f"≤ {ceiling:.2f}",
          ceiling >= 1.0 or (ctx.p_dump is not None and ctx.p_dump <= ceiling)),
+        _crowd(ctx, params),
         ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed),
     ]
 
