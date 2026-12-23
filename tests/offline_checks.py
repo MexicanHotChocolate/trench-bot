@@ -875,6 +875,57 @@ def main() -> int:
         before_update = _report.load(rep_db)
     check("holder report: reads only finished trades that have a reading, and copes with a database from before readings were saved",
           loaded == [_report.HeldTrade(5, "Ma", 72.0, -0.06, -60.0, True)] and before_update == [])
+    with tempfile.TemporaryDirectory() as tmp_tested:
+        tested_db = Path(tmp_tested) / "t.sqlite3"
+        _init_led(tested_db)
+        tested_conn = _sq_rep.connect(tested_db)
+        tapes = {"CRASH": ((100, 10), (130, 10), (160, 4), (400, 4)), "LATE": ((100, 10), (130, 10), (250, 4), (400, 4)), "CALM": ((100, 10), (1000, 10))}
+        tested_conn.executemany("INSERT INTO trades (mint, slot, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok) "
+                                "VALUES (?,1,?,'W',0,1,1,?,10,1,1)", [(m, ts, price) for m, tape in tapes.items() for ts, price in tape])
+        tested_conn.executemany("INSERT INTO tested_sales VALUES (?,'W',1,130.5,?,80)", [("CRASH", 9.0), ("LATE", 9.0), ("CALM", 1.0)])
+        tested_conn.commit()
+        counted = _report.tested_sales(tested_db)
+        tested_conn.execute("DROP TABLE tested_sales")
+        tested_conn.commit()
+        tested_conn.close()
+        before_tests, before_trades = _report.tested_sales(tested_db), _report.reactions(tested_db)
+    check("tested sales report: counts coins where the price halved within a minute of a big one, next to ordinary minutes; copes with an older database",
+          counted == (2, 1, 7, 1) and before_tests == (0, 0, 0, 0) and before_trades == [] and "No big tested sale" in _report.tested_lines(before_tests, [])[0])
+    with tempfile.TemporaryDirectory() as tmp_react:
+        react_db = Path(tmp_react) / "t.sqlite3"
+        _init_led(react_db)
+        react_conn = _sq_rep.connect(react_db)
+        react_conn.execute("INSERT INTO bot_genomes (bot_id, strategy_type, params_json, updated_ts) VALUES ('B', 'final_stretch', '{\"reflex_sell_pct_supply\": 2.0}', 1)")
+        react_conn.executemany("INSERT INTO token_audit_cache (mint_address, creator_address, last_updated_ts) VALUES (?, 'DEV', 1)", [("BIG",), ("SMALL",), ("DEVCOIN",)])
+        react_conn.executemany("INSERT INTO tested_sales VALUES (?,?,1,1050,?,80)", [("BIG", "W", 5.0), ("SMALL", "W", 1.0), ("DEVCOIN", "DEV", 1.0)])
+        react_conn.executemany("INSERT INTO trades (mint, slot, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok) "
+                               "VALUES (?,1,?,'W',0,1,1,?,?,1,1)", [(m, ts, v_sol, 30 * 10**9 * 1073 * 10**12 // v_sol) for m in ("BIG", "SMALL", "DEVCOIN")
+                                                                    for ts, v_sol in ((1040, 92 * 10**9), (1052, 96 * 10**9), (1060, 40 * 10**9))])
+        for pid, coin_id, opened, reason, tokens in (("held", "BIG", 1000, "stop_loss", 350 * 10**9), ("bought_after", "BIG", 1080, "stop_loss", 350 * 10**9),
+                                                     ("much_later", "BIG", 1200, "stop_loss", 350 * 10**9), ("calm", "SMALL", 1000, "stop_loss", 350 * 10**9),
+                                                     ("creator", "DEVCOIN", 1000, "stop_loss", 350 * 10**9), ("reacted", "BIG", 1000, "reflex_tested_sale", 350 * 10**9),
+                                                     ("half", "BIG", 1000, "stop_loss", 700 * 10**9)):
+            react_conn.execute("INSERT INTO positions_ledger (position_id, bot_id, execution_mode, venue, strategy_type, mint_or_symbol, status, entry_signal_ts_ms, "
+                               "entry_spend_lamports, entry_tokens, entry_protocol_fee, entry_creator_fee, entry_tx_fee_lamports, entry_tip_lamports, exit_signal_ts_ms, "
+                               "exit_reason, net_realized_pnl_lamports, closed_ts_ms) VALUES (?,'B','PAPER_SIMULATE_TX','PUMPFUN','final_stretch',?,'CLOSED_SL',?,"
+                               "100000000,?,900000,300000,400000,600000,?,?,-50000000,?)", (pid, coin_id, opened * 1000, tokens, (opened + 100) * 1000, reason, (opened + 102) * 1000))
+        react_conn.execute("INSERT INTO position_fills (position_id, ts_ms, side, tokens, lamports, sim_mode) VALUES ('half', 1045000, 'SELL', 350000000000, 90000000, 'x')")
+        react_conn.commit()
+        changed = _report.reactions(react_db)
+        react_conn.close()
+    from math_engine.bonding_curve import FeeBps as _FeeBps
+    from math_engine.bonding_curve import quote_sell as _quote_sell
+
+    at_warning = _quote_sell(dc_replace(late, virtual_sol_reserves=96 * 10**9, virtual_token_reserves=30 * 10**9 * 1073 * 10**12 // (96 * 10**9)), 350 * 10**9,
+                             _FeeBps(90, 30)).net_sol / 1e9 - 0.101
+    check("tested sales report: works out what each trade would have made (sold just after the warning, or never bought), by the bot's own limits",
+          sorted((c, m, round(w, 5)) for c, m, w in changed) == sorted([("BIG", -0.05, round(at_warning, 5)), ("BIG", -0.05, 0.0), ("DEVCOIN", -0.05, round(at_warning, 5)),
+                                                                        ("BIG", -0.05, round(at_warning + 0.09, 5))]) and -0.02 < at_warning < 0.01)
+    noise = __import__("random").Random(3)
+    helps, luck_only = ([(f"M{i}", -0.02, -0.02 + g + noise.uniform(-0.03, 0.03)) for i in range(40)] for g in (0.02, 0.0))
+    check("tested sales report: says turn it on only when reacting clearly paid on enough coins; two trades on one coin count once",
+          "Turn" in _report.tested_lines((25, 8, 1000, 47), helps)[-1] and "Leave" in _report.tested_lines((25, 8, 1000, 47), luck_only)[-1]
+          and "Too early" in _report.tested_lines((25, 8, 1000, 47), helps[:10] * 4)[-1])
     check("quiet hours are a one-number check (the researched window), never part of the random search",
           "quiet_hours" not in rp.TUNE_SPACE and rp.tune_quiet_hours(loose, marked) == (None, ""))
     from ipc import quick_settings as _qs2
