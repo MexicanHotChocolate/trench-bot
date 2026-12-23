@@ -5,9 +5,14 @@ replay feeds those trades through the same :class:`TokenFeatures` the live math 
 Stretch entry rules (and the anti-rug gate) on the same snapshot fields, and exits with the engine's rules: the
 tick reflex on big or creator sells, stop loss, trailing stop, max hold, partial take-profit, progress stop,
 stagnation and graduation. Fills use the exact curve formulas with the fees measured on the bot's own fills
-(0.95% protocol + 0.30% creator per side), about one second of landing delay, and network fees plus tip. A coin
-that graduates while held sells at 95% of its completion price (the bot's real PumpSwap sells right after
-graduation got 95-99%).
+(0.95% protocol + 0.30% creator per side), network fees plus tip, and about one second of landing delay on the way in
+and on the way out: a buy fails when the price ran away meanwhile, and a sale gets the worse of the two prices, as in
+the engine. A coin that graduates while held is sold at its own pool's recorded price, or at what the bots' 460
+published sales after a graduation got on average.
+
+Until 2026-12-23 sales landed at the very price that triggered them and a graduation paid 5% more than it really did.
+Checked slot by slot on recorded coins that made the replay 2-3 points a trade too kind, while the bots were losing
+3.8% a trade: rules that lose money passed as winners.
 
 Not modelled, so read the numbers as "the rules on their own": the learned win-odds gate (it was fitted on these
 same coins and would flatter itself), hype scores, other bots crowding a coin, and the shared wallet's caps.
@@ -39,23 +44,27 @@ from math_engine.features import TokenFeatures
 from strategies.overrides import MAX_P_DUMP as OVERRIDE_MAX_P_DUMP
 from strategies.overrides import near as override_near
 from strategies.params import clamp_params, specs
+from streams.crowd import Crowd
 
 logger = logging.getLogger("trench.replay")
 
 CORPUS_PATH = DATA_DIR / "replay" / "corpus.pkl"
-CORPUS_VERSION = 2
+CORPUS_VERSION = 3  # 3: the sellers column and the pool prices after graduation; older corpora are upgraded, not thrown away
 SUPPLY = 1_000_000_000_000_000
 FEE_BPS = 125  # protocol 0.95% + creator 0.30% per side, measured on the bot's own fills
 TX_COSTS = 30_000  # network fee + priority fee + tip per transaction (lamports), measured
-# A bot that rides the buying after graduation (post_grad_hold_s > 0) sold for about x1.18 of an immediate graduation sale on
-# 15 live trades (+45% vs +23% average; recorded pools: x1.40 at +2 min, x1.31 at +3-5 min). Valued conservatively.
-POST_GRAD_HOLD_GAIN = 1.15
+# A bot that rides the buying after graduation (post_grad_hold_s > 0) sold at x1.017 of the completion price on average, after fees: 460
+# published trades (results/paper_trades.csv, median x1.00, a quarter of them under x0.76). It was 1.15 before, from the first 15 trades.
+POST_GRAD_HOLD_GAIN = 1.017 / 0.93
+AMM_FEE = 0.0125  # selling on PumpSwap
+LAND_S = 1.0  # a sale reaches the chain about this long after the price that caused it
+SLIPPAGE_BPS = 300  # a buy fails when it would get this much less than at the signal (a bot's slippage_bps overrides it)
 MIGRATED_HAIRCUT = 0.93  # value of a held coin's tokens right after graduation, as a share of the completion price
 # (2026-11-19, 49 paper sales within 10 min of graduation, with the token account's rent refund (~0.002 SOL) taken out of the
 # fill: median 0.949, mean 0.922; sales worth 0.03 SOL+ mean 0.935. A short-lived 0.98 had counted the rent refund as
 # proceeds, which made the replay overvalue graduations by ~12 points of ROI against live trades (tools/research/exp_exit_calibration.py).)
-# Extra cost of an exit beyond the curve math, as a share of the proceeds, calibrated on the bot's 215 real trades
-# (real minus replayed result for the same coin, entry second and exit rule): panic sells land into a falling market.
+# Extra cost of an exit beyond the curve math, as a share of the proceeds, calibrated on the bot's 215 real trades when the replay still
+# sold at the triggering price. Only for readings that were calibrated that way (``landing=False``, trainer/regime.py).
 EXIT_SLIPPAGE = {"reflex": 0.027, "dev_sold": 0.027, "stagnation": 0.007}
 FIRE_COOLDOWN_S = 1800.0  # a math worker fires a bot at most once per coin per 30 minutes
 MIN_PROGRESS = 50.0  # eval points start once a coin first reaches this progress
@@ -63,7 +72,7 @@ SETTLED_AFTER_S = 3600.0  # a coin whose last trade is older than this will not 
 GRADUATION_GRACE_S = 900.0  # a graduation this soon after the tape ends counts as "graduated while held"
 
 # column order of the eval-point matrix (float64): one row per second with trades, once the coin reached MIN_PROGRESS
-COLS = ("t", "progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug", "vs", "vt")
+COLS = ("t", "progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug", "vs", "vt", "sellers")
 _C = {name: i for i, name in enumerate(COLS)}
 
 
@@ -84,6 +93,7 @@ class Tape:
     graduated_ts: float  # from the audit cache (nan if unknown)
     audit: dict[str, Any] | None
     settled: bool
+    pool: tuple[tuple[float, float], ...] = ()  # (seconds after graduation, pool price in lamports per base unit), from grad_samples
 
 
 @dataclass(slots=True)
@@ -181,11 +191,23 @@ def add_creator_history(tapes: Sequence[Tape], db_path: Path) -> None:
         t.audit["dev_buy_pct"] = creators.dev_buy_pct(dev_buy)
 
 
+FROM_BIRTH_S = 5.0  # a recording that starts this soon after the launch has the coin's whole life
+
+
+def _column(row: Any, name: str) -> Any:
+    """A column that may be missing (coins without an audit row, databases from before it existed)."""
+    return row[name] if row is not None and name in row.keys() else None
+
+
 def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: sqlite3.Row | None, model: RugModel, now: float) -> Tape:
     """Feed one coin's trades through the live feature code; snapshot once per second (after that second's trades)."""
     creator = (audit_row["creator_address"] if audit_row is not None else None) or ""
     audit = _audit_for(audit_row)
     feats = TokenFeatures(creator=creator.encode() if creator else b"")
+    # the live ledger of who is behind the coin, from the same code; it says nothing about a coin the bot found halfway up the curve
+    born = _column(audit_row, "creation_ts")
+    crowd = Crowd(from_birth=bool(trades) and born is not None and float(trades[0][0]) - float(born) <= FROM_BIRTH_S)
+    crowd.created(creator.encode(), int(_column(audit_row, "dev_initial_buy_tokens") or 0))
     rows: list[list[float]] = []
     sells: list[tuple[float, float, bool]] = []
     started = False
@@ -198,6 +220,7 @@ def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: s
         last_state = state
         trader = str(user).encode()
         feats.on_trade(t, trader, bool(is_buy), int(sol), int(tokens), state, tracked=False)
+        crowd.on_trade(trader, bool(is_buy), int(tokens), int(real_tok))
         if started and not is_buy:
             sells.append((t, 100.0 * int(tokens) / SUPPLY, bool(creator) and trader == feats.creator))
         if state.complete and math.isnan(complete_t):
@@ -212,7 +235,8 @@ def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: s
         p_rug = model.probability(risk_vector(audit, snap))
         rows.append([t, snap.progress, snap.net_inflow_30, snap.buy_sell_ratio_30, float(snap.unique_buyers_60), snap.unique_buyer_ratio_60,
                      snap.signer_ratio_60, snap.trade_gini_60, snap.inter_arrival_cv_60, snap.velocity_pct_s, snap.observed_s, snap.dev_sold_pct,
-                     snap.max_sell_pct_60, p_rug, float(state.virtual_sol_reserves), float(state.virtual_token_reserves)])
+                     snap.max_sell_pct_60, p_rug, float(state.virtual_sol_reserves), float(state.virtual_token_reserves),
+                     100.0 * len(crowd.sellers) / max(1, len(crowd.net)) if crowd.from_birth else math.nan])
         if state.complete:
             break  # nothing trades on the curve after completion
     completion_price = math.nan
@@ -237,11 +261,20 @@ def load_corpus(path: Path = CORPUS_PATH) -> dict[str, Tape]:
     try:
         with path.open("rb") as fh:
             data = pickle.load(fh)
-        if data.get("version") == CORPUS_VERSION:
-            return dict(data["tapes"])
+        if data.get("version") in (2, CORPUS_VERSION):
+            return {mint: _upgraded(tape) for mint, tape in data["tapes"].items()}
     except (OSError, ValueError, pickle.UnpicklingError, EOFError, AttributeError, KeyError):
         pass
     return {}
+
+
+def _upgraded(tape: Tape) -> Tape:
+    """A tape from before the sellers column: that is unknown for it (NaN), everything else still counts for training."""
+    if tape.rows.shape[1] < len(COLS):
+        tape.rows = np.hstack([tape.rows, np.full((len(tape.rows), len(COLS) - tape.rows.shape[1]), np.nan)])
+    if not hasattr(tape, "pool"):
+        tape.pool = ()
+    return tape
 
 
 def save_corpus(tapes: Mapping[str, Tape], path: Path = CORPUS_PATH) -> None:
@@ -280,6 +313,10 @@ def update_corpus(db_path: Path, *, model: RugModel | None = None, path: Path = 
                 row = conn.execute("SELECT graduation_ts FROM token_audit_cache WHERE mint_address = ? AND graduated_to_dex = 1", (mint,)).fetchone()
                 if row is not None and row[0]:
                     tape.graduated_ts = float(row[0])
+        for mint, tape in tapes.items():  # what the coin's own pool paid after graduation
+            if not tape.pool and not (math.isnan(tape.complete_t) and math.isnan(tape.graduated_ts)):
+                tape.pool = tuple((float(t), float(quote) / float(base)) for t, base, quote in conn.execute(
+                    "SELECT t_rel, base_reserve, quote_reserve FROM grad_samples WHERE mint = ? AND base_reserve > 0 ORDER BY t_rel", (mint,)))
     finally:
         conn.close()
     save_corpus(tapes, path)
@@ -319,8 +356,24 @@ class SimTrade:
 _NEVER = math.inf
 
 
-def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend: float) -> SimTrade | None:
-    """Open at eval row ``i`` (absolute) of ``coin`` and exit by the engine's rules. None if the buy cannot fill.
+def buy_misses(c: Corpus, coin: int, i: int, p: Mapping[str, Any]) -> bool:
+    """The price ran away while the order was on its way, so the buy fails on arrival, as it does live."""
+    f = i + 1
+    if f >= int(c.offsets[coin + 1]) or c.m[f, 0] - c.m[i, 0] > 1.5:
+        return False
+    before, after = (c.m[k, _C["vs"]] / c.m[k, _C["vt"]] for k in (i, f))
+    return after * (1.0 - float(p.get("slippage_bps", SLIPPAGE_BPS)) / 10_000) > before
+
+
+def _pool_value(tape: Tape, hold_s: float) -> float | None:
+    """What the coin's own pool paid per token after fees when a sale landed ``hold_s`` after graduation; None when nobody recorded it."""
+    later = [price for t, price in tape.pool if t >= hold_s]
+    return (later[0] if later else tape.pool[-1][1]) * (1.0 - AMM_FEE) if tape.pool and hold_s > 0 else None
+
+
+def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend: float, *, landing: bool = True) -> SimTrade | None:
+    """Open at eval row ``i`` (absolute) of ``coin`` and exit by the engine's rules. None if the buy cannot fill. ``landing=False`` sells at
+    the triggering price as the replay did at first; only for numbers whose scale was set that way (trainer/regime.py).
 
     Triggers are found as the earliest time any rule fires (ties go by the engine's rule order). A partial
     take-profit sells part of the bag and the search continues from there with the remaining tokens.
@@ -430,10 +483,17 @@ def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend:
             peak = max(peak, float(hw[min(best_row, len(hw) - 1)]))
         if best_reason == "migrated":
             price = tape.completion_price if not math.isnan(tape.completion_price) else m[hi - 1, _C["vs"]] / m[hi - 1, _C["vt"]]
-            hold_gain = POST_GRAD_HOLD_GAIN if float(p.get("post_grad_hold_s", 0) or 0) > 0 else 1.0
-            realized += max(0.0, remaining * price * MIGRATED_HAIRCUT * hold_gain - TX_COSTS)
+            hold_s = float(p.get("post_grad_hold_s", 0) or 0)
+            paid = _pool_value(tape, hold_s)
+            if paid is None:
+                paid = price * MIGRATED_HAIRCUT * (POST_GRAD_HOLD_GAIN if hold_s > 0 else 1.0)
+            realized += max(0.0, remaining * paid - TX_COSTS)
             return SimTrade(tape.mint, t_sig, float(best_t), entry_progress, "migrated", realized - cost, cost, 100.0 * (max(peak, realized) - cost) / cost)
         exit_row = seg[best_row] if best_row >= 0 else m[f]
+        if landing and len(seg) and best_reason != "tape_end":  # the sale lands about a second later, at the worse of the two prices
+            landed = seg[max(best_row, int(np.searchsorted(T, best_t + LAND_S, side="right")) - 1)]
+            if landed[1] < 100.0 and landed[_C["vs"]] / landed[_C["vt"]] < exit_row[_C["vs"]] / exit_row[_C["vt"]]:
+                exit_row = landed
         frac = partial_frac
         if best_reason == "take_initials":
             mark = float(_sell_net(remaining, exit_row[_C["vs"]], exit_row[_C["vt"]]))
@@ -450,7 +510,7 @@ def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend:
                 realized += float(_sell_net(remaining, exit_row[_C["vs"]], exit_row[_C["vt"]]))
                 return SimTrade(tape.mint, t_sig, float(best_t), entry_progress, "tape_end", realized - cost, cost, 100.0 * (peak - cost) / cost)
             continue
-        slip = EXIT_SLIPPAGE.get("reflex" if best_reason.startswith("reflex") else best_reason, 0.0)
+        slip = 0.0 if landing else EXIT_SLIPPAGE.get("reflex" if best_reason.startswith("reflex") else best_reason, 0.0)
         realized += float(_sell_net(remaining, exit_row[_C["vs"]], exit_row[_C["vt"]])) * (1.0 - slip)
         return SimTrade(tape.mint, t_sig, float(best_t), entry_progress, best_reason, realized - cost, cost, 100.0 * (peak - cost) / cost)
 
@@ -461,7 +521,7 @@ def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend:
 FS_ENTRY_KEYS = ("entry_progress_min", "entry_progress_max", "min_observed_s", "min_net_inflow_30s_sol", "min_buy_sell_ratio_30s",
                  "min_unique_buyers_60s", "min_unique_buyer_ratio_60s", "min_velocity_pct_s", "max_p_rug", "max_net_inflow_30s_sol",
                  "max_unique_buyers_60s", "max_observed_s", "max_velocity_pct_s", "max_p_dump", "fresh_creator_ok", "override_min_signs",
-                 "min_market_roi", "quiet_hours", "quiet_utc_from", "max_age_s")
+                 "min_market_roi", "quiet_hours", "quiet_utc_from", "max_age_s", "min_sellers_pct")
 FS_EXIT_KEYS = ("stop_loss_pct", "take_profit_pct", "trailing_stop_pct", "max_hold_s", "reflex_sell_pct_supply", "partial_exit_progress", "partial_exit_fraction",
                 "stop_progress_drop", "stagnation_s", "stagnation_min_gain", "tp_initials_at_pct")  # the engine sells every graduated Final Stretch coin
 
@@ -519,6 +579,10 @@ def entry_mask(c: Corpus, p: Mapping[str, Any]) -> np.ndarray:
     floor = float(p.get("min_market_roi", -100.0))
     if floor > -100.0 and c.market_roi is not None:
         mask &= ~(c.market_roi < floor)  # cold market brake (trainer/regime.py); no reading passes, as live
+    need_sold = float(p.get("min_sellers_pct", 0.0) or 0.0)
+    if need_sold > 0:  # fake crowds (filters/anti_rug_ml.fake_crowd); coins recorded before the bot counted from birth pass here, live they do not
+        with np.errstate(invalid="ignore"):
+            mask &= ~(m[:, _C["sellers"]] < need_sold)
     max_age = float(p.get("max_age_s", 0) or 0)
     if max_age > 0:  # coin age at entry, measured from the first recorded trade as live measures it from launch (or first sight)
         first = np.array([t.first_ts for t in c.tapes])[c.coin_of_row]
@@ -565,6 +629,9 @@ def replay_bot(c: Corpus, p: Mapping[str, Any], *, max_concurrent: int = 3, with
         for i in candidates:
             t = c.m[i, 0]
             if t < next_allowed:
+                continue
+            if buy_misses(c, int(coin), int(i), p):
+                next_allowed = t + FIRE_COOLDOWN_S  # live, the bot does not try this coin again for 30 minutes
                 continue
             trade = simulate_position(c, int(coin), int(i), p, spend)
             if trade is None:
@@ -647,6 +714,7 @@ TUNE_SPACE: dict[str, tuple[float, float, str]] = {
     "max_dev_pct": (2.0, 25.0, "float"),
     "max_top10_pct": (15.0, 70.0, "float"),
     "fresh_creator_ok": (0, 1, "int"),
+    "min_sellers_pct": (0.0, 60.0, "float"),
     # override_min_signs is NOT searched: the replay sees only 2 of the 4 strong signs (no smart wallets or callers in the tapes),
     # so it cannot judge overrides; the live trial does (trainer/tournament.py OVERRIDE_TRIAL)
     # -5% at the loosest (2026-11-20): live, riders buying when the last 2 h of coins averaged below -5% lost -0.58 SOL over 70 trades and
@@ -790,6 +858,9 @@ RESEARCH_SEEDS: tuple[tuple[str, Callable[[Mapping[str, Any]], dict[str, Any]]],
     ("panic sell only on 5%+ sells", lambda p: {"reflex_sell_pct_supply": max(float(p.get("reflex_sell_pct_supply", 2.0)), 5.0)}),
     # the librarian's strongest entry contrasts on 1,373 coins (trainer/librarian.py): launch bundle under 1% +4.2% (0% dumped) vs -6.1%
     # (16% dumped) at 15%+; top-10 holders 40%+ -10.8%; coins watched 15+ min 1% dumped vs 16% under 2 min; 30+ buyers a minute -8.7%
+    # 2026-12-23 (all of pump.fun recorded from birth): no coin with 25%+ of its wallets having sold crashed inside one block
+    ("real crowds only (25% have sold before)", lambda p: {"min_sellers_pct": max(float(p.get("min_sellers_pct", 0.0) or 0.0), 25.0)}),
+    ("very active crowds only (40% have sold before)", lambda p: {"min_sellers_pct": 40.0}),
     ("skip heavy launch bundles", lambda p: {"max_bundler_pct": min(float(p.get("max_bundler_pct", 20.0)), 10.0)}),
     ("skip concentrated holders", lambda p: {"max_top10_pct": min(float(p.get("max_top10_pct", 40.0)), 35.0)}),
     ("skip crowds", lambda p: {"max_unique_buyers_60s": min(int(p.get("max_unique_buyers_60s", 250)), 30)}),
@@ -1063,7 +1134,7 @@ def describe_changes(changed: Mapping[str, tuple[Any, Any]]) -> list[str]:
         "reflex_sell_pct_supply": "panic-sell only on single sells above (% of supply)", "partial_exit_progress": "take part profit at (% of curve)",
         "partial_exit_fraction": "part sold there", "stop_progress_drop": "exit if the curve falls (points below entry)",
         "stagnation_s": "stalled-coin check after (s)", "stagnation_min_gain": "stalled means gained less than (points)",
-        "hold_through_migration": "hold through graduation", "max_p_dump": "max dump risk",
+        "hold_through_migration": "hold through graduation", "max_p_dump": "max dump risk", "min_sellers_pct": "wallets that must have sold before (%)",
         "fresh_creator_ok": "buy coins from brand-new creators", "override_min_signs": "strong signs needed to bend one rule (0 = never)",
         "tp_initials_at_pct": "take the stake back at (% profit)",
         "min_market_roi": "sit out while the last 2 h of coins averaged below (%)",

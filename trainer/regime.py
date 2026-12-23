@@ -47,7 +47,7 @@ def outcomes(c: rp.Corpus) -> np.ndarray:
         if not len(idx):
             continue
         i = lo + int(idx[0])
-        sim = rp.simulate_position(c, k, i, NEUTRAL, SPEND)
+        sim = rp.simulate_position(c, k, i, NEUTRAL, SPEND, landing=False)  # the brake's levels were set on this scale
         if sim is None:
             continue
         known = float(sim.t_exit) + (QUIET_S if sim.exit_reason == "tape_end" else 0.0)

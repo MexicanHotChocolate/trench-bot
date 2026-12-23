@@ -387,6 +387,46 @@ def main() -> int:
                                       "exit": "reflex_whale_sell_3.0pct"}], loose)
     check("counterfactuals replay a real trade under other exit rules", cf["matched"] == 1 and "ignore single big sells (reflex off)" in cf["totals"])
 
+    from dataclasses import replace as _dc_tape
+
+    fast = {**loose, "min_observed_s": 3, "max_velocity_pct_s": 9.0}
+    runaway = rp.Corpus.build([synthetic_coin("RUN", [(s, [("buy", 1.6), ("buy", 1.6), ("sell", 0.02)]) for s in range(0, 20)])])
+    check("replay: a buy fails when the price runs away while the order is on its way, and the bot does not try that coin again",
+          rp.replay_bot(runaway, fast) == [] and [t.mint for t in rp.replay_bot(runaway, {**fast, "slippage_bps": 1500})] == ["RUN"])
+    slide = rp.Corpus.build([synthetic_coin("SLIDE", [(s, [("buy", 0.2), ("buy", 0.15), ("buy", 0.12), ("sell", 0.01)]) for s in range(0, 60)]
+                                            + [(60, [("sell", 3.0)]), (61, [("sell", 9.0)])] + [(s, [("buy", 0.05)]) for s in range(62, 90)])])
+    at_70 = int(np.argmax(slide.m[:, 1] >= 68.0))
+    landed, instant = (rp.simulate_position(slide, 0, at_70, loose, 9e7, landing=x) for x in (True, False))
+    check("replay: a panic sale lands a second later, at the price the crash left by then",
+          landed.exit_reason == instant.exit_reason and landed.exit_reason.startswith("reflex_whale") and landed.roi < instant.roi - 15)
+    ride = {**loose, "partial_exit_progress": 100.5, "stagnation_s": 10**6}
+    in_win = int(np.argmax(rp.Corpus.build([winner]).m[:, 1] >= 75.0))
+
+    def _graduate(pool: tuple[tuple[float, float], ...], hold_s: int) -> float:
+        coin_pool = tuple((t, x * winner.completion_price) for t, x in pool)
+        return rp.simulate_position(rp.Corpus.build([_dc_tape(winner, pool=coin_pool)]), 0, in_win, {**ride, "post_grad_hold_s": hold_s}, 9e7).roi
+
+    path = ((30.0, 0.5), (60.0, 2.0))
+    check("replay: a graduated coin is sold at what its own pool really paid at that moment, or at the average when nobody recorded it",
+          _graduate(path, 30) < -20 < 0 < _graduate((), 30) < _graduate(path, 60) and _graduate((), 0) < _graduate((), 30) and _graduate(path, 0) == _graduate((), 0))
+    seen_born, seen_late = synthetic_coin("BORN", climb, born=1_800_000_000.0 - 1), synthetic_coin("LATE", climb, born=1_800_000_000.0 - 400)
+    sellers_col = rp.COLS.index("sellers")
+    both = rp.Corpus.build([seen_born, seen_late, winner])
+    check("replay: the crowd is counted for coins recorded from birth and unknown for the rest",
+          20 < seen_born.rows[-1, sellers_col] < 25 and np.isnan(seen_late.rows[:, sellers_col]).all() and np.isnan(winner.rows[:, sellers_col]).all())
+    check("replay: the fake crowd rule keeps bots out of coins it can judge, and old recordings still train them",
+          {t.mint for t in rp.replay_bot(both, {**loose, "min_sellers_pct": 40.0})} == {"LATE", "WIN"}
+          and {t.mint for t in rp.replay_bot(both, {**loose, "min_sellers_pct": 20.0})} == {"BORN", "LATE", "WIN"})
+    with tempfile.TemporaryDirectory() as tmp_corpus:
+        import pickle as _pickle
+
+        old_file, old_tape = Path(tmp_corpus) / "corpus.pkl", _dc_tape(winner, rows=winner.rows[:, :-1].copy())
+        del old_tape.pool  # as saved by the version before
+        old_file.write_bytes(_pickle.dumps({"version": 2, "tapes": {"WIN": old_tape}}))
+        upgraded = rp.load_corpus(old_file)
+        check("replay: weeks of older recordings are upgraded, not thrown away", upgraded["WIN"].rows.shape == winner.rows.shape and upgraded["WIN"].pool == ()
+              and [t.mint for t in rp.replay_bot(rp.Corpus.build(list(upgraded.values())), loose)] == ["WIN"])
+
     section("session 2 fixes")
     from execution.backends import curve_fees
     from math_engine.bonding_curve import FeeBps as _FeeBps
