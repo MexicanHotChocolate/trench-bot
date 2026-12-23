@@ -417,10 +417,42 @@ def main() -> int:
     check("replay: the fake crowd rule keeps bots out of coins it can judge, and old recordings still train them",
           {t.mint for t in rp.replay_bot(both, {**loose, "min_sellers_pct": 40.0})} == {"LATE", "WIN"}
           and {t.mint for t in rp.replay_bot(both, {**loose, "min_sellers_pct": 20.0})} == {"BORN", "LATE", "WIN"})
+    from solders.pubkey import Pubkey as _CrewKey
+
+    from streams.crowd import CrewHistory as _PastCrews
+
+    crew_wallets = [_CrewKey.from_bytes(n.to_bytes(32, "big")) for n in range(1, 41)]
+    crew_plan = [(1_800_000_000 + k, str(w), 1, 10**9, 10**12, 60_000_000_000 + k * 5 * 10**8, 32_190_000 * 10**18 // (60_000_000_000 + k * 5 * 10**8), 30_000_000_000 + k * 5 * 10**8, 10**14)
+                 for k, w in enumerate(crew_wallets)]
+
+    def _crew_share(learned_at: float) -> float:
+        past_crews = _PastCrews([(learned_at, str(w).encode(), 1) for w in crew_wallets[:20]])
+        audit = {"top10_holder_pct": 20.0, "mint_auth_revoked": 1, "freeze_auth_revoked": 1, "dev_holder_pct": 2.0, "slot0_bundler_pct": 5.0, "deployer_rugs_72h": 0,
+                 "creator_address": "", "graduation_ts": None, "creation_ts": 1_800_000_000.0}
+        return float(rp._tape_from_trades("CREW", crew_plan, audit, RugModel(), 1.9e9, past_crews).rows[-1, rp.COLS.index("crew")])
+
+    check("replay: known crash wallets are counted with what the bot knew at that moment, never with what it learned later",
+          _crew_share(1_700_000_000.0) == 50.0 and _crew_share(1_850_000_000.0) == 0.0 and np.isnan(seen_born.rows[:, rp.COLS.index("crew")]).all())
+    crew_corpus = rp.Corpus.build([_dc_tape(seen_born, rows=np.where(np.arange(len(rp.COLS)) == rp.COLS.index("crew"), 40.0, seen_born.rows)), winner])
+    check("replay: bots stay out of a coin run by a known crew, and coins without that knowledge still train them",
+          {t.mint for t in rp.replay_bot(crew_corpus, {**loose, "max_crew_pct": 10.0})} == {"WIN"} and {t.mint for t in rp.replay_bot(crew_corpus, loose)} == {"BORN", "WIN"})
+    from trainer import dump_model as _crowd_dm
+
+    class _Counts:
+        def predict_proba(self, x):
+            return np.array([[0.0, x.shape[1] / 100.0]])
+
+    before_crowds = _crowd_dm.DumpModel(estimator=_Counts())
+    del before_crowds.features  # as saved by the version before
+    live_inputs = _crowd_dm.live_features(snap, clean_audit, 0.1, {"born": True, "sellers_pct": 31.0, "traders": 90, "crew_pct": 4.0})
+    check("crash-risk model: it learns who is behind a coin, and one trained before that keeps working until its next training",
+          _crowd_dm.DumpModel(estimator=_Counts()).probability(live_inputs) == len(_crowd_dm.FEATURES) / 100 and before_crowds.probability(live_inputs) == len(_crowd_dm.OLD_FEATURES) / 100
+          and _crowd_dm.feature_row(live_inputs)[-3:] == [31.0, 90.0, 4.0] and np.isnan(_crowd_dm.feature_row(_crowd_dm.live_features(snap, clean_audit, 0.1))[-3:]).all()
+          and _crowd_dm.matrix(both, np.arange(3), np.zeros(3, dtype=int)).shape == (3, len(_crowd_dm.FEATURES)))
     with tempfile.TemporaryDirectory() as tmp_corpus:
         import pickle as _pickle
 
-        old_file, old_tape = Path(tmp_corpus) / "corpus.pkl", _dc_tape(winner, rows=winner.rows[:, :-1].copy())
+        old_file, old_tape = Path(tmp_corpus) / "corpus.pkl", _dc_tape(winner, rows=winner.rows[:, :-3].copy())
         del old_tape.pool  # as saved by the version before
         old_file.write_bytes(_pickle.dumps({"version": 2, "tapes": {"WIN": old_tape}}))
         upgraded = rp.load_corpus(old_file)
@@ -938,6 +970,9 @@ def main() -> int:
         ticks, events, logs = [], [], []
 
         class _Logs:
+            async def watch_young(self, mint, _curve):
+                logs.append(f"young {mint}")
+
             async def watch_logs(self, mint, _curve):
                 logs.append(f"+{mint}")
 
@@ -971,12 +1006,12 @@ def main() -> int:
 
     rising = [(1, True, 5.0), (2, True, 5.0), (3, True, 5.0), (2, False, 2.0), (4, True, 25.0), (5, True, 10.0), (3, False, 1.0), (6, True, 5.0)]
     tiny_svc, tiny_ticks, tiny_events, tiny_logs = _follow_coin(rising[:3])
-    full_svc, full_ticks, full_events, _full_logs = _follow_coin(rising)
+    full_svc, full_ticks, full_events, full_logs = _follow_coin(rising)
     crowd_events = [b for k, b in full_events if k == _Kind.CROWD]
     pre_audits = [b for k, b in full_events if k == _Kind.AUDIT]
     trade_ticks = [t for t in full_ticks if int(t["token_amount"]) > 0]
     check("coins from birth: a new coin is listened to at once, and while it is tiny its trades wait instead of flooding the bots",
-          tiny_logs == [f"+{coin}"] and not [t for t in tiny_ticks if int(t["token_amount"]) > 0] and len(tiny_svc.records[coin].backlog) == 3
+          tiny_logs == [f"young {coin}"] and full_logs == [f"young {coin}", f"+{coin}"] and not [t for t in tiny_ticks if int(t["token_amount"]) > 0] and len(tiny_svc.records[coin].backlog) == 3
           and not [k for k, _b in tiny_events if k == _Kind.CROWD])
     check("coins from birth: once it takes off every trade since birth is handed over, in order and each one once",
           len(trade_ticks) == 8 and [int(t["slot"]) for t in trade_ticks] == list(range(100, 108)) and full_svc.records[coin].backlog is None
@@ -1052,6 +1087,11 @@ def main() -> int:
         svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
         svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
+
+        async def _listen(*_a) -> None:
+            return None
+
+        svc.public_logs = _NS(watch_logs=_listen)
         svc.records = {coin: _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), following=True)}
         steps = [(w, True, 60 + w / 4, w) for w in range(1, 46)] + [(w, False, 71 - w * 0.8, 100) for w in range(1, 46)] + [(77, True, 36.0, 200)]
         for n, (w, buys, v_sol, block) in enumerate(steps):
@@ -1077,13 +1117,15 @@ def main() -> int:
 
     async def _two_connections() -> list[int]:
         pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
-        await pair.watch_logs(coin, coin)
+        await pair.watch_young(coin, coin)
         before = [len(s._desired) for s in pair.streams]
+        await pair.watch_logs(coin, coin)
+        before += [len(s._desired) for s in pair.streams]
         await pair.unwatch_logs(coin)
         return before + [len(s._desired) for s in pair.streams] + [int(pair.is_connected)]
 
-    check("free server: both connections listen to the same coins, so the cut it makes about once a minute loses nothing",
-          _aio_guard.run(_two_connections()) == [1, 1, 0, 0, 0])
+    check("free server: both connections listen to every coin that takes off, so the cut it makes about once a minute loses nothing",
+          _aio_guard.run(_two_connections()) == [1, 0, 1, 1, 0, 0, 0])
 
     from filters.anti_rug_ml import GateThresholds as _Limits
     from strategies.params import clamp_params as _clamped

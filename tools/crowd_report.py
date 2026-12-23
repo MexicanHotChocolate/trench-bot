@@ -46,13 +46,14 @@ def from_birth(db_path: Path) -> list[rp.Tape]:
     conn.row_factory = sqlite3.Row
     tapes, model = [], RugModel()
     try:
+        crews = rp.crew_history(conn)
         coins = conn.execute("SELECT t.mint FROM trades t JOIN token_audit_cache a ON a.mint_address = t.mint GROUP BY t.mint "
                              "HAVING MAX(t.real_sol) >= ? AND MIN(t.ts) - a.creation_ts <= ?", (int(BUY_AT / 100 * 85e9), rp.FROM_BIRTH_S)).fetchall()
         for (mint,) in coins:
             trades = conn.execute("SELECT ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok FROM trades "
                                   "WHERE mint = ? ORDER BY slot, rowid", (mint,)).fetchall()
             audit = conn.execute("SELECT * FROM token_audit_cache WHERE mint_address = ?", (mint,)).fetchone()
-            tape = rp._tape_from_trades(mint, [tuple(t) for t in trades], audit, model, float("inf"))
+            tape = rp._tape_from_trades(mint, [tuple(t) for t in trades], audit, model, float("inf"), crews)
             tape.pool = rp.pool_prices(conn, mint)
             tapes.append(tape)
     finally:

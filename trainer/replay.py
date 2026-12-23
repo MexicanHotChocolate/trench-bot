@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from solders.pubkey import Pubkey
 
 from config import DATA_DIR
 from filters.anti_rug_ml import RugModel, risk_vector
@@ -44,12 +45,12 @@ from math_engine.features import TokenFeatures
 from strategies.overrides import MAX_P_DUMP as OVERRIDE_MAX_P_DUMP
 from strategies.overrides import near as override_near
 from strategies.params import clamp_params, specs
-from streams.crowd import Crowd
+from streams.crowd import CrewHistory, Crowd, unpack
 
 logger = logging.getLogger("trench.replay")
 
 CORPUS_PATH = DATA_DIR / "replay" / "corpus.pkl"
-CORPUS_VERSION = 3  # 3: the sellers column and the pool prices after graduation; older corpora are upgraded, not thrown away
+CORPUS_VERSION = 3  # 3: who is behind the coin (sellers, wallets, crew) and pool prices after graduation; older corpora are upgraded, not thrown away
 SUPPLY = 1_000_000_000_000_000
 FEE_BPS = 125  # protocol 0.95% + creator 0.30% per side, measured on the bot's own fills
 TX_COSTS = 30_000  # network fee + priority fee + tip per transaction (lamports), measured
@@ -72,7 +73,7 @@ SETTLED_AFTER_S = 3600.0  # a coin whose last trade is older than this will not 
 GRADUATION_GRACE_S = 900.0  # a graduation this soon after the tape ends counts as "graduated while held"
 
 # column order of the eval-point matrix (float64): one row per second with trades, once the coin reached MIN_PROGRESS
-COLS = ("t", "progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug", "vs", "vt", "sellers")
+COLS = ("t", "progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug", "vs", "vt", "sellers", "wallets", "crew")
 _C = {name: i for i, name in enumerate(COLS)}
 
 
@@ -205,7 +206,16 @@ def _column(row: Any, name: str) -> Any:
     return row[name] if row is not None and name in row.keys() else None
 
 
-def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: sqlite3.Row | None, model: RugModel, now: float) -> Tape:
+def crew_history(conn: sqlite3.Connection) -> CrewHistory:
+    """Every mass dump the bot has on record, for telling what it knew about a wallet at an earlier moment."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'mass_dumps'").fetchone():
+        return CrewHistory(())  # the bot has not been started since it learned to recognise crews
+    return CrewHistory((float(ts), str(Pubkey.from_bytes(wallet)).encode(), coins)
+                       for ts, part in conn.execute("SELECT ts, wallets FROM mass_dumps") for wallet, coins in unpack(part))
+
+
+def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: sqlite3.Row | None, model: RugModel, now: float,
+                      crews: CrewHistory | None = None) -> Tape:
     """Feed one coin's trades through the live feature code; snapshot once per second (after that second's trades)."""
     creator = (audit_row["creator_address"] if audit_row is not None else None) or ""
     audit = _audit_for(audit_row)
@@ -226,7 +236,9 @@ def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: s
         last_state = state
         trader = str(user).encode()
         feats.on_trade(t, trader, bool(is_buy), int(sol), int(tokens), state, tracked=False)
-        crowd.on_trade(trader, bool(is_buy), int(tokens), int(real_tok))
+        if crews is not None:
+            crews.now = t
+        crowd.on_trade(trader, bool(is_buy), int(tokens), int(real_tok), crews=crews)
         if started and not is_buy:
             sells.append((t, 100.0 * int(tokens) / SUPPLY, bool(creator) and trader == feats.creator))
         if state.complete and math.isnan(complete_t):
@@ -242,7 +254,9 @@ def _tape_from_trades(mint: str, trades: Sequence[tuple[Any, ...]], audit_row: s
         rows.append([t, snap.progress, snap.net_inflow_30, snap.buy_sell_ratio_30, float(snap.unique_buyers_60), snap.unique_buyer_ratio_60,
                      snap.signer_ratio_60, snap.trade_gini_60, snap.inter_arrival_cv_60, snap.velocity_pct_s, snap.observed_s, snap.dev_sold_pct,
                      snap.max_sell_pct_60, p_rug, float(state.virtual_sol_reserves), float(state.virtual_token_reserves),
-                     100.0 * len(crowd.sellers) / max(1, len(crowd.net)) if crowd.from_birth else math.nan])
+                     100.0 * len(crowd.sellers) / max(1, len(crowd.net)) if crowd.from_birth else math.nan,
+                     float(len(crowd.net)) if crowd.from_birth else math.nan,
+                     100.0 * len(crowd.crew) / max(1, len(crowd.net)) if crowd.from_birth and crews is not None else math.nan])
         if state.complete:
             break  # nothing trades on the curve after completion
     completion_price = math.nan
@@ -302,6 +316,7 @@ def update_corpus(db_path: Path, *, model: RugModel | None = None, path: Path = 
         candidates = conn.execute(
             "SELECT mint, COUNT(*) AS n, MAX(real_sol) AS top FROM trades GROUP BY mint HAVING MAX(real_sol) >= ?", (int(MIN_PROGRESS / 100 * 85e9),)
         ).fetchall()
+        crews = crew_history(conn)
         todo = [(r["mint"], int(r["n"])) for r in candidates if not (r["mint"] in tapes and (tapes[r["mint"]].settled or tapes[r["mint"]].n_trades == int(r["n"])))]
         for done, (mint, _n) in enumerate(todo):
             trades = conn.execute(
@@ -310,7 +325,7 @@ def update_corpus(db_path: Path, *, model: RugModel | None = None, path: Path = 
             ).fetchall()
             audit_row = conn.execute("SELECT * FROM token_audit_cache WHERE mint_address = ?", (mint,)).fetchone()
             if trades:
-                tapes[mint] = _tape_from_trades(mint, [tuple(r) for r in trades], audit_row, model, now)
+                tapes[mint] = _tape_from_trades(mint, [tuple(r) for r in trades], audit_row, model, now, crews)
             if progress is not None and done % 50 == 0:
                 progress(f"replay corpus: {done}/{len(todo)} new coins")
         # graduation times arrive after the tape ends: refresh them for coins that are still open
@@ -526,7 +541,7 @@ def simulate_position(c: Corpus, coin: int, i: int, p: Mapping[str, Any], spend:
 FS_ENTRY_KEYS = ("entry_progress_min", "entry_progress_max", "min_observed_s", "min_net_inflow_30s_sol", "min_buy_sell_ratio_30s",
                  "min_unique_buyers_60s", "min_unique_buyer_ratio_60s", "min_velocity_pct_s", "max_p_rug", "max_net_inflow_30s_sol",
                  "max_unique_buyers_60s", "max_observed_s", "max_velocity_pct_s", "max_p_dump", "fresh_creator_ok", "override_min_signs",
-                 "min_market_roi", "quiet_hours", "quiet_utc_from", "max_age_s", "min_sellers_pct")
+                 "min_market_roi", "quiet_hours", "quiet_utc_from", "max_age_s", "min_sellers_pct", "max_crew_pct")
 FS_EXIT_KEYS = ("stop_loss_pct", "take_profit_pct", "trailing_stop_pct", "max_hold_s", "reflex_sell_pct_supply", "partial_exit_progress", "partial_exit_fraction",
                 "stop_progress_drop", "stagnation_s", "stagnation_min_gain", "tp_initials_at_pct")  # the engine sells every graduated Final Stretch coin
 
@@ -588,6 +603,10 @@ def entry_mask(c: Corpus, p: Mapping[str, Any]) -> np.ndarray:
     if need_sold > 0:  # fake crowds (filters/anti_rug_ml.fake_crowd); coins recorded before the bot counted from birth pass here, live they do not
         with np.errstate(invalid="ignore"):
             mask &= ~(m[:, _C["sellers"]] < need_sold)
+    crew_limit = float(p.get("max_crew_pct", 100.0))
+    if crew_limit < 100:
+        with np.errstate(invalid="ignore"):
+            mask &= ~(m[:, _C["crew"]] > crew_limit)
     max_age = float(p.get("max_age_s", 0) or 0)
     if max_age > 0:  # coin age at entry, measured from the first recorded trade as live measures it from launch (or first sight)
         first = np.array([t.first_ts for t in c.tapes])[c.coin_of_row]
@@ -720,6 +739,7 @@ TUNE_SPACE: dict[str, tuple[float, float, str]] = {
     "max_top10_pct": (15.0, 70.0, "float"),
     "fresh_creator_ok": (0, 1, "int"),
     "min_sellers_pct": (0.0, 60.0, "float"),
+    "max_crew_pct": (0.0, 100.0, "float"),
     # override_min_signs is NOT searched: the replay sees only 2 of the 4 strong signs (no smart wallets or callers in the tapes),
     # so it cannot judge overrides; the live trial does (trainer/tournament.py OVERRIDE_TRIAL)
     # -5% at the loosest (2026-11-20): live, riders buying when the last 2 h of coins averaged below -5% lost -0.58 SOL over 70 trades and
@@ -1140,6 +1160,7 @@ def describe_changes(changed: Mapping[str, tuple[Any, Any]]) -> list[str]:
         "partial_exit_fraction": "part sold there", "stop_progress_drop": "exit if the curve falls (points below entry)",
         "stagnation_s": "stalled-coin check after (s)", "stagnation_min_gain": "stalled means gained less than (points)",
         "hold_through_migration": "hold through graduation", "max_p_dump": "max dump risk", "min_sellers_pct": "wallets that must have sold before (%)",
+        "max_crew_pct": "wallets known from earlier crashes, at most (%)",
         "fresh_creator_ok": "buy coins from brand-new creators", "override_min_signs": "strong signs needed to bend one rule (0 = never)",
         "tp_initials_at_pct": "take the stake back at (% profit)",
         "min_market_roi": "sit out while the last 2 h of coins averaged below (%)",

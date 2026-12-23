@@ -105,7 +105,7 @@ def job_live(db_path: str, now: float | None = None) -> dict[str, Any]:
                                   "WHERE mint = ? ORDER BY ts, rowid", (mint,)).fetchall()
             audit_row = conn.execute("SELECT * FROM token_audit_cache WHERE mint_address = ?", (mint,)).fetchone()
             if trades:
-                tape = rp._tape_from_trades(mint, [tuple(r) for r in trades], audit_row, model, now)
+                tape = rp._tape_from_trades(mint, [tuple(r) for r in trades], audit_row, model, now)  # the reading does not look at the crowd
                 if len(tape.rows):
                     tapes.append(tape)
     finally:

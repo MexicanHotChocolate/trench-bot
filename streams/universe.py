@@ -174,6 +174,7 @@ class TokenRecord:
     migrated_ts: float | None = None
     last_trade_ts: float = 0.0
     following: bool = False  # listened to since birth
+    spared: bool = False  # ...on both connections
     crowd: Crowd | None = None  # every wallet that traded it
     crowd_sent: float = 0.0
     crowd_changed: bool = False
@@ -380,10 +381,10 @@ class MarketService:
         rec.crowd = Crowd(from_birth=True)
         rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", rec.dev_initial_tokens)
         self._followed.add(rec.mint)
-        await self.public_logs.watch_logs(rec.mint, rec.curve)
+        await self.public_logs.watch_young(rec.mint, rec.curve)
 
     async def _unfollow(self, rec: TokenRecord) -> None:
-        rec.following, rec.backlog, rec.crowd = False, None, None
+        rec.following, rec.spared, rec.backlog, rec.crowd = False, False, None, None
         self._followed.discard(rec.mint)
         if rec.tier not in (Tier.HOT, Tier.FOCUS):
             await self.public_logs.unwatch_logs(rec.mint)
@@ -568,6 +569,9 @@ class MarketService:
                     self._mass_dump(rec, dump, block)
             self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
                                   "flags": flags, "source": SRC_HELIUS_LOGS})
+            if rec.following and not rec.spared and rec.backlog is None:
+                rec.spared = True
+                await self.public_logs.watch_logs(rec.mint, rec.curve)  # it is going somewhere: the spare connection listens too
             self._send_crowd(rec, rec.last_trade_ts)
             if rec.tier < Tier.HOT and rec.progress >= self.cfg.hot_promote_pct:
                 self._tier_wake.set()

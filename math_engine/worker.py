@@ -342,7 +342,7 @@ class MathWorker:
         if cached is not None and now - cached[0] < 1.0:
             return cached[1]
         try:
-            value = self.dump_model.probability(dump_live_features(snap, info.audit, p_rug))
+            value = self.dump_model.probability(dump_live_features(snap, info.audit, p_rug, info.crowd))
         except Exception:  # a broken model must never stop the signal path
             logger.debug("dump model failed", exc_info=True)
             value = None

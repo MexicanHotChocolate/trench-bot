@@ -311,6 +311,10 @@ class SparedStream:
     def stalls(self) -> int:
         return sum(s.stalls for s in self.streams)
 
+    async def watch_young(self, mint: Pubkey, curve: Pubkey) -> None:
+        """A coin nobody knows yet: one connection is enough. Nine tenths of the traffic is failed orders on coins that go nowhere."""
+        await self.streams[0].watch_logs(mint, curve)
+
     async def watch_logs(self, mint: Pubkey, curve: Pubkey) -> None:
         for stream in self.streams:
             await stream.watch_logs(mint, curve)
