@@ -2406,6 +2406,12 @@ def main() -> int:
         game = "\n;\n".join(_re.findall(r"<script>(.*?)</script>", (_rpage.HERE / "index.html").read_text(encoding="utf-8"), _re.S))
         parsed = _subprocess.run(["node", "--check", "-"], input=game, capture_output=True, text=True, encoding="utf-8", timeout=60)
         check("crash radar: the game on the page is valid JavaScript", len(game) > 5000 and parsed.returncode == 0)
+        from paper.experiments.theory import bought_first as _bought_first
+
+        pairs = [(0, 10), (5, 1), (18, 10), (40, 45)]
+        formula = _re.search(r"const worth = (.*);\n", game).group(1)
+        told = _subprocess.run(["node", "-e", f"const worth = {formula}; console.log(JSON.stringify({[list(p) for p in pairs]}.map(([a, b]) => b - worth(a, b))))"], capture_output=True, text=True, timeout=60)
+        check("crash radar: what the page says about lost money is the formula of the paper", np.allclose(_rjson.loads(told.stdout), [_bought_first(*p) for p in pairs]))
         some = [c["raw"][:n] for c, n in zip(rcoins[::120], (8, 15, 40, 96, 97, 150, 300, 700) * 3, strict=False)]
         answer = _subprocess.run(["node", str(Path(__file__).with_name("radar_in_node.js"))], input=_rjson.dumps({"model": _rpage.model_file(), "raw": [r.tolist() for r in some]}),
                                  capture_output=True, text=True, timeout=60)

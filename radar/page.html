@@ -407,6 +407,15 @@ new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }
 const repaint = () => { colours(); if (phase === 'end') minis(); else wake(); }; matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint); new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
 let wasWide = 0; new ResizeObserver(() => { if (innerWidth !== wasWide || phase !== 'end') { wasWide = innerWidth; repaint(); } }).observe($('stage')); document.fonts?.ready.then(repaint);
 
+// ---- where the money goes: virtual SOL times virtual tokens stays the same, so what is left only depends on how many tokens the others got
+const worth = (first, late) => { const x = 30, tokens = 1 / (x + first) - 1 / (x + first + late); return 1 / (1 / x - tokens) - x; };
+const first = $('first'), late = $('late');
+if (first) {
+  const show = () => { const a = +first.value, b = +late.value, w = worth(a, b), sol = v => `${v < 9.95 ? v.toFixed(1) : Math.round(v)}`;
+    $('nfirst').textContent = a; $('nlate').textContent = $('lostof').textContent = b; $('paid').textContent = `${b} SOL`; $('left').textContent = `${sol(w)} SOL`; $('leftbar').style.width = `${100 * w / b}%`;
+    $('lost').textContent = sol(b - w); $('lostpct').textContent = `${Math.round(100 * (b - w) / b)}%`; };
+  first.oninput = late.oninput = show; show();
+}
 // ---- how strict the alarm is, further down the page
 const strict = $('strict'), LEVELS = [[1, 1, 15, 19], [2, 2, 23, 41], [5, 5, 37, 59], [10, 10, 41, 61], [15, 15, 42, 60], [20, 20, 44, 60]]; // paper/results/promise.json: promise, false alarms in 100, crashes caught of 44, seconds before
 if (strict) {

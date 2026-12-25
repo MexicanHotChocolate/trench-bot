@@ -186,7 +186,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
       <h2>Why it's one person</h2>
       <p>In less than four hours of recordings, 30 or more wallets sold the same coin in the same block 121 times, and took at least 40% off its price. The same wallets show up in one crash after the other, and link them to only 37 groups. By chance there would be next to no links.</p>
       <p>A group works for about 7 minutes, then its wallets are gone. Of 6,578 morning wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did.</p>
-      <p>And it's a poor business. The curve pays the person only what other people put in, minus what their coins are still worth, minus fees. In 64% of the crashes hardly anybody else had come, and by most ways of counting the typical one earned about nothing.</p>
     </div>
     <div>
       <ul class="bars" id="again">
@@ -200,7 +199,28 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     </div>
   </div>
 </section>
-<section class="band field">
+<section class="band field" id="money">
+  <div class="two">
+    <div class="strict">
+      <h2>Where the money goes</h2>
+      <p>pump.fun sells its coins along a fixed curve, so this can be worked out exactly. One person buys first, others join, then the person sells everything at once. What the others lose is what the person gets, minus fees.</p>
+      <label for="first">The person buys first, for <b id="nfirst">18</b> SOL</label>
+      <input type="range" id="first" min="0" max="40" step="1" value="18">
+      <label for="late">The others put in <b id="nlate">10</b> SOL after that</label>
+      <input type="range" id="late" min="1" max="45" step="1" value="10">
+      <p>It's a poor business all the same. In 64% of the crashes less than 2 SOL were lost, because hardly anybody else had come. By most ways of counting the typical crash earned about nothing.</p>
+    </div>
+    <div aria-live="polite">
+      <ul class="bars tall">
+        <li><span>What the others paid</span><i style="width:100%"></i><b id="paid">10 SOL</b></li>
+        <li class="hot"><span>What their coins are worth after the crash</span><i id="leftbar" style="width:36%"></i><b id="left">3.6 SOL</b></li>
+      </ul>
+      <p style="margin-top:20px"><b id="lost">6.4</b> of <b id="lostof">10</b> SOL are gone, that's <b id="lostpct">64%</b>.</p>
+      <p class="note">Without fees, and for all others together. Whoever bought last loses the most. Move the first slider to zero and nobody loses anything as a group: it's the head start that takes the money.</p>
+    </div>
+  </div>
+</section>
+<section class="band">
   <div class="two">
     <div>
       <h2>A small model that knows no wallet</h2>
@@ -218,7 +238,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
     </div>
   </div>
 </section>
-<section class="band" id="code">
+<section class="band field" id="code">
   <div class="two">
     <div>
       <h2>Use it in your own code</h2>
@@ -603,6 +623,15 @@ new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }
 const repaint = () => { colours(); if (phase === 'end') minis(); else wake(); }; matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint); new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
 let wasWide = 0; new ResizeObserver(() => { if (innerWidth !== wasWide || phase !== 'end') { wasWide = innerWidth; repaint(); } }).observe($('stage')); document.fonts?.ready.then(repaint);
 
+// ---- where the money goes: virtual SOL times virtual tokens stays the same, so what is left only depends on how many tokens the others got
+const worth = (first, late) => { const x = 30, tokens = 1 / (x + first) - 1 / (x + first + late); return 1 / (1 / x - tokens) - x; };
+const first = $('first'), late = $('late');
+if (first) {
+  const show = () => { const a = +first.value, b = +late.value, w = worth(a, b), sol = v => `${v < 9.95 ? v.toFixed(1) : Math.round(v)}`;
+    $('nfirst').textContent = a; $('nlate').textContent = $('lostof').textContent = b; $('paid').textContent = `${b} SOL`; $('left').textContent = `${sol(w)} SOL`; $('leftbar').style.width = `${100 * w / b}%`;
+    $('lost').textContent = sol(b - w); $('lostpct').textContent = `${Math.round(100 * (b - w) / b)}%`; };
+  first.oninput = late.oninput = show; show();
+}
 // ---- how strict the alarm is, further down the page
 const strict = $('strict'), LEVELS = [[1, 1, 15, 19], [2, 2, 23, 41], [5, 5, 37, 59], [10, 10, 41, 61], [15, 15, 42, 60], [20, 20, 44, 60]]; // paper/results/promise.json: promise, false alarms in 100, crashes caught of 44, seconds before
 if (strict) {
