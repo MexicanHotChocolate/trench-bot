@@ -47,6 +47,7 @@ import orjson
 
 from background import Jobs
 from config import DATA_DIR
+from db.filters import CLOSED_TRADES, LAST_CHANGES
 from ipc.bus import MsgKind, publish
 from ipc.status_file import STATUS_DIR, write_status
 from strategies.council import SCORES_PATH as COUNCIL_SCORES
@@ -516,7 +517,7 @@ class TrainingCoordinator:
             "WHERE g.is_alive = 1 AND g.strategy_type = 'final_stretch' GROUP BY g.bot_id"
         ) as cur:
             rows = await cur.fetchall()
-        async with self.svc.conn.execute("SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id") as cur:
+        async with self.svc.conn.execute(LAST_CHANGES) as cur:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}
         for bot_id, _updated, last_entry in rows:
             quiet_since = max(int(last_entry or 0), changed.get(bot_id, 0), self.svc._started_ms)  # a day of running, not of being switched off
@@ -840,16 +841,11 @@ class TrainingCoordinator:
     async def _live_trades(self, hours: float) -> dict[str, list[tuple[float, float]]]:
         """Each bot's training trades with its CURRENT rules (since the last change, compete-match trades excluded), oldest first: (net SOL, ROI %).
         A small bet (paper_ledger.py UNPROVEN_SHARE) counts as if it had the normal size, so the tiers mean the same for every bot."""
-        from db.filters import not_arena
-
         normal = self.svc.settings.min_position_sol
         since = int((time.time() - hours * 3600) * 1000)
-        async with self.svc.conn.execute("SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id") as cur:
+        async with self.svc.conn.execute(LAST_CHANGES) as cur:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}  # the record judges the CURRENT rules: trades since the last change
-        async with self.svc.conn.execute(
-            "SELECT bot_id, entry_signal_ts_ms, net_realized_pnl_lamports, entry_spend_lamports FROM positions_ledger WHERE closed_ts_ms >= ? "
-            f"AND status != 'REVERTED_ENTRY' AND {not_arena()} ORDER BY closed_ts_ms", (since,)
-        ) as cur:
+        async with self.svc.conn.execute(CLOSED_TRADES, (since,)) as cur:
             rows = await cur.fetchall()
         out: dict[str, list[tuple[float, float]]] = {}
         for bot_id, entered, net, spent in rows:

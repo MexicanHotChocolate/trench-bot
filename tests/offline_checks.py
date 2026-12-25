@@ -716,6 +716,12 @@ def main() -> int:
           _proofs.proof(solid)["proven"] and not _proofs.proof(solid[:49])["proven"] and not _proofs.proof(lucky)["proven"] and _proofs.proof([])["money"] == 1.0
           and not _proofs.proof([-x for x in solid])["proven"] and not _proofs.proof(solid * 5 + [-30.0] * 25)["proven"])
     from tools.proof_report import luck as _luck
+    from tools.proof_report import still_needed as _still_needed
+
+    so_far = solid[:60]
+    more = _still_needed(so_far)
+    check("prove it first: the forecast says how many more trades like these it takes, and that losing ones never get there",
+          _still_needed([-5.0, 3.0] * 20) is None and not _proofs.proof((so_far * 20)[:60 + more - 25])["proven"] and _proofs.proof((so_far * 20)[:60 + more + 1])["proven"])
 
     check("prove it first: bots without any edge are called proven at most once in a hundred, although one looks after every trade", _luck(300, 200, 0.0) <= 0.01)
     with tempfile.TemporaryDirectory() as tmp_proof:

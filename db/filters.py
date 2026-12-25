@@ -17,3 +17,9 @@ def not_arena(alias: str = "positions_ledger") -> str:
 def only_arena(alias: str = "positions_ledger") -> str:
     """The opposite: only compete-match trades."""
     return f"NOT ({not_arena(alias)})"
+
+
+# A bot's record judges its current rules: the trades since the last change (trainer/training.py, tools/proof_report.py)
+LAST_CHANGES = "SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id"
+CLOSED_TRADES = ("SELECT bot_id, entry_signal_ts_ms, net_realized_pnl_lamports, entry_spend_lamports FROM positions_ledger WHERE closed_ts_ms >= ? "
+                 f"AND status != 'REVERTED_ENTRY' AND {not_arena()} ORDER BY closed_ts_ms")
