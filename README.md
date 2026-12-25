@@ -33,13 +33,31 @@ Most of the profit comes from coins that "graduate", which is when a coin gets b
 - The losses didn't shrink. About 1 in 4 trades hit the stop loss, both during the good run and after it, and a stop loss cost around 58% of the trade on average. These coins crash so fast that the price is already gone by the time the bot sells.
 - With wins and losses that size it needs to win about 38% of the time to break even. It won 34%.
 
-So the bot didn't really break. It only makes money when the market is hot, and I don't have a fix for that yet.
+So the bot didn't really break. It only makes money when the market is hot.
 
 All the trades are in [`results/paper_trades.csv`](results/paper_trades.csv), including the bad ones. You can check my numbers yourself:
 
 ```
 python -m tools.report
 ```
+
+## Why it loses, and what I changed
+
+In December I recorded every trade on pump.fun for three hours (420,000 trades, 4,600 new coins) to find out.
+
+**Buying these coins is a losing game on average.** I took 24,537 moments from 375 coins and checked what happened to someone who bought right then. After fees they were down 4% after 15 seconds and 10% after two minutes. A model that learned on half of the coins couldn't find the good moments in the other half. Buying every coin at launch lost 5 to 10%, and coins that made it to the exchange were down 27% five minutes later. So there's no magic entry rule, and I stopped looking for one.
+
+**Most of the big losses are one person.** About 30 times an hour, 100 to 340 wallets sell the same coin in the same second and the price is gone before anyone can react. It looks like a crowd, but it's one person with a lot of wallets, and they use the same wallets again and again.
+
+What the bot does now:
+
+- **It hears about every new coin.** The free feed I used before only told it about 40% of them
+- **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. It also skips "crowds" where nobody has ever sold. After a fresh start it watches for about half an hour before it buys, so it knows today's crews
+- **It bets small until it has proof.** A bot bets a fifth of the normal size until 50 trades show a profit that isn't just luck. On my 1,847 trades that would have meant -1.27 SOL instead of -6.33, because no bot ever got there. It doesn't pick better coins, it just stops paying full price for unproven rules
+- **Its practice runs are as hard as real life.** The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
+- **Selling works.** Sales used to fail because the bot compared them to an old price
+
+**The one thing that looked good: launch rides.** Sometimes the creator buys 17+ SOL of their own coin in the launch itself. In my recording the price of those coins ran for about half a minute before it crashed. Buying in the first second and selling 30 seconds later made 15% a ride on average (170 launches, 36% won). But that's on the launches I found it on, most of the profit came from one creator who always puts in 20 SOL, and on Christmas Eve there wasn't a single launch like that. So I don't know if it's real. Two bots try it with small bets, and "bets small until it has proof" decides.
 
 ## Try it without any keys
 
@@ -57,13 +75,13 @@ This opens the app in your browser with all my recorded trades in it.
 - **The fake trades are close to real ones.** It builds the same transaction a real trade would use and runs the actual pump.fun program on a copy of the live blockchain state, on your PC. Fees, slippage, delay and failed trades all count against it.
 - **The bots evolve.** Bad ones get replaced every night. The last test got to generation 8.
 - **It learns from its losses.** When a bot loses too much, it stops, replays recorded coins, and only keeps new rules if they also work on coins it hasn't seen.
-- **Rug checks.** It looks at who holds the coin before buying, and sells right away if one wallet gets too big or the creator dumps.
+- **Rug checks.** It knows who holds the coin and who has crashed coins before, and sells right away if one wallet gets too big or the creator dumps.
 - **It explains itself.** The app shows why each trade happened and which rule blocked the ones that didn't.
 - **AI matches.** You can also let language models trade against each other for a set time.
 
 ## Run the real thing
 
-You need Windows 11, Python 3.13 and a decent CPU.
+You need Windows 11, Python 3.13 and a decent CPU. The demo and the tests also run on Linux.
 
 1. Copy `.env.example` and name the copy `.env`
 2. Put in a free [Helius](https://helius.dev) key. It works without one, but the public data is slow
@@ -93,13 +111,14 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-176 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+242 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
-- It loses money overall. See above
-- Selling can fail and retry for a while, mostly on tiny or quiet coins. I saw it happen while testing
-- Groups of wallets that all dump together are behind a lot of the big losses. The bot now works out how far the price would fall if a coin's big wallets sold at once, but I don't know the right limit yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
+- It loses money overall. See above. The changes make it lose less, I can't show that it wins
+- I only recorded three hours of one day. The crews change their wallets all the time, so what works today can stop working. `python -m tools.crowd_report` checks on your own recordings if skipping fake crowds pays
+- It uses a lot of internet, 0.5 to 0.8 GB an hour, because it listens to every trade on pump.fun
+- There's also a limit for how far the price would fall if a coin's big wallets sold at once. I don't know the right number yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
 - Some big wallets test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But most dumps come without a warning: 37 coins halved like that, and only 4 of them had one. And a few of the coins with a warning shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades
 - The wallet copying bots barely traded, so I don't know if that idea works
 - Two weeks is a short test, and I've only run it on my own PC

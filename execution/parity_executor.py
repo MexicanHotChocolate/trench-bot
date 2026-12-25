@@ -865,7 +865,7 @@ class TradingEngine:
                 self.stats["skip_size"] += 1
                 self._decide(mint, bot_id, "skip_size", {"size": size / 1e9, "portion_free": share["free"] / 1e9})
                 continue
-            request = BuyRequest(bot_id, size, int(slippage))
+            request = BuyRequest(bot_id, size, int(slippage), fresh_quote=bot.strategy == RIDES)
             paper_requests.append(request)
             taken_by = bot_id
         if not paper_requests:

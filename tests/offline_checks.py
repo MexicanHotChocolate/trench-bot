@@ -1505,8 +1505,10 @@ def main() -> int:
         return _aio_guard.run(backend.sell(coin, Pubkey.default(), tokens=400_000_000_000, slippage_bps=300, close_account=True, emergency=False,
                                            state_now=lambda: seen_state))
 
-    async def _buy_newborn(behind: int) -> tuple[bool, int]:
-        """A coin whose curve the asked server only knows after ``behind`` tries: (bought, times asked)."""
+    async def _buy_newborn(behind: int, *, moved_to: float = 48.0, fresh: bool = True) -> tuple[bool, int]:
+        """A coin whose curve the asked server only knows after ``behind`` tries, and which snipers moved from 48 to ``moved_to`` SOL by then:
+        (bought, times asked)."""
+        now_at = _curve_at(moved_to)
         asked: list[int] = []
         rates = FeeBps(95, 30)
 
@@ -1520,27 +1522,29 @@ def main() -> int:
 
             async def fork_snapshot(self, *_a):
                 asked.append(1)
-                return _NS(slot=1000), _NS(curve=_curve_at(48), is_cashback_coin=False, creator=Pubkey.new_unique()) if len(asked) > behind else None
+                return _NS(slot=1000), _NS(curve=now_at, is_cashback_coin=False, creator=Pubkey.new_unique()) if len(asked) > behind else None
 
         class _Fork:
-            def simulate_buy(self, _snapshot, *, spendable_lamports, **_kw):
+            def simulate_buy(self, _snapshot, *, spendable_lamports, min_tokens_out, **_kw):
                 if len(asked) <= behind:
                     return _NS(ok=False, error="Custom(3012)", units_consumed=0, trade=None)
-                q = quote_buy_exact_sol_in(_curve_at(48), spendable_lamports, rates)
-                return _NS(ok=True, error=None, units_consumed=90_000, trade=_NS(after=q.after, sol_amount=q.sol_into_curve, token_amount=q.tokens_out,
+                q = quote_buy_exact_sol_in(now_at, spendable_lamports, rates)
+                return _NS(ok=q.tokens_out >= min_tokens_out, error=None if q.tokens_out >= min_tokens_out else "Custom(6042)", units_consumed=90_000, trade=_NS(after=q.after, sol_amount=q.sol_into_curve, token_amount=q.tokens_out,
                                                                                 protocol_fee=q.protocol_fee, creator_fee=q.creator_fee))
 
         real_wait, _be.SLOT_S = _be.SLOT_S, 0.001
         try:
             backend = _be.SimulatedBackend(_NS(paper_buy_sim="fork", sender_tip_lamports=5_000, priority_fee_microlamports=0), None, _Keypair(), _Late(), None, _Fork(),
                                            _be.LandingModel(slots=0, jitter_slots=0.0, drop_rate=0.0))
-            fill = (await backend.buy_group(coin, Pubkey.default(), [_be.BuyRequest("Bot_14", 20_000_000, 1500)], lambda: _be.SeenState(_curve_at(48), 1000)))["Bot_14"]
+            fill = (await backend.buy_group(coin, Pubkey.default(), [_be.BuyRequest("Bot_14", 20_000_000, 1500, fresh_quote=fresh)], lambda: _be.SeenState(_curve_at(48), 990)))["Bot_14"]
         finally:
             _be.SLOT_S = real_wait
         return fill.ok, len(asked)
 
     check("launch ride: a coin the server does not know yet is asked for again for a moment instead of failing the buy",
           _aio_guard.run(_buy_newborn(0)) == (True, 1) and _aio_guard.run(_buy_newborn(2)) == (True, 3) and _aio_guard.run(_buy_newborn(99)) == (False, 6))
+    check("launch ride: snipers who bought in the same second do not make the order fail; other bots keep their limit from the price that made them buy",
+          _aio_guard.run(_buy_newborn(0, moved_to=56)) == (True, 1) and _aio_guard.run(_buy_newborn(0, moved_to=56, fresh=False)) == (False, 1))
     sale_quiet, sale_falling = _sell_through(_curve_at(88), _curve_at(80), 900), _sell_through(_curve_at(88), _curve_at(80), 1001)
     check("sales: a price the bot saw before it read the chain is not used, so a sale on a quiet coin lands",
           sale_quiet.ok and sale_quiet.chain is not None and sale_quiet.chain.slot == 1000 and sale_quiet.chain.state == _curve_at(88) and _sell_through(_curve_at(88), None, 0).ok)

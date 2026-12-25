@@ -109,6 +109,7 @@ class BuyRequest:
     key: str  # caller's id (bot id)
     spend_lamports: int
     slippage_bps: int
+    fresh_quote: bool = False  # set the limit from the price just read from the chain, not from the one that made the bot buy
 
 
 @dataclass(slots=True)
@@ -274,10 +275,18 @@ class SimulatedBackend:
         fees0 = self.cache.fees_for(state0)
         anchor = max(requests, key=lambda r: r.spend_lamports)
         min_outs = {r.key: min_out_with_slippage(quote_buy_exact_sol_in(state0, r.spend_lamports, fees0).tokens_out, r.slippage_bps) for r in requests}
+
+        def requote(curve: CurveState) -> int:
+            """A coin in its first second: snipers moved the price far past the launch before anybody could have sent an order."""
+            for r in requests:
+                if r.fresh_quote and not curve.complete:
+                    min_outs[r.key] = min_out_with_slippage(quote_buy_exact_sol_in(curve, r.spend_lamports, self.cache.fees_for(curve)).tokens_out, r.slippage_bps)
+            return min_outs[anchor.key]
+
         buyback = self.cache.buyback_recipient(int(time.time()))
         started = time.perf_counter()
         try:
-            outcome = await self._anchor_buy(target, anchor.spend_lamports, min_outs[anchor.key], buyback)
+            outcome = await self._anchor_buy(target, anchor.spend_lamports, min_outs[anchor.key], buyback, requote)
         except (RpcError, RetriesExhausted, BudgetExceeded, RuntimeError) as exc:
             return {r.key: Fill(False, False, False, f"infra: {exc}", self.mode, "BUY") for r in requests}
         rtt_ms = (time.perf_counter() - started) * 1000.0
@@ -316,7 +325,7 @@ class SimulatedBackend:
             )
         return fills
 
-    async def _anchor_buy(self, target: TradeTarget, spend: int, min_out: int, buyback: Pubkey) -> tuple[str, object, int, TradeTick | None, int, int, int]:
+    async def _anchor_buy(self, target: TradeTarget, spend: int, min_out: int, buyback: Pubkey, requote: Callable[[CurveState], int]) -> tuple[str, object, int, TradeTick | None, int, int, int]:
         """(mode, err, units, trade, cu_limit, cu_price, slot) for the anchor (largest) buy."""
         if self.mainnet_buys:
             raw, cu_limit, cu_price = await self.builder.build_buy(target, spend, min_out, buyback)
@@ -345,6 +354,8 @@ class SimulatedBackend:
                 break
             await asyncio.sleep(SLOT_S)  # a coin born a second ago: the server we asked may be a block behind the one that told us
             snapshot, decoded = await self.cache.fork_snapshot(target, self.wallet.pubkey(), buyback)
+        if decoded is not None:
+            min_out = requote(decoded.curve)
         cu_limit, cu_price = self.builder.cu_limit("buy"), self.builder.cu_price()
         result = await asyncio.to_thread(
             self.fork.simulate_buy, snapshot, target=target, wallet=self.wallet, spendable_lamports=spend, min_tokens_out=min_out,
