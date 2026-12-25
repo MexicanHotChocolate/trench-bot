@@ -1,0 +1,822 @@
+{
+ "crashes": [
+  {
+   "hour": 7.269,
+   "group": 20,
+   "wallets": 67,
+   "result": 17.62
+  },
+  {
+   "hour": 7.464,
+   "group": 0,
+   "wallets": 56,
+   "result": 16.94
+  },
+  {
+   "hour": 7.471,
+   "group": 0,
+   "wallets": 162,
+   "result": 0.8
+  },
+  {
+   "hour": 7.478,
+   "group": 0,
+   "wallets": 64,
+   "result": -0.51
+  },
+  {
+   "hour": 7.482,
+   "group": 0,
+   "wallets": 123,
+   "result": 0.24
+  },
+  {
+   "hour": 7.491,
+   "group": 0,
+   "wallets": 129,
+   "result": -0.77
+  },
+  {
+   "hour": 7.497,
+   "group": 0,
+   "wallets": 66,
+   "result": 3.46
+  },
+  {
+   "hour": 7.509,
+   "group": 0,
+   "wallets": 164,
+   "result": -0.34
+  },
+  {
+   "hour": 7.52,
+   "group": 0,
+   "wallets": 113,
+   "result": 0.62
+  },
+  {
+   "hour": 7.525,
+   "group": 0,
+   "wallets": 247,
+   "result": 5.19
+  },
+  {
+   "hour": 7.562,
+   "group": 0,
+   "wallets": 25,
+   "result": -0.13
+  },
+  {
+   "hour": 7.566,
+   "group": 0,
+   "wallets": 206,
+   "result": -2.31
+  },
+  {
+   "hour": 7.594,
+   "group": 0,
+   "wallets": 108,
+   "result": 24.43
+  },
+  {
+   "hour": 7.288,
+   "group": 21,
+   "wallets": 29,
+   "result": 6.47
+  },
+  {
+   "hour": 7.688,
+   "group": 17,
+   "wallets": 28,
+   "result": -0.43
+  },
+  {
+   "hour": 7.713,
+   "group": 17,
+   "wallets": 43,
+   "result": -0.59
+  },
+  {
+   "hour": 7.703,
+   "group": 14,
+   "wallets": 174,
+   "result": 2.73
+  },
+  {
+   "hour": 7.737,
+   "group": 14,
+   "wallets": 168,
+   "result": 1.13
+  },
+  {
+   "hour": 7.803,
+   "group": 22,
+   "wallets": 195,
+   "result": 13.39
+  },
+  {
+   "hour": 7.827,
+   "group": 14,
+   "wallets": 27,
+   "result": 0.71
+  },
+  {
+   "hour": 7.818,
+   "group": 7,
+   "wallets": 42,
+   "result": -0.29
+  },
+  {
+   "hour": 7.866,
+   "group": 7,
+   "wallets": 35,
+   "result": 0.33
+  },
+  {
+   "hour": 7.888,
+   "group": 7,
+   "wallets": 103,
+   "result": 15.4
+  },
+  {
+   "hour": 7.988,
+   "group": 7,
+   "wallets": 25,
+   "result": 17.44
+  },
+  {
+   "hour": 7.975,
+   "group": 23,
+   "wallets": 42,
+   "result": -62.97
+  },
+  {
+   "hour": 8.002,
+   "group": 7,
+   "wallets": 99,
+   "result": 0.32
+  },
+  {
+   "hour": 8.458,
+   "group": 1,
+   "wallets": 234,
+   "result": 37.25
+  },
+  {
+   "hour": 8.462,
+   "group": 1,
+   "wallets": 60,
+   "result": 13.64
+  },
+  {
+   "hour": 8.484,
+   "group": 12,
+   "wallets": 46,
+   "result": 0.77
+  },
+  {
+   "hour": 8.475,
+   "group": 1,
+   "wallets": 317,
+   "result": 12.98
+  },
+  {
+   "hour": 8.509,
+   "group": 12,
+   "wallets": 120,
+   "result": -7.08
+  },
+  {
+   "hour": 8.529,
+   "group": 12,
+   "wallets": 104,
+   "result": -0.48
+  },
+  {
+   "hour": 8.512,
+   "group": 1,
+   "wallets": 206,
+   "result": 44.42
+  },
+  {
+   "hour": 8.558,
+   "group": 1,
+   "wallets": 211,
+   "result": -0.51
+  },
+  {
+   "hour": 8.569,
+   "group": 1,
+   "wallets": 208,
+   "result": -0.28
+  },
+  {
+   "hour": 8.579,
+   "group": 1,
+   "wallets": 113,
+   "result": 28.7
+  },
+  {
+   "hour": 8.558,
+   "group": 12,
+   "wallets": 58,
+   "result": 37.88
+  },
+  {
+   "hour": 8.605,
+   "group": 1,
+   "wallets": 151,
+   "result": -0.46
+  },
+  {
+   "hour": 8.616,
+   "group": 1,
+   "wallets": 167,
+   "result": -0.82
+  },
+  {
+   "hour": 8.644,
+   "group": 8,
+   "wallets": 48,
+   "result": 2.18
+  },
+  {
+   "hour": 8.657,
+   "group": 8,
+   "wallets": 95,
+   "result": -0.65
+  },
+  {
+   "hour": 8.671,
+   "group": 8,
+   "wallets": 96,
+   "result": -0.91
+  },
+  {
+   "hour": 8.692,
+   "group": 8,
+   "wallets": 67,
+   "result": 0.28
+  },
+  {
+   "hour": 8.702,
+   "group": 8,
+   "wallets": 49,
+   "result": -0.47
+  },
+  {
+   "hour": 8.724,
+   "group": 24,
+   "wallets": 70,
+   "result": -1.06
+  },
+  {
+   "hour": 8.798,
+   "group": 9,
+   "wallets": 90,
+   "result": 2.3
+  },
+  {
+   "hour": 8.803,
+   "group": 25,
+   "wallets": 76,
+   "result": -0.29
+  },
+  {
+   "hour": 8.817,
+   "group": 9,
+   "wallets": 149,
+   "result": 7.68
+  },
+  {
+   "hour": 8.886,
+   "group": 2,
+   "wallets": 183,
+   "result": -0.36
+  },
+  {
+   "hour": 8.902,
+   "group": 2,
+   "wallets": 241,
+   "result": 23.33
+  },
+  {
+   "hour": 8.921,
+   "group": 9,
+   "wallets": 91,
+   "result": -0.25
+  },
+  {
+   "hour": 8.932,
+   "group": 2,
+   "wallets": 180,
+   "result": 31.94
+  },
+  {
+   "hour": 8.938,
+   "group": 9,
+   "wallets": 79,
+   "result": 15.94
+  },
+  {
+   "hour": 8.958,
+   "group": 2,
+   "wallets": 312,
+   "result": 25.19
+  },
+  {
+   "hour": 8.963,
+   "group": 9,
+   "wallets": 123,
+   "result": -3.62
+  },
+  {
+   "hour": 8.977,
+   "group": 2,
+   "wallets": 221,
+   "result": 3.51
+  },
+  {
+   "hour": 8.991,
+   "group": 2,
+   "wallets": 139,
+   "result": 23.79
+  },
+  {
+   "hour": 8.997,
+   "group": 2,
+   "wallets": 32,
+   "result": -0.2
+  },
+  {
+   "hour": 9.004,
+   "group": 2,
+   "wallets": 192,
+   "result": 3.59
+  },
+  {
+   "hour": 9.117,
+   "group": 10,
+   "wallets": 101,
+   "result": -0.15
+  },
+  {
+   "hour": 9.129,
+   "group": 10,
+   "wallets": 155,
+   "result": -0.01
+  },
+  {
+   "hour": 9.149,
+   "group": 10,
+   "wallets": 90,
+   "result": 24.21
+  },
+  {
+   "hour": 9.162,
+   "group": 5,
+   "wallets": 253,
+   "result": -42.47
+  },
+  {
+   "hour": 9.16,
+   "group": 10,
+   "wallets": 196,
+   "result": -1.39
+  },
+  {
+   "hour": 9.183,
+   "group": 5,
+   "wallets": 102,
+   "result": -0.33
+  },
+  {
+   "hour": 9.192,
+   "group": 5,
+   "wallets": 145,
+   "result": 1.22
+  },
+  {
+   "hour": 9.193,
+   "group": 10,
+   "wallets": 66,
+   "result": -0.21
+  },
+  {
+   "hour": 9.2,
+   "group": 15,
+   "wallets": 91,
+   "result": -9.07
+  },
+  {
+   "hour": 9.203,
+   "group": 5,
+   "wallets": 181,
+   "result": 27.42
+  },
+  {
+   "hour": 9.232,
+   "group": 5,
+   "wallets": 297,
+   "result": 25.63
+  },
+  {
+   "hour": 9.223,
+   "group": 15,
+   "wallets": 178,
+   "result": -12.33
+  },
+  {
+   "hour": 9.252,
+   "group": 5,
+   "wallets": 96,
+   "result": -0.32
+  },
+  {
+   "hour": 9.256,
+   "group": 15,
+   "wallets": 95,
+   "result": -2.78
+  },
+  {
+   "hour": 9.392,
+   "group": 18,
+   "wallets": 43,
+   "result": 22.46
+  },
+  {
+   "hour": 9.397,
+   "group": 18,
+   "wallets": 174,
+   "result": -1.15
+  },
+  {
+   "hour": 9.389,
+   "group": 4,
+   "wallets": 51,
+   "result": 0.25
+  },
+  {
+   "hour": 9.403,
+   "group": 13,
+   "wallets": 82,
+   "result": 0.67
+  },
+  {
+   "hour": 9.419,
+   "group": 4,
+   "wallets": 31,
+   "result": -0.12
+  },
+  {
+   "hour": 9.425,
+   "group": 13,
+   "wallets": 53,
+   "result": -1.37
+  },
+  {
+   "hour": 9.433,
+   "group": 13,
+   "wallets": 137,
+   "result": -1.61
+  },
+  {
+   "hour": 9.447,
+   "group": 4,
+   "wallets": 52,
+   "result": -0.23
+  },
+  {
+   "hour": 9.463,
+   "group": 13,
+   "wallets": 108,
+   "result": 0.39
+  },
+  {
+   "hour": 9.48,
+   "group": 4,
+   "wallets": 106,
+   "result": -1.49
+  },
+  {
+   "hour": 9.521,
+   "group": 16,
+   "wallets": 203,
+   "result": 16.58
+  },
+  {
+   "hour": 9.536,
+   "group": 4,
+   "wallets": 46,
+   "result": -0.27
+  },
+  {
+   "hour": 9.549,
+   "group": 16,
+   "wallets": 248,
+   "result": 15.65
+  },
+  {
+   "hour": 9.582,
+   "group": 16,
+   "wallets": 48,
+   "result": -0.26
+  },
+  {
+   "hour": 9.558,
+   "group": 4,
+   "wallets": 119,
+   "result": -0.31
+  },
+  {
+   "hour": 9.629,
+   "group": 4,
+   "wallets": 74,
+   "result": 1.58
+  },
+  {
+   "hour": 9.689,
+   "group": 11,
+   "wallets": 48,
+   "result": -0.27
+  },
+  {
+   "hour": 9.73,
+   "group": 11,
+   "wallets": 108,
+   "result": 1.74
+  },
+  {
+   "hour": 9.75,
+   "group": 11,
+   "wallets": 114,
+   "result": -9.12
+  },
+  {
+   "hour": 9.778,
+   "group": 11,
+   "wallets": 142,
+   "result": -7.28
+  },
+  {
+   "hour": 9.811,
+   "group": 11,
+   "wallets": 49,
+   "result": 1.29
+  },
+  {
+   "hour": 9.815,
+   "group": 3,
+   "wallets": 56,
+   "result": -0.04
+  },
+  {
+   "hour": 9.847,
+   "group": 26,
+   "wallets": 25,
+   "result": 5.37
+  },
+  {
+   "hour": 9.858,
+   "group": 27,
+   "wallets": 19,
+   "result": -1.06
+  },
+  {
+   "hour": 9.845,
+   "group": 3,
+   "wallets": 61,
+   "result": -0.05
+  },
+  {
+   "hour": 9.881,
+   "group": 3,
+   "wallets": 64,
+   "result": -0.33
+  },
+  {
+   "hour": 9.909,
+   "group": 28,
+   "wallets": 23,
+   "result": -0.36
+  },
+  {
+   "hour": 9.908,
+   "group": 3,
+   "wallets": 56,
+   "result": -0.28
+  },
+  {
+   "hour": 9.926,
+   "group": 3,
+   "wallets": 115,
+   "result": 16.86
+  },
+  {
+   "hour": 10.013,
+   "group": 3,
+   "wallets": 32,
+   "result": -0.14
+  },
+  {
+   "hour": 10.029,
+   "group": 3,
+   "wallets": 81,
+   "result": -0.26
+  },
+  {
+   "hour": 9.972,
+   "group": 29,
+   "wallets": 27,
+   "result": 39.25
+  },
+  {
+   "hour": 10.147,
+   "group": 3,
+   "wallets": 81,
+   "result": -0.09
+  },
+  {
+   "hour": 10.181,
+   "group": 6,
+   "wallets": 121,
+   "result": 0.82
+  },
+  {
+   "hour": 10.186,
+   "group": 6,
+   "wallets": 180,
+   "result": 1.21
+  },
+  {
+   "hour": 10.197,
+   "group": 6,
+   "wallets": 137,
+   "result": -0.48
+  },
+  {
+   "hour": 10.208,
+   "group": 6,
+   "wallets": 173,
+   "result": -0.56
+  },
+  {
+   "hour": 10.114,
+   "group": 30,
+   "wallets": 26,
+   "result": 13.31
+  },
+  {
+   "hour": 10.217,
+   "group": 6,
+   "wallets": 114,
+   "result": 5.17
+  },
+  {
+   "hour": 10.224,
+   "group": 6,
+   "wallets": 95,
+   "result": 7.11
+  },
+  {
+   "hour": 10.225,
+   "group": 19,
+   "wallets": 18,
+   "result": -0.23
+  },
+  {
+   "hour": 10.294,
+   "group": 31,
+   "wallets": 16,
+   "result": 6.78
+  },
+  {
+   "hour": 10.317,
+   "group": 32,
+   "wallets": 19,
+   "result": -0.48
+  },
+  {
+   "hour": 10.294,
+   "group": 33,
+   "wallets": 37,
+   "result": -0.12
+  },
+  {
+   "hour": 10.332,
+   "group": 34,
+   "wallets": 49,
+   "result": -8.76
+  },
+  {
+   "hour": 10.37,
+   "group": 19,
+   "wallets": 44,
+   "result": -0.25
+  },
+  {
+   "hour": 10.385,
+   "group": 35,
+   "wallets": 17,
+   "result": 15.54
+  },
+  {
+   "hour": 45.519,
+   "group": 36,
+   "wallets": 41,
+   "result": -11.86
+  }
+ ],
+ "links": 258,
+ "links_by_chance": [
+  3,
+  4,
+  1,
+  4,
+  3
+ ],
+ "groups": 37,
+ "span_minutes": 7.083333333333371,
+ "career_minutes": 4.215599999995902,
+ "shared_by_age": [
+  {
+   "minutes": [
+    0,
+    2
+   ],
+   "shared": 0.18233411414479284,
+   "pairs": 194
+  },
+  {
+   "minutes": [
+    2,
+    5
+   ],
+   "shared": 0.16489902627681238,
+   "pairs": 250
+  },
+  {
+   "minutes": [
+    5,
+    10
+   ],
+   "shared": 0.05627444196547276,
+   "pairs": 364
+  },
+  {
+   "minutes": [
+    10,
+    20
+   ],
+   "shared": 0.006074136805213985,
+   "pairs": 733
+  },
+  {
+   "minutes": [
+    20,
+    40
+   ],
+   "shared": 0.0007841657691877998,
+   "pairs": 1271
+  },
+  {
+   "minutes": [
+    40,
+    80
+   ],
+   "shared": 0.00032477343056181004,
+   "pairs": 2159
+  },
+  {
+   "minutes": [
+    80,
+    160
+   ],
+   "shared": 0.0003793489175644905,
+   "pairs": 1998
+  },
+  {
+   "minutes": [
+    160,
+    null
+   ],
+   "shared": 0.0009544692770333707,
+   "pairs": 171
+  }
+ ],
+ "median_result": -0.051777599800002204,
+ "total_result": 489.43880490745,
+ "won": 0.4793388429752066,
+ "turns": {
+  "groups with 2 or more": {
+   "both": 0.1427676894176581,
+   "chance": 0.215141724065957,
+   "p": 0.013662112629123625
+  },
+  "groups with 3 or more": {
+   "both": 0.13713212273011896,
+   "chance": 0.19085493633896894,
+   "p": 0.055981339553482175
+  }
+ }
+}

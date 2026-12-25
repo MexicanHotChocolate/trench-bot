@@ -1,0 +1,64 @@
+"""Does the alarm keep its promise over whole lives, and how many crashes does it still catch?
+
+Every newer coin with at least 15 trades, the radar looking after every trade (every third one after the 96th). Normal coins are split at random: one half
+sets the level, the other half counts the false alarms, 2,000 times. Then the harder test, a real change of time: level from the morning, checked in the
+evening of the next day.
+"""
+
+from __future__ import annotations
+
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from typing import Any
+
+import numpy as np
+
+from paper.experiments.common import SLOT_S, coins, keep
+from radar.guarantee import alarm_level, promise_kept, rings
+from radar.predict import Radar
+from radar.train import Coin
+
+PROMISES = (0.01, 0.02, 0.05, 0.1, 0.15, 0.2)
+EVENING = 1_798_150_000  # the evening recording starts after this
+
+
+def lives(part: list[Coin]) -> list[tuple[np.ndarray, np.ndarray]]:
+    radar = Radar.load()
+    return [radar.life(c["raw"]) for c in part]
+
+
+def main() -> None:
+    _, new = coins()
+    new = [c for c in new if len(c["ids"]) >= 15]
+    workers = 5
+    with ProcessPoolExecutor(workers) as pool:
+        parts = list(pool.map(lives, [new[i::workers] for i in range(workers)]))
+    life: list[Any] = [None] * len(new)
+    for i, part in enumerate(parts):
+        life[i::workers] = part
+    crash, start = np.array([c["crash"] for c in new]), np.array([c["start"] for c in new])
+    top = np.array([chance.max() for _, chance in life])
+    rows = []
+    for promise in PROMISES:
+        kept, worst = promise_kept(top[~crash], promise)
+        level = alarm_level(top[~crash], promise)
+        early = []
+        for c, (at, chance), bad in zip(new, life, crash, strict=True):
+            if bad and (chance > level).any():
+                first = int(at[np.argmax(chance > level)])
+                early.append(float((c["raw"][-1, 6] - c["raw"][first - 1, 6]) * SLOT_S))
+        rng, caught = np.random.default_rng(1), []
+        for _ in range(500):
+            half = rng.permutation(np.flatnonzero(~crash))[:(~crash).sum() // 2]
+            caught.append(rings(top[crash], alarm_level(top[half], promise)).mean())
+        rows.append({"promise": promise, "kept": kept, "kept_95": worst, "caught": float(np.mean(caught)), "level": level, "seconds_before": [float(x) for x in np.percentile(early, [10, 50, 90])] if early else None})
+        print(rows[-1])
+    morning, evening = ~crash & (start < EVENING), ~crash & (start >= EVENING)
+    shift = [{"promise": p, "false_alarms": float(rings(top[evening], alarm_level(top[morning], p)).mean())} for p in PROMISES]
+    print("level from the morning, checked in the evening:", [(s["promise"], round(s["false_alarms"], 3)) for s in shift], int(morning.sum()), int(evening.sum()))
+    keep("promise", {"normal": int((~crash).sum()), "crashes": int(crash.sum()), "rows": rows, "shift": shift, "morning": int(morning.sum()), "evening": int(evening.sum()),
+                     "alarm": {"level": Radar.load().alarm, "caught": float(rings(top[crash], Radar.load().alarm).mean()), "false": float(rings(top[~crash], Radar.load().alarm).mean())}})
+
+
+if __name__ == "__main__":
+    sys.exit(main())

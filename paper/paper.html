@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A crowd of one</title>
+<style>
+@page{size:A4;margin:19mm 20mm 18mm}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:172mm;color:#14161a;font:10.4pt/1.47 Charter,"Source Serif 4",Cambria,Georgia,serif;hyphens:auto}
+h1{font-size:23pt;line-height:1.12;margin:0 0 6px;hyphens:none}
+.sub{font-size:12.5pt;color:#444a54;margin:0 0 10px;hyphens:none}
+.who{font-size:9.6pt;color:#5d636d;margin:0 0 16px}
+h2{font-size:12.6pt;margin:17px 0 5px;break-after:avoid}
+p{margin:0 0 7.5px;text-align:justify}
+.abstract{border-top:1.4pt solid #14161a;border-bottom:.6pt solid #14161a;padding:9px 0 3px;margin-bottom:12px}
+figure{margin:11px 0 12px;break-inside:avoid}figure svg{display:block;width:100%}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.two{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+figcaption{font-size:9.1pt;line-height:1.38;color:#2c3036;margin-top:5px}
+table{border-collapse:collapse;width:100%;font-size:9.3pt;margin:7px 0 4px}th,td{padding:3px 6px;text-align:right;border-bottom:.5pt solid #cfd3d9}th{font-weight:600;border-bottom:1pt solid #14161a}th:first-child,td:first-child{text-align:left}
+ol.refs{font-size:8.9pt;line-height:1.36;padding-left:17px;margin:4px 0}ol.refs li{margin-bottom:2.5px}
+ul{margin:0 0 8px;padding-left:17px}li{margin-bottom:3.5px}
+code{font:8.9pt Consolas,monospace}
+</style>
+</head>
+<body>
+<h1>A crowd of one</h1>
+<p class="sub">Early warning for crashes on pump.fun in which hundreds of wallets are one person</p>
+<p class="who">MexicanHotChocolate, December 2026. Code, data and model: github.com/MexicanHotChocolate/trench-bot</p>
+
+<div class="abstract">
+<p><b>Summary.</b> On the memecoin launchpad pump.fun, many new coins end the same way: dozens to hundreds of wallets sell in the same block, a fifth of a second, and the price is gone before anybody can react. I recorded every trade for 233 minutes and found 121 such crashes. They come from at most 37 groups of wallets. A group is active for only 7 minutes in the typical case, and after 20 minutes its wallets are practically never seen again, so lists of known wallets are outdated almost as soon as they exist. I trained a small transformer (318,488 numbers, 100 seconds on a laptop) that sees no addresses, only how the wallets of one coin behave. On 871 newer coins it separates later crashes from other coins with a score of 0.95 after 15 trades (0.5 is guessing), ahead of a random forest, boosted trees and the best single fact at every moment tested. With an alarm level that promises at most 5% false alarms over a coin's whole life it catches 84% of the crashes, 59 seconds ahead in the typical case. I also report what did not work: the order of trades, learning from unlabelled trades, and predicting when a crash comes. Nothing here makes money.</p>
+</div>
+
+<h2>1. The question</h2>
+<p>Somebody who wants to sell a worthless coin needs a crowd. On pump.fun a crowd is cheap: one person can run hundreds of wallets, buy with all of them at random times and in random amounts, and wait for real people to join. Then all wallets sell at once. In one coin of the recordings 192 of 218 wallets sold in the same block, 21 seconds after the launch.</p>
+<p>Earlier work measured this kind of manipulation at a large scale and after the fact [1&#8211;4], or predicted fraud from the first minutes of trading [5]. I ask something narrower: can the crash be seen coming within the first trades, while it still looks like a crowd, without knowing any wallet from before? And if so, can the warning come with a guarantee?</p>
+
+<h2>2. Data</h2>
+<p>I recorded all trades of pump.fun on December 23, 2026 (7:16 to 8:05 and 8:27 to 10:27, Mountain Time) and on the evening of December 24 (21:14 to 22:18), 773,299 trades in 233 minutes. A <b>crash</b> means that at least 30 wallets sell a coin in the same block and its price falls by 40% or more in that block. There were 121, all but one of them in the morning.</p>
+<p>For the model I keep the 2,560 coins with a normal curve and at least 8 trades. 1,483 of them were recorded from their first trade, and 87 of these crashed. Wallets are replaced by numbers that only mean something inside one coin. Everything before 9:20 on December 23 is for learning (612 coins from birth, 43 crashes), everything after it for testing (871 coins, 44 crashes).</p>
+
+<h2>3. Who is behind it</h2>
+<p>For each crash I take the wallets that spent at least half of their coins on crashes. Two crashes are linked when they share at least 10% of the smaller group, at least five wallets, and far more than chance allows (hypergeometric test, p &lt; 10<sup>&#8722;9</sup>). That gives 258 links. With the same group sizes and randomly drawn wallets it's 1 to 4. The links join the 121 crashes into <b>37 groups</b>, and 104 crashes belong to the 20 groups with more than one. Asking for 5% or 20% shared wallets instead gives 37 or 39 groups.</p>
+<figure><!--people--><figcaption><b>Figure 1.</b> The 120 crashes of the morning, one row per group of wallets. Each dot is a coin. Between 8:05 and 8:27 nothing was recorded.</figcaption></figure>
+<p><b>Wallets are burned within minutes.</b> Figure 1 shows what surprised me most. From its first to its last crash a group needs 7 minutes (median of the 17 groups with three or more crashes), and never more than 20. If the same crashes were dealt out at random it would be 131 minutes, and never less than an hour in 2,000 tries. A wallet that takes part in more than one crash does so for 4 minutes in the typical case, and 9 out of 10 are done after 8 minutes. Two crashes less than two minutes apart share 18% of their wallets on average, two crashes 10 to 20 minutes apart 0.6%, and later ones less than 0.1% (Figure 2). Any blacklist has to be younger than ten minutes to be of use.</p>
+<figure><!--shared--><figcaption><b>Figure 2.</b> Share of the smaller crash's wallets that also took part in the other one, averaged over all pairs of crashes.</figcaption></figure>
+<p><b>How many people is that?</b> Somebody who changes all wallets every few minutes shows up as a new group each time, so 37 is an upper limit. At most three groups were active at the same moment, which makes three the lower limit if nobody runs two at once. There's a hint that the groups take turns: two or more are active 14% of the time, against 21% if they were placed at random (p = 0.01; p = 0.06 with only the larger groups). I can't settle it with these data.</p>
+<p><b>It rarely pays.</b> The wallets of a crash ended with a loss as often as with a profit: 48% won, the median is &#8722;0.05 SOL. The sum over all crashes is +489 SOL, and five groups hold most of it. Gafarov [3] also finds that the sign of such results is fragile. My numbers leave out wallets that cashed out before the crash, so the true profits are somewhat higher.</p>
+
+<h2>4. The model</h2>
+<p>Every trade becomes ten small whole numbers: who acts (new wallet, known wallet or creator, buying or selling), how much, how long after the trade before, the share sold, how far the coin is, its age, whether the amount is round, how many wallets it has, how many of them have sold, and the trading program. Each number picks a row from its own table and the rows are added up. Two attention layers of width 64 look back at the first 16 trades and the last 80 [10]. After every trade the net answers two questions: <i>will this coin crash?</i> and <i>does this trade's wallet belong to the person who will crash it?</i> The second one turns 43 examples into 10,385 labelled wallets.</p>
+<p>With 43 crashes it's easy to fool oneself. The older coins are cut into four blocks of time. Four nets each learn on three blocks and are judged on the fourth. A linear formula on 15 totals (wallets, sellers, SOL, speed) is treated the same way, and how much nets and formula count is fitted on those held-out answers only (0.955 and 0.943 alone, 0.963 together). About 20 variants of size, training time and inputs were compared on the older coins. Everything is written in plain NumPy, and the gradients are checked against numerical ones.</p>
+
+<h2>5. How good it is</h2>
+<figure><!--scores--><figcaption><b>Figure 3.</b> Scores on 871 newer coins: the chance that a coin that will crash gets a higher number than one that won't. Lines show one standard error. All methods learned from the same older coins.</figcaption></figure>
+<p>After 15 trades the radar scores 0.952. The best single fact, how much the creator bought, reaches 0.914, a random forest 0.896 and boosted trees 0.889 (Figure 3). When the coins are drawn again 500 times, the radar stays ahead of the boosted trees and of the single fact in at least 99% of the draws at each of the five moments. This differs from what Bartnicki and Chudziak report for Ethereum [6], where trees win against a transformer. The formula alone is about as good as the nets alone, so much of the lead comes from having both.</p>
+<p>The bot I built this for used to compare a coin's wallets with those of earlier crashes. After 15 trades that finds 52% of the coming crashes and wrongly blocks 23% of the other coins. At the same rate of false alarms the radar finds 93%.</p>
+<p>The answers about single wallets are rougher. In the last moment before a crash, 86% of the wallets it marks really belong to the person (72% would be right by marking everybody), and it finds 47% of them.</p>
+
+<h2>6. An alarm that keeps a promise</h2>
+<p>A level that is right for one look is wrong for an alarm. The radar looks after every trade, and a coin that's checked 300 times has 300 chances for a false alarm. So I set the level on whole lives. For normal coins the model hasn't learned from, take the highest number each one ever reached, and put the level at the value that all but 5% stay below (with the usual correction for small samples [12]). If the next normal coin is like these, the chance that it <i>ever</i> sets off the alarm is at most 5%, whatever the model is worth.</p>
+<figure><div class="two"><!--promise--></div><figcaption><b>Figure 4.</b> Left: promised and measured false alarms over a coin's whole life. Red: level from one random half of 628 normal coins, measured on the other half, 2,000 rounds. Blue: level from the morning, measured on the evening of the next day. Right: share of the 44 crashes that set off the alarm in time.</figcaption></figure>
+<p>For a promise of 5% the measured rate is 4.6%, and 84% of the crashes are caught, 59 seconds ahead in the typical case (10% to 90%: 15 to 121 seconds). For 10% it's 93%. The promise only holds while the market stays the same. The level from the morning gave fewer false alarms than promised on the next evening, but there's no guarantee for the direction. Stricter versions that hold at any moment exist [8].</p>
+
+<h2>7. Five good ideas that did not work</h2>
+<ul>
+<li><b>Trades as a language.</b> I expected the order of trades to matter like the order of words. Shuffling them leaves the nets' score where it was (0.927 instead of 0.921). What counts are the amounts (hiding them costs 0.046) and the speed (0.020).</li>
+<li><b>Learning without labels first.</b> Guessing the next trade before learning about crashes helps large market models [7]. Here it changes nothing (0.953 with and without it, two runs each).</li>
+<li><b>Discovering the fake wallets alone.</b> A model trained on board-game moves builds an inner picture of the board [9]. I looked for the same: a net that only learned to guess trades, and a linear probe that searches its inner state for the fake wallets. The probe does no better than on the bare inputs (0.953 and 0.955 over all coins, 0.63 and 0.70 inside a coin). The knowledge only appears when it's taught.</li>
+<li><b>Knowing when.</b> Among coins that will crash, is it less than 10 or more than 20 seconds away? With the true answer of who owns which wallet a forest reaches 0.73 on older and 0.76 on newer coins, mostly because the crash comes when other people stop buying. With the radar's own guesses it's 0.53 and 0.60, worse than without any wallet information.</li>
+<li><b>Making money.</b> Somebody who held a coin and left at the alarm ended at +5% on the crash coins with an alarm, instead of &#8722;41%. But over all newer coins it's &#8722;7% either way. Coins with an alarm even rose more at first, since the person behind them pushes the price up.</li>
+</ul>
+<figure><!--probe--><figcaption><b>Figure 5.</b> A linear probe looks for the wallets of the person behind a crash. Red: inside a single crash coin. Blue: over all coins, which is easier because the coin as a whole gives a lot away. Only learning to guess trades adds nothing to the bare numbers. Mean of eight runs with one standard error over the four blocks.</figcaption></figure>
+
+<h2>8. More data beats more size</h2>
+<figure><div class="three"><!--scaling--></div><figcaption><b>Figure 6.</b> Left and middle: loss for guessing the next trade on coins the net never saw, by the size of the net and by the number of trades to learn from (one run each). Right: crash score of single nets on held-out blocks (mean of eight runs).</figcaption></figure>
+<p>For guessing the next trade, doubling the size lowers the loss by 0.05 on average and stops helping at 82,000 numbers. Doubling the data lowers it by 0.15, with no end in sight for the larger net. The crash score behaves the same way: 0.938, 0.949 and 0.946 for nets of 24,000, 82,000 and 294,000 numbers. As with large language models [11], size only pays with the data to match. The bot therefore keeps the trades of every coin it watches, without addresses, trains a new radar when 40 more crashes have come together, and only switches if the new one wins on the newest coins, which neither has seen. Played through with these recordings, one such round lifts the score on the newest 21 crashes from 0.917 to 0.935.</p>
+
+<h2>9. Limits</h2>
+<p>The test rests on 44 crashes, and 43 of them happened within the hour after the ones it learned from. Whether it works next week is open. I used the newer coins twice, once for a smaller first version (0.950, 0.949, 0.953, 0.876 and 0.919 at the five moments) and once for this one (0.952, 0.957, 0.960, 0.896 and 0.927), so a small part of the gain could be luck. That a group of wallets is one person is a conclusion from their timing, not something I can prove. "Normal" only means that no such crash was recorded. And whoever reads this can change their behaviour.</p>
+
+<h2>10. Related work</h2>
+<p>Szwajcok et al. describe coordinated selling and other manipulations over 15 million pump.fun coins [1]. Gafarov finds 23,710 wallet groups in 88 hours of trades and transfers and shows that following them loses money [2]. Hu et al. publish traces of 41,000 launches with linked accounts [4]. Li et al. predict fraud from the first five minutes [5]. As far as their abstracts say, none of them predicts single-block crashes in advance from behaviour alone, or gives a guarantee on false alarms over a coin's life. I read the abstracts, not the full papers, so I may have missed something.</p>
+
+<h2>Reproduce it</h2>
+<p>The coins, the trained model and all experiments are in the repository. <code>python -m radar.train --judge</code> trains the model and prints the scores behind Figure 3, the scripts in <code>paper/experiments</code> do the rest, and <code>python -m paper.build</code> draws this paper. Only section 3 needs the original recordings, because it needs wallet addresses, which I don't publish.</p>
+<p>I built this with an AI assistant (Claude), which wrote most of the code and text and ran the experiments.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li>N. Szwajcok, T. Tsuchiya, E. Liu, K. Soska, M. Payer, N. Christin. Meme Coin Factories: Uncovering Large-Scale Manipulations on pump.fun. CCS 2026, arXiv:2609.10246.</li>
+<li>F. Gafarov. Early-Buyer Groups and Fast-Wallet Teams on a Bonding-Curve Launchpad: A Prospective Measurement Study of pump.fun on Solana. arXiv:2610.39458, 2026.</li>
+<li>F. Gafarov. Serial Rug-Pull-Like Exits on Pump.fun: Team-Level Evidence and Its Sensitivity to Team Construction. arXiv:2610.41597, 2026.</li>
+<li>S. Hu, S. F. Tekin, Y. Xu, L. Liu. MELT: A Behavioral Trace Dataset for High-Risk Memecoin Launch Detection. arXiv:2602.13480, 2026.</li>
+<li>J. Li, P. Kuznetsov, Y. Yanovich, K. Nott-Whaley, I. Vodolazov. Catching the Rug: Early Prediction of Fraudulent Memecoins on Solana via Machine Learning. arXiv:2608.20271, 2026.</li>
+<li>M. Bartnicki, J. A. Chudziak. Modeling Decisions in Blockchain Analytics: A Leakage-Aware Evaluation of Tree-Based vs. Sequential Models. arXiv:2607.27350, 2026.</li>
+<li>F. Acero. What Do Foundation Models for Market Microstructure Learn? A Controlled Study with Synthetic Limit Order Books. arXiv:2610.20104, 2026.</li>
+<li>K. E. Scharfstein, A. K. Kuchibhotla. Time-uniform conformal and PAC prediction. arXiv:2602.06297, 2026.</li>
+<li>K. Li et al. Emergent World Representations: Exploring a Sequence Model Trained on a Synthetic Task. arXiv:2210.13382, 2022.</li>
+<li>A. Vaswani et al. Attention Is All You Need. NeurIPS 2017, arXiv:1706.03762.</li>
+<li>J. Kaplan et al. Scaling Laws for Neural Language Models. arXiv:2001.08361, 2020.</li>
+<li>V. Vovk, A. Gammerman, G. Shafer. Algorithmic Learning in a Random World. Springer, 2005.</li>
+</ol>
+</body>
+</html>

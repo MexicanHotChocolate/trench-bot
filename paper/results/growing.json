@@ -1,0 +1,12 @@
+{
+ "ts": 1798189831,
+ "coins": 1048,
+ "crashes": 98,
+ "tested_on": 21,
+ "old": 0.9175,
+ "new": 0.9348,
+ "sure": 0.99,
+ "used": true,
+ "until": 1798176688,
+ "took_s": 204
+}

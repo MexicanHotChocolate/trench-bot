@@ -1,0 +1,124 @@
+{
+ "size": [
+  {
+   "width": 8,
+   "layers": 1,
+   "share": 1.0,
+   "numbers": 2584,
+   "trades": 135891,
+   "loss": 5.074
+  },
+  {
+   "width": 16,
+   "layers": 2,
+   "share": 1.0,
+   "numbers": 8264,
+   "trades": 135891,
+   "loss": 4.9131
+  },
+  {
+   "width": 32,
+   "layers": 2,
+   "share": 1.0,
+   "numbers": 24680,
+   "trades": 135891,
+   "loss": 4.7754
+  },
+  {
+   "width": 64,
+   "layers": 2,
+   "share": 1.0,
+   "numbers": 82088,
+   "trades": 135891,
+   "loss": 4.7281
+  },
+  {
+   "width": 128,
+   "layers": 2,
+   "share": 1.0,
+   "numbers": 295208,
+   "trades": 135891,
+   "loss": 4.7697
+  }
+ ],
+ "data": [
+  {
+   "width": 16,
+   "layers": 2,
+   "share": 1.0,
+   "numbers": 8264,
+   "trades": 135891,
+   "loss": 4.9131
+  },
+  {
+   "width": 64,
+   "layers": 2,
+   "share": 1.0,
+   "numbers": 82088,
+   "trades": 135891,
+   "loss": 4.7281
+  },
+  {
+   "width": 16,
+   "layers": 2,
+   "share": 0.125,
+   "numbers": 8264,
+   "trades": 12093,
+   "loss": 5.1931
+  },
+  {
+   "width": 16,
+   "layers": 2,
+   "share": 0.25,
+   "numbers": 8264,
+   "trades": 26195,
+   "loss": 5.0271
+  },
+  {
+   "width": 64,
+   "layers": 2,
+   "share": 0.5,
+   "numbers": 82088,
+   "trades": 63405,
+   "loss": 4.8807
+  },
+  {
+   "width": 64,
+   "layers": 2,
+   "share": 0.25,
+   "numbers": 82088,
+   "trades": 26195,
+   "loss": 5.0423
+  },
+  {
+   "width": 64,
+   "layers": 2,
+   "share": 0.125,
+   "numbers": 82088,
+   "trades": 12093,
+   "loss": 5.253
+  },
+  {
+   "width": 16,
+   "layers": 2,
+   "share": 0.5,
+   "numbers": 8264,
+   "trades": 63405,
+   "loss": 4.9407
+  }
+ ],
+ "crash": [
+  {
+   "numbers": 24459,
+   "score": 0.9377517457684534
+  },
+  {
+   "numbers": 81611,
+   "score": 0.9489313151514333
+  },
+  {
+   "numbers": 294219,
+   "score": 0.9457698689514192
+  }
+ ]
+}
