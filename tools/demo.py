@@ -14,6 +14,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 import webbrowser
 from collections import defaultdict
 from datetime import datetime
@@ -85,6 +86,8 @@ def main() -> None:
     from ui.desktop_api import DesktopApi
 
     player = Player().start()
+    while not player.screen:  # until there is something to see
+        time.sleep(0.2)
 
     class DemoApi(DesktopApi):
         def radar(self) -> dict:
@@ -93,7 +96,7 @@ def main() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(DemoApi(), False))
     print(f"Demo with {count:,} recorded paper trades: http://127.0.0.1:{PORT}/  (Ctrl+C to stop)", flush=True)
     if "--no-open" not in sys.argv:
-        webbrowser.open(f"http://127.0.0.1:{PORT}/")
+        webbrowser.open(f"http://127.0.0.1:{PORT}/#radar")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

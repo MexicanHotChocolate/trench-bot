@@ -71,7 +71,7 @@ def picture(coin: dict[str, Any]) -> str:
         dots.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{r:.1f}" {name}/>')
     steps = "".join(f"@keyframes n{n}{{0%,{n}%{{opacity:0}}{n + 1}%,100%{{opacity:1}}}}" for n in range(1, 42))
     share = f"{len(crew & set(first))} of these {len(first)} wallets"  # (a few more came in with the crash itself)
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" role="img" aria-label="{share} belong to one person">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" role="img" aria-label="{share} sold at once, most likely one person">
 <style>
 text{{font-family:"Space Grotesk",Inter,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:700;fill:#0b0b0b}}
 circle{{fill:#0b0b0b}}
@@ -88,7 +88,7 @@ circle{{fill:#0b0b0b}}
 {"".join(dots)}
 <g class="one"><circle cx="640" cy="236" r="104" style="fill:#e0230f"/><text x="640" y="240" text-anchor="middle" font-size="42" style="fill:#fff">1 person</text><text x="640" y="272" text-anchor="middle" font-size="21" style="fill:#fff">{len(crew & set(first))} wallets</text></g>
 <text class="a" x="640" y="484" text-anchor="middle" font-size="34">{len(first)} wallets buy a brand new coin.</text>
-<text class="b" x="640" y="484" text-anchor="middle" font-size="34">{share} were one person.</text>
+<text class="b" x="640" y="484" text-anchor="middle" font-size="34">{share} sold at once. Most likely one person.</text>
 </svg>
 """
 

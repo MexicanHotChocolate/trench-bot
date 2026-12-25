@@ -2,14 +2,45 @@
 
 ![218 wallets buy a brand new coin. 186 of them sell in the same moment, most likely one person](radar/crash.svg)
 
-**Know if a crowd is real before it crashes.** That's a real coin. 186 of its 218 wallets sold in the same fifth of a second, 21 seconds after the launch. A small AI model in this repo gave it a 77% chance of a crash after 40 trades and had already marked more than 150 of those wallets. It had never seen that coin.
+**Know if a crowd is real before it crashes.** That's a real coin. 186 of its 218 wallets sold in the same fifth of a second, 21 seconds after the launch. A small AI model in this repo gave it a 77% chance of a crash after 40 trades, about 4 seconds in. When the crash came, it had marked more than 150 of those wallets. It had never seen that coin.
 
 - **Play against it:** download [`radar/index.html`](radar/index.html) and open it in your browser. Ten real coins, you guess, then the model guesses. It runs right in the page
 - **Ask it about any coin:** `python -m radar.check COIN_ADDRESS`
 - **Watch it work:** `python -m tools.demo` opens the app without any keys and plays recorded coins through the radar. With the bot running you see every new coin on pump.fun live
 - **Read how it works:** [the paper](paper/a_crowd_of_one.pdf), with the theory, the proofs, where it fails and what didn't work
+- **Check me later:** on the morning of December 25 I froze the model and wrote down [five predictions](paper/predictions.md) about coins launched after noon. If one turns out wrong, it stays there as wrong
 
-## What this is
+## The crash radar
+
+I wanted to know if a crowd is real before it's too late. So the bot has its own AI model that watches how the wallets of a new coin behave and answers two questions after every trade: will one person crash this coin, and is this wallet one of theirs? It never sees a wallet address. It's four small transformers plus one simple formula, 318,488 numbers together, written in plain NumPy without PyTorch. It trains in 100 seconds on a laptop without a graphics card.
+
+I kept 871 newer coins away from it, and 44 of them crashed. 43 of those came within about an hour after the coins it learned from, so whether it works next week is open:
+
+| After a coin's first 15 trades | Score (0.5 is guessing, 1 is perfect) |
+|---|---|
+| **The radar, 318,488 numbers** | **0.95** |
+| **Simple counting, 113 numbers** | **0.95** |
+| Boosted trees | 0.93 |
+| How much the creator bought, nothing else | 0.91 |
+
+- **It warns in time.** The alarm rang in 37 of the 44 crashes, typically 59 seconds before. A rule in one line, "the creator bought 16 to 25 SOL", also catches 37, but it's wrong on 11% of the normal coins. The alarm is set so that on average at most 5% of normal coins like the recorded ones ever set it off
+- **That promise only holds while the market stays the same.** Set on a quiet evening and used on a busy morning, 5% became 16%. So the bot sets it again every time it learns
+- **It knows recipes better than people.** The 44 crashes come from groups of wallets that aren't in the training (99% of the wallets are new), but only 7 followed a new recipe (how much, how fast), and of those it caught 2
+- **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one wins on the newest coins. Played through with my recordings, one round took it from 0.917 to 0.935
+- **It doesn't make money.** Over all coins, leaving at the alarm or staying both lost 7%. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
+
+**What I found out about these crashes** (121 in less than four hours):
+
+- **The wallets are burned within minutes.** Of 6,578 wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did. So a blacklist only helps for about ten minutes
+- **It's a poor business.** The curve pays what other people put in, minus what their coins are still worth, minus fees. In 64% of the crashes hardly anybody else had come, and by most ways of counting the typical one earned about nothing
+- **In a real crowd, people come back.** After 60 trades at least two wallets had bought again in 73% of the normal coins, but in only 2% of the crash coins. You can check that yourself
+- **A hundred numbers are almost enough.** I found no sign that the order of the trades matters. If it doesn't, counting is provably enough (the proof is in the paper). The big model only pulls ahead later, after 60 trades it's 0.96 against 0.94
+
+How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
+
+![The radar screen of the app: a list of coins with their chance of a crash. Seven of eight crashes were warned about, typically 44 seconds before](images/radar.png)
+
+## The bot it comes from
 
 A bot that paper trades brand new Solana memecoins and teaches itself which rules work. **It only does fake trades.** There's no code in here that can send a real one.
 
@@ -54,7 +85,7 @@ python -m tools.report
 
 ## Why it loses, and what I changed
 
-In December I recorded every trade on pump.fun for three hours (420,000 trades, 4,600 new coins) to find out.
+In December I recorded every trade on pump.fun for three hours (420,000 trades, 4,600 new coins) to find out. The recordings aren't in here, because they're full of wallet addresses.
 
 **Buying these coins is a losing game on average.** I took 24,537 moments from 375 coins and checked what happened to someone who bought right then. After fees they were down 4% after 15 seconds and 10% after two minutes. A model that learned on half of the coins couldn't find the good moments in the other half. Buying every coin at launch lost 5 to 10%, and coins that made it to the exchange were down 27% five minutes later. So there's no magic entry rule, and I stopped looking for one.
 
@@ -69,42 +100,7 @@ What the bot does now:
 - **Selling works.** Sales used to fail because the bot compared them to an old price
 - **It notices when your internet is too slow.** Then it stops buying and gives the line a rest, instead of trading on prices from half a minute ago
 
-**The one thing that looked good: launch rides.** Sometimes a creator buys a lot of their own coin in the launch itself. The price runs for about half a minute, then it crashes. I tested buying about a second after the launch and selling 30 seconds later:
-
-- When the creator put in 17+ SOL, that made 15% a ride on average (170 launches, 36% won)
-- But most of it came from one person who put in exactly 19.98 SOL every time. 7 of their 13 coins went up more than 4x in half a minute. People who always used 9.00 or 14.81 SOL lost every time
-
-So the amount is like a fingerprint. The bot now writes down what every launch would have made, by the exact amount, and one bot only rides amounts that paid in their last launches. On my recording that would have been 12 rides at +139% on average, half of them won. But that's one person on one morning. Since I wrote the 17+ SOL rule down, 7 new launches fit it and 6 of them lost, about -20% on average. **So right now it looks more like luck than like a real edge.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
-
-## The crash radar
-
-I wanted to know if a crowd is real before it's too late. So the bot has its own AI model that watches how the wallets of a new coin behave and answers two questions after every trade: will one person crash this coin, and is this wallet one of theirs? It never sees a wallet address. It's four small transformers plus one simple formula, 318,488 numbers together, written in plain NumPy without PyTorch. It trains in 100 seconds on a laptop without a graphics card.
-
-I kept 871 newer coins away from it, and 44 of them crashed:
-
-| After a coin's first 15 trades | Score (0.5 is guessing, 1 is perfect) |
-|---|---|
-| **The radar** | **0.95** |
-| Boosted trees | 0.93 |
-| Random forest | 0.92 |
-| How much the creator bought, nothing else | 0.91 |
-
-- **It warns in time.** The alarm rang in 37 of the 44 crashes, typically 59 seconds before. It's set so that on average at most 5% of normal coins like the recorded ones ever set it off
-- **That promise only holds while the market stays the same.** Set on a quiet evening and used on a busy morning, 5% became 16%. So the bot sets it again every time it learns
-- **It knows recipes better than people.** The 44 crashes come from groups of wallets that aren't in the training (99% of the wallets are new), but only 7 followed a new recipe (how much, how fast), and of those it caught 2
-- **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one wins on the newest coins. Played through with my recordings, one round took it from 0.917 to 0.935
-- **It doesn't make money.** Over all coins, leaving at the alarm or staying both lost 7%. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
-
-**What I found out about these crashes** (121 in less than four hours):
-
-- **The wallets are burned within minutes.** Of 6,578 wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did. So a blacklist only helps for about ten minutes
-- **It's a poor business.** The curve pays what other people put in, minus what their coins are still worth, minus fees. In 64% of the crashes hardly anybody else had come, and by most ways of counting the typical one earned about nothing
-- **In a real crowd, people come back.** After 60 trades at least two wallets had bought again in 73% of the normal coins, but in only 2% of the crash coins. You can check that yourself
-- **A hundred numbers are almost enough.** I found no sign that the order of the trades matters. If it doesn't, simple counting is provably enough, and it comes close to the big model. The proof is in the paper
-
-Before new coins existed I wrote down [what has to come true](paper/predictions.md) if all of this is right. How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
-
-![The radar screen of the app: a list of coins with their chance of a crash. Seven of eight crashes were warned about, typically 44 seconds before](images/radar.png)
+**Launch rides looked good for one morning.** When a creator bought 17+ SOL of their own coin in the launch, buying a second later and selling 30 seconds after that made money in my recording, mostly because of one person. Since I wrote that rule down, 7 new launches fit it and 6 of them lost. **So right now it looks more like luck than like a real edge.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
 
 ## Try it without any keys
 

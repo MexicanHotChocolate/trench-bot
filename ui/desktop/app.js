@@ -1232,8 +1232,11 @@ function radarState(c) {
   return `<span class="badge off">Watching</span>${c.holes ? sub("trades were missed") : isNum(c.rang_s) ? sub(`calmer, rang ${dur(c.rang_s)} ago`) : ""}`;
 }
 
+// Right before the crash the chance often sinks again, and next to "warned" that looks like a mistake
+const radarChance = (c) => (c.state === "crashed" && isNum(c.highest) ? c.highest : c.chance);
+
 function radarSuspects(c) {
-  if (!isNum(c.suspects)) return `<span class="faint">${DASH}</span>`;
+  if (!c.suspects) return `<span class="faint">${isNum(c.suspects) ? "none" : DASH}</span>`;
   return `${num(c.suspects)}<span class="sub">${isNum(c.right) ? `${num(c.right)} sold in it` : `of ${num(c.wallets)}`}</span>`;
 }
 
@@ -1289,8 +1292,8 @@ function renderRadar() {
     : state.radarOrder === "newest" ? s.coins.filter((c) => !over(c)).sort((a, b) => a.age_s - b.age_s) : s.coins;
   put($("#radar-table"), coins.length ? table("radar", [
     { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol)}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
-    { key: "chance", label: "Chance of a crash", title: "The thin line is the alarm level", render: (c) => (isNum(c.chance)
-      ? `<span class="progress-cell">${bar(c.chance / 100, c.chance > s.alarm ? "neg" : "", s.alarm / 100)}<span class="num">${pct(c.chance, { signed: false, digits: 0 })}</span></span>`
+    { key: "chance", label: "Chance of a crash", title: "The thin line is the alarm level. For a crashed coin this is the highest it ever was", render: (c) => (isNum(radarChance(c))
+      ? `<span class="progress-cell">${bar(radarChance(c) / 100, radarChance(c) > s.alarm ? "neg" : "", s.alarm / 100)}<span class="num">${pct(radarChance(c), { signed: false, digits: 0 })}</span></span>`
       : `<span class="faint">${c.holes ? "Cannot say" : c.trades < 8 ? "Too few trades" : "Not looked yet"}</span>`) },
     { key: "state", label: "State", render: radarState },
     { key: "suspects", label: "Suspected wallets", num: true, title: "Wallets that probably belong to the same person. Looked up once a coin rings.", render: radarSuspects },

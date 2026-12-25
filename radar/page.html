@@ -236,7 +236,7 @@ const finish = () => {
   const who = you ? radar ? 'You were both right.' : 'You were right, the radar was wrong.' : radar ? 'The radar was right, you were wrong.' : 'You were both wrong.';
   if (S.crash) {
     const rang = alarm === null ? 0 : (slots - S.ev.slice(0, alarm).reduce((a, e) => a + e[2], 0)) * SLOT, early = rang < 1 ? '' : verdict.fake ? ` The alarm first rang about ${secs(rang)} seconds before.` : ` The alarm did ring later, about ${secs(rang)} seconds before.`;
-    say(`${S.crew.length} wallets sold at once. That was one person.`, `All in the same fifth of a second, and ${pct(1 - S.end / S.ev[at - 1][6])} of the price is gone.${hit > 9 ? ` The radar had already marked ${hit} of them.` : ''}${early} ${who}`);
+    say(`${S.crew.length} wallets sold at once. Most likely one person.`, `All in the same fifth of a second, and ${pct(1 - S.end / S.ev[at - 1][6])} of the price is gone.${hit > 9 ? ` The radar had already marked ${hit} of them.` : ''}${early} ${who}`);
   } else if (S.rush >= CRASH) say('Close, but not a crash by my rule.', `That takes ${CRASH} wallets and 40% of the price in one block. Here ${S.rush} wallets did sell in the same fifth of a second, but the price had already fallen ${pct(S.fell)} by then. So it counts as no crash. ${who}`);
   else say('No crash here.', `${S.wallets} wallets came and went, and never more than ${S.rush} of them sold in the same fifth of a second.${S.lost > .4 ? ` The price still lost ${pct(S.lost)} from its top, but bit by bit.` : ''} ${who}`);
   if (!you) { // the one rule that helps most, and whether it would have helped here
