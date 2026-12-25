@@ -29,6 +29,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from solders.account import Account
 from solders.keypair import Keypair
 from solders.message import MessageV0
 from solders.pubkey import Pubkey
@@ -36,13 +37,13 @@ from solders.transaction import VersionedTransaction
 
 from chain.constants import DEFAULT_PUBKEY, SENDER_TIP_ACCOUNTS
 from chain.pump_ix import TradeTarget, buy_exact_sol_in_v3, sell_v3
-from chain.pump_state import TradeTick, pump_codec
+from chain.pump_state import TradeTick, curve_data_with, pump_codec
 from chain.token_accounts import compute_budget, priority_fee_lamports, tip
 from config import Settings
 from execution.blockhash import BlockhashCache
 from execution.chain_cache import ChainCache, ata_rent_lamports
 from execution.litesvm_sim import CurveForkSimulator, ForkSnapshot
-from math_engine.bonding_curve import CurveState, FeeBps, min_out_with_slippage, quote_buy_exact_sol_in, quote_sell, state_before_trade
+from math_engine.bonding_curve import CurveState, FeeBps, min_out_with_slippage, quote_buy_exact_sol_in, quote_sell, state_before_trade, with_held
 from net.retry import RetriesExhausted
 from rpc.budget import BudgetExceeded
 from rpc.helius_client import RpcError, SolanaRpc
@@ -154,6 +155,15 @@ def _error_name(err: object) -> str:
 
 def _first_trade(logs: Sequence[str]) -> TradeTick | None:
     return next((TradeTick.from_event(e) for name, e in pump_codec().decode_log_events(logs) if name == "TradeEvent"), None)
+
+
+def _fork_with(snapshot: ForkSnapshot, curve: Pubkey, state: CurveState, *, paid_in: int) -> ForkSnapshot:
+    """The same moment on the chain, with a paper position's money and tokens in the coin's curve."""
+    account = snapshot.accounts.get(curve)
+    if account is None or paid_in <= 0:
+        return snapshot
+    changed = Account(account.lamports + paid_in, curve_data_with(bytes(account.data), state), account.owner, account.executable, account.rent_epoch)
+    return ForkSnapshot({**snapshot.accounts, curve: changed}, snapshot.slot, snapshot.unix_timestamp)
 
 
 class _TxBuilder:
@@ -390,7 +400,9 @@ class SimulatedBackend:
         close_account: bool,
         emergency: bool,
         state_now: StateProvider,
+        held: int = 0,
     ) -> Fill:
+        """``held``: all tokens of this paper position. The real curve never saw it being bought, so it is put in first (bonding_curve.with_held)."""
         await self.cache.refresh_static()
         if not self.cache.elfs:
             await self.cache.load_programs()
@@ -403,10 +415,12 @@ class SimulatedBackend:
             return Fill(False, False, False, f"infra: {exc}", "litesvm_fork", "SELL")
         if decoded is None:
             return Fill(False, False, False, "curve_missing", "litesvm_fork", "SELL")
-        state0 = decoded.curve
-        chain = SeenState(state0, snapshot.slot)
-        if state0.complete:
+        held = max(held, tokens)
+        chain = SeenState(decoded.curve, snapshot.slot)
+        if decoded.curve.complete:
             return Fill(False, False, False, "curve_complete", "litesvm_fork", "SELL", chain=chain)
+        state0 = with_held(decoded.curve, held)
+        snapshot = _fork_with(snapshot, target.bonding_curve, state0, paid_in=state0.real_sol_reserves - decoded.curve.real_sol_reserves)
         fees0 = curve_fees(self.cache.fees_for(state0), decoded)
         min_out = min_out_with_slippage(quote_sell(state0, tokens, fees0).net_sol, slippage_bps)
         cu_limit, cu_price = self.builder.cu_limit("sell", emergency), self.builder.cu_price(emergency)
@@ -437,7 +451,8 @@ class SimulatedBackend:
         common["landing_ms"] = delay * 1000.0
         if self.landing.dropped(self._rng):
             return Fill(False, False, True, "dropped_in_transit", **common)
-        state1 = newest(state_now(), SeenState(pre_fork, snapshot.slot))
+        seen = state_now()
+        state1 = with_held(seen.state, held) if seen is not None and seen.slot >= snapshot.slot else pre_fork
         if state1.complete:
             return Fill(False, True, False, "curve_completed_before_landing", tx_fee=tx_fee, **common)
         at_fork = quote_sell(pre_fork, tokens, fees0)

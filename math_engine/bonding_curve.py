@@ -212,6 +212,24 @@ def quote_sell(state: CurveState, token_amount: int, fees: FeeBps) -> SellQuote:
     return SellQuote(gross, protocol_fee, creator_fee, net, _impact(state, after), after)
 
 
+def with_held(state: CurveState, tokens: int) -> CurveState:
+    """The curve as it would be if a paper position of ``tokens`` had really been bought: they are out of it and what they cost is in it.
+
+    Matters when everybody else has left. The real curve is empty then and a paper sale would get nothing for tokens that, in reality, could still
+    be sold for about what the coin cost at its launch."""
+    left = state.virtual_token_reserves - tokens
+    if tokens <= 0 or state.complete or left <= 0:
+        return state
+    paid_in = state.virtual_token_reserves * state.virtual_sol_reserves // left - state.virtual_sol_reserves
+    return replace(
+        state,
+        virtual_token_reserves=left,
+        virtual_sol_reserves=state.virtual_sol_reserves + paid_in,
+        real_token_reserves=max(0, state.real_token_reserves - tokens),
+        real_sol_reserves=state.real_sol_reserves + paid_in,
+    )
+
+
 def min_out_with_slippage(expected: int, slippage_bps: int) -> int:
     """Lower bound passed on-chain (``min_tokens_out`` / ``min_sol_output``)."""
     return expected * (BPS - slippage_bps) // BPS

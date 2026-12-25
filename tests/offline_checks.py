@@ -84,6 +84,7 @@ def main() -> int:
         progress_pct,
         quote_buy_exact_sol_in,
         quote_sell,
+        with_held,
     )
 
     fresh = CurveState(1_073_000_000_000_000, 30_000_000_000, 793_100_000_000_000, 0, 1_000_000_000_000_000)
@@ -287,6 +288,14 @@ def main() -> int:
     check("evolution gives freshly retrained bots a chance (protected bots are not culled)", not set(kept.culled) & {g.bot_id for g in losers})
     from trainer.paper_ledger import stake_tier
 
+    from trainer.training import TrainingCoordinator as _Coach
+
+    coach_asked: list[str] = []
+    big_loss_coach = object.__new__(_Coach)
+    big_loss_coach._last_done, big_loss_coach.request = {}, lambda kind, bot_id, _why: coach_asked.append(f"{kind} {bot_id}")
+    big_loss_coach.on_closed_trade("Bot_01", -40, 100, "final_stretch")
+    big_loss_coach.on_closed_trade("Bot_14", -65, 100, "launch_ride")
+    check("training: one big loss sends a bot to training, but not a launch rider, for whom that is a normal day", coach_asked == ["big_loss Bot_01"])
     check("money follows results: star, normal, weak and drainer tiers from the live record",
           stake_tier(42, 0.21, 1.43) == "star" and stake_tier(114, 0.04, 1.04) == "normal" and stake_tier(26, -0.12, 0.17) == "weak"
           and stake_tier(52, -0.42, 0.58) == "drainer" and stake_tier(4, -0.3, 0.1) == "normal" and stake_tier(12, -0.2, 0.5) == "weak")
@@ -1028,7 +1037,7 @@ def main() -> int:
 
     def _buy_with(changes: dict[str, object], holders: list[dict[str, str]] | None, state: object,
                   tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None, key: bool = True,
-                  proven: bool = False, strategy: str = "final_stretch") -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+                  proven: bool = False, strategy: str = "final_stretch", names: tuple[str, ...] = ("Bot_01",)) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
         """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
         bought: list[str] = []
         skips: list[tuple[str, dict]] = []
@@ -1056,7 +1065,7 @@ def main() -> int:
         eng = object.__new__(_Engine)
         eng.paused = eng.safe_mode = eng.wallet_training = False
         eng.paper, eng.rpc, eng.cache, eng.stats, eng.match = _Paper(), _Rpc(), _Cache(), _Counter(), None
-        eng.bots = {"Bot_01": _Bot("Bot_01", strategy, {}, 10**10, proven=proven)}
+        eng.bots = {n: _Bot(n, strategy, {}, 10**10, proven=proven) for n in names}
         eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
         eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0, 0)} if state is not None else {}
         eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0, has_helius=key)
@@ -1069,7 +1078,7 @@ def main() -> int:
         _qs3.load = lambda *_a, **_kw: {**_qs3.defaults(), **changes}
         try:
             _aio_guard.run(eng._on_signal({"mint": "So11111111111111111111111111111111111111112", "strategy": strategy, "ts": 0.0,
-                                           "bots": [["Bot_01", 1.0, 300]]}))
+                                           "bots": [[n, 1.0, 300] for n in names]}))
         finally:
             _qs3.load = real_load
         return bought, skips, reads
@@ -1090,6 +1099,10 @@ def main() -> int:
     check("group dumps: with the limit off, or no curve state to judge by, the bot buys as before and the reading goes with the trade",
           guard_off[0] == ["Bot_01"] and guard_off[1] == [] and guard_off[2][0]["wallets"] == 10 and no_state[0] == ["Bot_01"]
           and no_state[2][0]["group_drop_pct"] is None)
+    pair_of = ("Bot_01", "Bot_02")
+    check("launch ride: both riders may take the same launch, so each one's record is complete; other twins still take turns",
+          sorted(_buy_with({"max_holder_pct": 100}, dust, late, strategy="launch_ride", names=pair_of)[0]) == list(pair_of)
+          and len(_buy_with({"max_holder_pct": 100}, dust, late, names=pair_of)[0]) == 1)
     check("launch ride: the rug guard, which refuses coins with a big holder, does not stop a ride",
           _buy_with({}, [{"address": "W", "amount": str(400 * 10**12)}], late, strategy="launch_ride")[0] == ["Bot_01"])
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
@@ -1715,7 +1728,7 @@ def main() -> int:
 
         class _Fork:
             def simulate_sell(self, _snapshot, *, token_amount, min_sol_output, **_kw):
-                q = quote_sell(chain_now, token_amount, rates)
+                q = quote_sell(with_held(chain_now, token_amount), token_amount, rates)
                 trade = _NS(after=q.after, sol_amount=q.gross_sol, token_amount=token_amount, protocol_fee=q.protocol_fee, creator_fee=q.creator_fee)
                 return _NS(ok=q.net_sol >= min_sol_output, error=None, units_consumed=70_000, trade=trade)
 
@@ -1726,7 +1739,7 @@ def main() -> int:
                 return None
 
             async def fork_snapshot(self, *_a):
-                return _NS(slot=1000), _NS(curve=chain_now, is_cashback_coin=False, creator=Pubkey.new_unique())
+                return _NS(slot=1000, accounts={}), _NS(curve=chain_now, is_cashback_coin=False, creator=Pubkey.new_unique())
 
             buyback_recipient = staticmethod(lambda _salt: Pubkey.default())
             fees_for = staticmethod(lambda _state: rates)
@@ -1805,6 +1818,25 @@ def main() -> int:
     check("exits: a stop loss takes the falling price at once, tries again without waiting, and gives more room the second time",
           _sell_reason("stop_loss") == (2500, 0.0) and _sell_reason("trailing_stop", attempts=1) == (5000, 0.0)
           and _sell_reason("reflex_dev_sell", emergency=True) == (2500, 0.0) and _sell_reason("ride_over") == (2500, 0.0))
+    check("exits: after five urgent sales that did not land it stops hammering, every try costs a fee",
+          _sell_reason("stop_loss", attempts=4)[1] == 0.0 and _sell_reason("stop_loss", attempts=5)[1] == 4.0)
+    empty = CurveState(1_073_000_000 * 10**6, 30 * 10**9, 793_100_000 * 10**6, 0, 10**15)  # everybody has left
+    held_tokens = 230_000_000 * 10**6 // 1000
+    without_us, with_us = quote_sell(empty, held_tokens, FeeBps(95, 30)), quote_sell(with_held(empty, held_tokens), held_tokens, FeeBps(95, 30))
+    check("paper trades: when everybody has left, our own money is still in the curve, as it would be in reality",
+          without_us.net_sol == 0 and 0.9 < with_us.gross_sol / (held_tokens * 30 * 10**9 / (1_073_000_000 * 10**6)) < 1.1 and with_us.after == empty
+          and quote_sell(with_held(_curve_at(80), 10**12), 10**12, FeeBps(95, 30)).net_sol >= quote_sell(_curve_at(80), 10**12, FeeBps(95, 30)).net_sol)
+    from solders.account import Account as _ChainAccount
+
+    from chain.pump_state import BondingCurveAccount as _CurveAccount
+
+    raw_curve = _codec().account_disc["BondingCurve"] + (10**15).to_bytes(8, "little") * 5 + bytes(160)
+    on_chain_now = _be.ForkSnapshot({coin: _ChainAccount(5_000_000, raw_curve, coin, False, 0)}, 1000, 7)
+    ours = with_held(empty, held_tokens)
+    forked = _be._fork_with(on_chain_now, coin, ours, paid_in=ours.real_sol_reserves)
+    check("paper trades: the pump.fun program is given exactly that curve, money included, and the rest of the account stays as it is",
+          _CurveAccount.decode(coin, bytes(forked.accounts[coin].data)).curve == ours and forked.accounts[coin].lamports == 5_000_000 + ours.real_sol_reserves
+          and bytes(forked.accounts[coin].data)[40:] == raw_curve[40:] and forked.slot == 1000 and _be._fork_with(on_chain_now, coin, empty, paid_in=0) is on_chain_now)
     check("exits: taking a profit still insists on its price, and nothing hammers a chain that does not answer",
           _sell_reason("take_profit") == (300, 1.0) and _sell_reason("stop_loss", reverted=False) == (2500, 1.0)
           and _sell_reason("stop_loss", attempts=9, reverted=False)[1] == 4.0 and _sell_reason("take_profit", attempts=9)[1] == 30.0)

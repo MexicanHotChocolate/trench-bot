@@ -45,7 +45,7 @@ from ipc.shm_ring import TICK_HISTORY, TICK_IS_BUY, TICK_MIGRATION, TICK_STATE_O
 from ipc.shm_counters import utc_day
 from trainer.paper_ledger import UNPROVEN_SHARE, read_paper_ledger
 from ipc.status_file import PAUSE_FLAG, read_json, write_status
-from math_engine.bonding_curve import CurveState, progress_pct, quote_sell
+from math_engine.bonding_curve import CurveState, progress_pct, quote_sell, with_held
 from math_engine.features import TokenFeatures
 from rpc.helius_client import SolanaRpc
 from strategies.base import TESTED_SALE_WAIT_S, ExitDecision, PositionView, TokenContext, panic_reason
@@ -64,6 +64,7 @@ EMERGENCY_SLIPPAGE_BPS = 2_500
 # price it saw (3% slippage) and wait 1 s, then 2 s after each failed try, while the coin kept falling.
 URGENT_EXITS = frozenset({"stop_loss", "trailing_stop", "progress_stop", "user_stop", "bot_retired", "ride_over"})
 RIDES = "launch_ride"  # rides a crash crew on purpose (strategies/launch_ride.py): what guards the other bots from crews does not apply to it
+URGENT_AT_ONCE = 5  # this often without a break; then something is wrong with the coin, and every try costs a network fee
 URGENT_WAIT_MAX_S = 4.0  # between tries when the chain could not be read; other exits wait up to 30 s
 HELD_REFRESH_S = 5.0  # how often coins we hold are looked at...
 HELD_STALE_S = 10.0  # ...and read from the chain when the streams have been silent on them this long
@@ -815,7 +816,7 @@ class TradingEngine:
             bot = self.bots.get(bot_id)
             if bot is None or bot.strategy != signal.get("strategy"):
                 continue
-            if taken_by and qs["one_bot_per_signal"]:
+            if taken_by and qs["one_bot_per_signal"] and bot.strategy != RIDES:  # the riders test different ideas: each needs its own full record
                 self.stats["skip_twin"] += 1
                 self._decide(mint, bot_id, "skip_twin", {"taken_by": taken_by})
                 continue
@@ -972,7 +973,7 @@ class TradingEngine:
     def _mark(self, pos: Position, state: CurveState) -> int:
         if pos.tokens_remaining <= 0 or state.complete or self.cache.fee_schedule is None:
             return 0
-        quote = quote_sell(state, pos.tokens_remaining, self.cache.fees_for(state))
+        quote = quote_sell(with_held(state, pos.tokens_remaining), pos.tokens_remaining, self.cache.fees_for(state))
         exit_costs = 5_000 + self.settings.sender_tip_lamports + self.settings.priority_fee_microlamports * 80_000 // 1_000_000
         return max(0, quote.net_sol - exit_costs)
 
@@ -1062,7 +1063,7 @@ class TradingEngine:
         else:
             fill = await backend.sell(
                 pos.mint_key, pos.token_program, tokens=tokens, slippage_bps=slippage, close_account=close,
-                emergency=decision.emergency, state_now=lambda: self._seen(pos.mint),
+                emergency=decision.emergency, state_now=lambda: self._seen(pos.mint), held=pos.tokens_remaining,
             )
             if fill.chain is not None:
                 self._learn(pos.mint, fill.chain)
@@ -1089,7 +1090,7 @@ class TradingEngine:
         if fill.error in ("curve_complete", "curve_completed_before_landing"):
             pos.migrated = True  # next attempt sells on PumpSwap
         pos.exit_attempts += 1
-        if not (urgent and (fill.reverted or fill.dropped)):  # an urgent sale that did not land goes out again at once
+        if not (urgent and (fill.reverted or fill.dropped) and pos.exit_attempts <= URGENT_AT_ONCE):  # an urgent sale that did not land goes out again at once
             pos.next_exit_try = time.time() + min(URGENT_WAIT_MAX_S if urgent else 30.0, 0.5 * 2 ** pos.exit_attempts)
         self._publish_position(pos)
 

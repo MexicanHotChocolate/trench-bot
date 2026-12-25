@@ -1050,7 +1050,7 @@ class TrainerService:
         if closed:
             self._dirty_bots.add(str(p["bot_id"]))
             if int(p.get("closed_ts_ms") or 0) >= self._started_ms - 60_000 and p.get("status") != "REVERTED_ENTRY":
-                self.training.on_closed_trade(str(p["bot_id"]), int(net or 0), spend)  # a big loss sends the bot to training
+                self.training.on_closed_trade(str(p["bot_id"]), int(net or 0), spend, str(p.get("strategy") or ""))  # a big loss sends the bot to training
 
     async def _write_fill(self, f: dict[str, Any]) -> None:
         await self.conn.execute(

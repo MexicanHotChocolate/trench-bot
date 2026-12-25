@@ -109,6 +109,12 @@ class FeeSchedule:
         return FeeBps(protocol=chosen.protocol, creator=chosen.creator, lp=0)
 
 
+def curve_data_with(data: bytes, state: CurveState) -> bytes:
+    """The bytes of a curve account with other reserves (the four numbers after the 8-byte account tag)."""
+    numbers = (state.virtual_token_reserves, state.virtual_sol_reserves, state.real_token_reserves, state.real_sol_reserves)
+    return data[:8] + b"".join(int(n).to_bytes(8, "little") for n in numbers) + data[40:]
+
+
 @dataclass(frozen=True, slots=True)
 class BondingCurveAccount:
     address: Pubkey
