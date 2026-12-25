@@ -2418,11 +2418,13 @@ def main() -> int:
     from tests.radar_board import check_board, check_demo
     from tests.radar_bugs import check_old_bugs
     from tests.radar_check import check_any_coin
+    from tests.radar_future import check_predictions
 
     check_board(check)
     check_demo(check)
     check_old_bugs(check)
     check_any_coin(check, LAUNCH_LOGS)
+    check_predictions(check)
 
     section("quick settings")
     from ipc import quick_settings as _qs

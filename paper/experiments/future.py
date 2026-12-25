@@ -1,7 +1,7 @@
 """Did the predictions come true?  python -m paper.experiments.future
 
 paper/predictions.md was written before any of the coins it is about existed. This script checks it on what the bot has collected since then (data/radar and
-the bot's own database), with the model frozen on that day (paper/frozen.npz). It can be run at any time, but the verdict counts from 100 crashes on.
+the bot's own database), with the model frozen on that day (paper/frozen.npz). The verdict is about the first 100 crashes, and there is none before that.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ HERE = Path(__file__).resolve().parents[1]
 FROZEN = HERE / "frozen.npz"
 SINCE = 1_798_225_200  # 2026-12-25 12:00 in Denver: only coins launched after this
 ENOUGH = 100  # crashes
+WAIT_S = 6 * 3600  # after the launch of the last one
 
 
 def order_does_not_matter(radar: Radar, coins: list[Coin]) -> tuple[float, float]:
@@ -38,7 +40,7 @@ def order_does_not_matter(radar: Radar, coins: list[Coin]) -> tuple[float, float
     return out[0], out[1]
 
 
-def wallets_in_common(database: Path) -> tuple[float, int] | None:
+def wallets_in_common(database: Path, until: float) -> tuple[float, int] | None:
     """Average share of wallets two crashes have in common when they are 30 minutes to 24 hours apart, from the bot's own list of crashes."""
     from streams.crowd import unpack as wallets
 
@@ -46,7 +48,7 @@ def wallets_in_common(database: Path) -> tuple[float, int] | None:
         return None
     db = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
     try:
-        rows = db.execute("SELECT mint, ts, wallets FROM mass_dumps WHERE ts > ?", (SINCE,)).fetchall()
+        rows = db.execute("SELECT mint, ts, wallets FROM mass_dumps WHERE ts > ? AND ts <= ?", (SINCE, until)).fetchall()
     except sqlite3.OperationalError:
         return None
     finally:
@@ -67,13 +69,16 @@ def main() -> int:
     stored = read(sorted(HOME.glob("coins_*.npz")))
     coins = [c for c in unpack(stored) if c["start"] > SINCE] if stored else []
     ends = sorted(c["start"] for c in coins if c["crash"])
-    if len(ends) > ENOUGH:  # the verdict is about the first 100 crashes, so nobody can wait for a better day
-        coins = [c for c in coins if c["start"] <= ends[ENOUGH - 1]]
-    crashed, normal = [c for c in coins if c["crash"]], [c for c in coins if not c["crash"] and len(c["raw"]) >= 15]
-    print(f"{len(crashed)} crashes and {len(normal)} other coins with 15 trades or more so far" + ("" if len(crashed) >= ENOUGH else f". The verdict counts from {ENOUGH} crashes on"))
-    if len(crashed) < 10 or len(normal) < 20:
-        print("Too few to say anything yet. Let the bot run.")
+    if len(ends) < ENOUGH:
+        print(f"{len(ends)} of {ENOUGH} crashes so far. No verdict before that.")
         return 0
+    last = ends[ENOUGH - 1]
+    if time.time() < last + WAIT_S:
+        print("The 100th crash is here. The verdict comes 6 hours after its launch, when the coins of that time are over.")
+        return 0
+    coins = [c for c in coins if c["start"] <= last]  # exactly the first 100 crashes, so nobody can wait for a better day
+    crashed, normal = [c for c in coins if c["crash"]], [c for c in coins if not c["crash"] and len(c["raw"]) >= 15]
+    print(f"{len(crashed)} crashes and {len(normal)} other coins with 15 trades or more")
     radar, verdicts = Radar.load(FROZEN), []
     first = []
     for name, trades, progress in MOMENTS[:3]:
@@ -89,11 +94,14 @@ def main() -> int:
     verdicts.append(("3. At least 65% of the crashes set it off in time", caught >= 0.65, f"{caught:.0%}"))
     straight, mixed = order_does_not_matter(radar, coins)
     verdicts.append(("4. Shuffling the trades costs the nets less than 0.02", straight - mixed < 0.02, f"{straight:.3f} in order, {mixed:.3f} shuffled"))
-    shared = wallets_in_common(get_settings().db_path)
+    shared = wallets_in_common(get_settings().db_path, last + WAIT_S)
     if shared:
         verdicts.append(("5. Crashes 30 minutes to a day apart share less than 1% of their wallets", shared[0] < 0.01, f"{shared[0]:.2%} over {shared[1]} pairs"))
     for claim, right, seen in verdicts:
         print(f"{'came true' if right else 'WRONG    '}  {claim}: {seen}")
+    if not shared:
+        print("can't be checked: 5, the bot has no list of crashes from that time")
+    print(f"Proven wrong for good? Score below 0.80: {'YES' if min(first) < 0.80 else 'no'}. More than 20% false alarms: {'YES' if false > 0.20 else 'no'}.")
     return 0
 
 
