@@ -60,6 +60,9 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                      "The bot hears every trade of every coin, which takes 0.5 to 1 GB of internet an hour. That is how it knows who is behind a coin. When your "
                      "connection cannot keep up it stops buying and rests this feed for a while on its own. Off: it only listens to launches and to the "
                      "coins it holds or watches closely, and skips most coins because it cannot judge them."),
+    "stay_awake": ("bool", True, None, None, "Keep the PC awake",
+                   "While the bot runs, Windows does not go to sleep on its own (the screen may still turn off, and closing a laptop's lid still puts it to "
+                   "sleep). Only when it is plugged in. No setting of your PC is changed: when the bot stops, everything is as before."),
     "prove_first": ("bool", True, None, None, "Prove it first",
                     "A bot bets a fifth of the normal size until its trades with its current rules show a profit that luck can't explain (without an "
                     "edge at most 1 bot in 100 ever gets there). On the 1,847 published trades no bot ever got that far: betting this way they would have lost 1.27 SOL instead of 6.33."),

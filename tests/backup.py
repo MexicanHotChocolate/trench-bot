@@ -1,4 +1,5 @@
-"""The nightly backup must work while the trainer is in the middle of other queries. Called by tests/offline_checks.py."""
+"""What a run of many days needs: a backup that works and stays small, jobs that don't fill the memory, and a PC that slept. Called by
+tests/offline_checks.py."""
 
 from __future__ import annotations
 
@@ -20,10 +21,14 @@ def check_backup(check: Callable[[str, bool], None]) -> None:
         service.settings, service.status, service.db = SimpleNamespace(db_path=path), {}, await open_writer(path)
         try:
             await service.db.executemany("INSERT INTO kv_state (key, value) VALUES (?, 'x')", [(f"k{n}",) for n in range(500)])
+            await service.db.executemany("INSERT INTO trades (mint, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok) VALUES "
+                                         "('m', ?, 'u', 1, 1, 1, 1, 1, 1, 1)", [(n,) for n in range(3000)])
             await service.db.commit()
             folder = home / "backups"
             folder.mkdir()
             (folder / f"trench-{tournament._utc_date()}.part").write_bytes(b"the PC was switched off here")
+            thrown = await service._throw_away("trades", 2000, 300)
+            assert thrown == 2000 and (await (await service.db.execute("SELECT min(ts) FROM trades")).fetchone())[0] == 2000, "old trades are still there"
             async with service.db.execute("SELECT key FROM kv_state") as busy:
                 await busy.fetchone()  # somebody else is still reading
                 await service.backup_db()
@@ -31,7 +36,11 @@ def check_backup(check: Callable[[str, bool], None]) -> None:
             await service.db.close()
         copy = sqlite3.connect(folder / service.status["last_backup"])
         try:
-            return service.status, copy.execute("SELECT count(*) FROM kv_state WHERE key LIKE 'k%'").fetchone()[0]
+            whole = sqlite3.connect(path)
+            same = [set(db.execute("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")) for db in (whole, copy)]
+            whole.close()
+            assert same[0] == same[1] and copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "the copy has other tables or indexes"
+            return service.status, copy.execute("SELECT (SELECT count(*) FROM kv_state WHERE key LIKE 'k%') + 10000 * (SELECT count(*) FROM trades)").fetchone()[0]
         finally:
             copy.close()
 
@@ -42,4 +51,51 @@ def check_backup(check: Callable[[str, bool], None]) -> None:
         finally:
             tournament.DATA_DIR = real
         left = [p.name for p in (Path(folder) / "backups").iterdir()]
-    check("nightly backup: it works while another query is open, and a copy cut off by a power failure never counts as one", rows == 500 and left == [status["last_backup"]])
+    check("nightly backup: it works while another query is open, has everything but the raw trades and thoughts, and a copy cut off by a power failure never counts as one",
+          rows == 500 and left == [status["last_backup"]])
+
+
+def check_long_runs(check: Callable[[str, bool], None]) -> None:
+    import main
+    from trainer.wallet_harvester import TradeRow, harvest, score_wallets
+
+    # wallets that follow each other in two coins, read coin by coin from the database
+    rows = [TradeRow(coin, 1000 + 60 * n + 7 * w, f"w{w}", n % 2 == 0, 10**9, 10**12, 40 * 10**9 + 10**8 * n * (w + 1), 10**15) for coin in ("a", "b") for n in range(20) for w in range(3)]
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "bot.sqlite3"
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE trades (mint, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok)")
+        db.executemany("INSERT INTO trades VALUES (?,?,?,?,?,?,?,?)", [(r.mint, r.ts, r.user, r.is_buy, r.sol, r.tokens, r.v_sol, r.v_tok) for r in rows])
+        db.execute("INSERT INTO trades SELECT 'old', ts - 5000, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok FROM trades WHERE mint = 'a'")
+        db.commit()
+        db.close()
+        found = harvest(str(path), 1000)
+    by_hand = score_wallets([[r for r in rows if r.mint == c] for c in ("a", "b")])
+    check("long runs: the wallet search reads the trades coin by coin and only the last two days of them", len(found) == 3 and found == by_hand and all(s.round_trips == 20 for s in found))
+
+    killed: list[str] = []
+    clock = [1000.0]
+    process = SimpleNamespace(is_alive=lambda: True, terminate=lambda: killed.append("x"), join=lambda timeout: None, exitcode=0)
+    boss = object.__new__(main.Supervisor)
+    boss.managed = [main._Managed("trainer", 0, [], process)]
+    boss._checked, boss._woke, boss._awake = 0.0, 0.0, None
+    boss._start = lambda _item: None
+    beat = [1000.0]
+    boss.bus = SimpleNamespace(counters=SimpleNamespace(heartbeats=lambda: {"trainer": (0, int(beat[0] * 1e9), 0)}))
+    asked: list[bool] = []
+    real = main.time, main.stay_awake, main.wants_awake
+    main.time, main.stay_awake, main.wants_awake = SimpleNamespace(time=lambda: clock[0]), asked.append, lambda: True
+    try:
+        boss.check()
+        clock[0] += 8 * 3600  # the PC slept all night
+        boss.check()
+        clock[0] += 5
+        boss.check()
+        after_the_night = len(killed)
+        for _ in range(100):  # it really hangs now
+            clock[0] += 1
+            boss.check()
+    finally:
+        main.time, main.stay_awake, main.wants_awake = real
+    check("long runs: after a night of sleep nothing is killed for its silence, but what still says nothing 90 seconds later is", after_the_night == 0 and len(killed) >= 1)
+    check("long runs: the PC is asked once to stay awake, not every second", asked == [True])

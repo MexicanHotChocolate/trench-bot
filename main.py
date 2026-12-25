@@ -31,6 +31,7 @@ import psutil
 
 from config import PUBLIC_MAINNET_RPC, ConfigError, Settings, get_settings
 from execution.parity_executor import TradingEngine
+from ipc import quick_settings as quick
 from ipc.bus import Bus, BusLayout, create_layout, layout_to_dict
 from ipc.status_file import RUNTIME_FILE, STOP_FLAG, read_json
 from ipc.cpu_topology import pin_current_process, plan_affinity
@@ -46,6 +47,7 @@ logger = logging.getLogger("trench.main")
 
 RPC_SHARE = {"market": 0.5, "engine": 0.4, "trainer": 0.1}  # of HELIUS_RPS; math workers never call RPC
 HUNG_AFTER_S = 90.0
+SLEPT_S = 30.0  # the supervisor looks every second: a longer gap means that the whole PC stood still
 CRASH_COOLDOWN_S = 1800  # a role that keeps crashing is paused, then retried (multi-week unattended runs)
 
 
@@ -148,6 +150,21 @@ class _Managed:
     gave_up: bool = False
 
 
+def stay_awake(on: bool) -> None:
+    """Windows goes to sleep when nobody touches the PC, and then the bot stops. This asks it not to, for as long as this process lives. No setting of the PC
+    is changed, the screen may still go dark, and closing a laptop's lid still wins."""
+    if sys.platform == "win32":
+        import ctypes
+
+        continuous, system_required = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(continuous | (system_required if on else 0))
+
+
+def wants_awake() -> bool:
+    battery = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+    return bool(quick.load()["stay_awake"]) and not (battery and battery.power_plugged is False)  # never drain a battery
+
+
 class Supervisor:
     def __init__(self, layout: BusLayout, bus: Bus, log_level: str) -> None:
         self.layout = layout
@@ -157,6 +174,7 @@ class Supervisor:
         roles = ["market", *(f"math{i}" for i in range(layout.n_math)), "engine", "trainer", "brain"]
         plan = plan_affinity(["ingest", "math", "exec", "brain", "tournament", "ui"])
         cpu_for = {"market": plan["ingest"], "engine": plan["exec"], "trainer": plan["tournament"], "brain": plan["brain"]}
+        self._checked, self._woke, self._awake = 0.0, 0.0, None
         self.managed = [_Managed(role, int(role[4:]) if role.startswith("math") else 0, cpu_for.get(role, plan["math"])) for role in roles]
 
     def _start(self, item: _Managed) -> None:
@@ -172,6 +190,13 @@ class Supervisor:
 
     def check(self) -> None:
         now = time.time()
+        if self._checked and now - self._checked > SLEPT_S:
+            logger.warning("this PC slept for %.0f minutes; the bot goes on", (now - self._checked) / 60)
+            self._woke = now  # nobody could give a sign of life meanwhile, that does not mean they hang
+        if now - self._checked >= 1.0 and (awake := wants_awake()) != self._awake:
+            self._awake = awake
+            stay_awake(awake)
+        self._checked = now
         beats = self.bus.counters.heartbeats()
         for item in self.managed:
             if item.gave_up:
@@ -184,7 +209,7 @@ class Supervisor:
                 continue
             alive = item.process.is_alive()
             beat_ns = beats.get(item.role, (0, 0, 0))[1]
-            hung = alive and beat_ns and now - beat_ns / 1e9 > HUNG_AFTER_S
+            hung = alive and beat_ns and now - max(beat_ns / 1e9, self._woke) > HUNG_AFTER_S
             if hung:
                 logger.error("%s stopped heartbeating for %.0fs; restarting it", item.role, now - beat_ns / 1e9)
                 item.process.terminate()

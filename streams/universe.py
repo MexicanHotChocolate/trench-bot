@@ -92,6 +92,7 @@ def token_amount(account: object | None) -> int | None:
 _STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
 _VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
 RADAR_LOOKS = frozenset((8, 15, 30, 60, 120, 240, 480, 960))  # trades after which the crash radar looks at every coin
+SLEPT_S = 60.0  # dead coins are looked for every second or so: a longer gap means that the whole PC stood still
 RADAR_SCREEN_S = 2.0  # how often its screen in the app gets fresh numbers
 
 
@@ -466,10 +467,11 @@ class MarketService:
         rec.radar = Watch(rec.crowd.creator)
         self._followed.add(rec.mint)
 
-    async def _unfollow(self, rec: TokenRecord) -> None:
+    async def _unfollow(self, rec: TokenRecord, awake: bool = True) -> None:
         if rec.crowd is not None and rec.crowd.block_sellers and (dump := rec.crowd.close_block()):
             self._mass_dump(rec, dump, rec.crowd.block)  # the last thing that was heard of it
-        heard = self.public_logs.hears_market or rec.mint in self.public_logs.coins  # while the big feed rests, a crash would look like silence
+        # While the big feed rests or the PC sleeps, a crash would look like silence
+        heard = awake and (self.public_logs.hears_market or rec.mint in self.public_logs.coins)
         self.board.gone(rec, heard)
         if rec.born_sig and heard:
             self._last_look(rec)
@@ -489,7 +491,10 @@ class MarketService:
         stuck = rec.progress < cfg.follow_floor_pct and (silent > cfg.follow_quiet_s or age > cfg.follow_slow_after_s)
         return silent > cfg.follow_asleep_s or (age > cfg.follow_grace_s and stuck)
 
+    _looked_at = 0.0  # when dead coins were last dropped
+
     async def _drop_dead_coins(self, now: float) -> None:
+        awake, self._looked_at = now - self._looked_at < SLEPT_S or not self._looked_at, now
         followed = [self.records[m] for m in self._followed if m in self.records]
         done = [r for r in followed if self._gone_nowhere(r, now)]
         extra = len(followed) - len(done) - self.cfg.max_followed
@@ -497,7 +502,7 @@ class MarketService:
             rest = [r for r in followed if r not in done and r.tier not in (Tier.HOT, Tier.FOCUS) and not r.sticky and now - r.created_ts > 10.0]
             done += sorted(rest, key=lambda r: (r.progress, r.created_ts))[:extra]
         for rec in done:
-            await self._unfollow(rec)
+            await self._unfollow(rec, awake)
 
     def _hand_over(self, rec: TokenRecord, trade: dict[str, Any]) -> None:
         """One live trade goes to the bots, or waits while its coin is still tiny."""
