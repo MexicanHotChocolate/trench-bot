@@ -2361,7 +2361,7 @@ def main() -> int:
         collector = _rcollect.Collector(rhome)
         crash_at = rtrades[120][4]
         refused = collector.over(rwatch, crash_at)  # a ledger with holes teaches the wrong things
-        rwatch.whole = True
+        rwatch.whole, rwatch.kept = True, False  # the same trades again, this time without a hole
         taken, twice = collector.over(rwatch, crash_at), collector.over(rwatch)
         written = collector.write(collector.take())
         (rhome / "coins_99999999_000000.npz").write_bytes(b"cut off")

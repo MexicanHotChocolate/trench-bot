@@ -30,13 +30,15 @@ class Collector:
 
     def over(self, watch: Watch | None, crash_slot: int = 0) -> bool:
         """The coin is finished. ``crash_slot``: the block in which one person sold everything, 0 when it just ended."""
-        if watch is None or watch.kept or not watch.whole or len(watch.rows) >= MOST:
+        if watch is None or watch.kept:
+            return False
+        watch.kept = bool(crash_slot)  # whatever happens now, a crash never comes back as a normal coin
+        if not watch.whole or len(watch.rows) >= MOST:
             return False
         watch.settle()
         slots = np.array(watch.slots)
         before = int(np.searchsorted(slots, crash_slot)) if crash_slot else len(slots)
         if before < LEAST:
-            watch.kept = bool(crash_slot)  # it crashed too early to learn from, but it must not come back as a normal coin
             return False
         watch.kept = True  # every coin once, whatever happens to it later
         end = int(np.searchsorted(slots, crash_slot, "right")) if crash_slot else len(slots)

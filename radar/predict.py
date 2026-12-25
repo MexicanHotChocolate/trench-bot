@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,12 @@ from radar.model import Shape, Transformer, sigmoid
 from radar.train import CRASH, LENGTH, WALLET, facts, seen
 
 OWN_WEIGHTS = "weights.npz"  # in data/radar: what the bot has learned itself (radar/grow.py)
+
+
+
+def shipped_stamp() -> str:
+    """Which model came with the code."""
+    return hashlib.sha256((Path(__file__).parent / "weights.npz").read_bytes()).hexdigest()[:16]
 
 
 class Radar:
@@ -33,6 +40,17 @@ class Radar:
                 net.p = {k.split("_", 1)[1]: z[k].astype(np.float32) for k in z.files if k.startswith(f"{n}_")}
                 nets.append(net)
         return cls(meta, nets)
+
+    @classmethod
+    def newest(cls, folder: Path) -> Radar:
+        """The model the bot trained itself, or the one that came with the code. A copy of the latter with a newer alarm level only counts until an update
+        brings a better one."""
+        own = folder / OWN_WEIGHTS
+        if own.exists():
+            radar = cls.load(own)
+            if radar.meta.get("copied") in (None, shipped_stamp()):
+                return radar
+        return cls.load()
 
     @property
     def size(self) -> int:

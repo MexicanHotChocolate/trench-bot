@@ -16,12 +16,15 @@ from typing import Any
 import numpy as np
 from solders.pubkey import Pubkey
 
-from chain.constants import bonding_curve_pda
+from chain.constants import DEFAULT_PUBKEY, bonding_curve_pda
 from chain.pump_state import TradeTick, pump_codec
 from math_engine.bonding_curve import progress_pct
+from net.retry import RetriesExhausted
 from radar.events import app_of
 from radar.predict import Radar
 from radar.watch import Watch
+from rpc.budget import BudgetExceeded
+from rpc.helius_client import RpcError
 from streams.crowd import MASS_DUMP_FALL, MASS_DUMP_WALLETS
 
 PAGE, PAGES = 1000, 8  # signatures come newest first, so the launch is on the last page
@@ -77,6 +80,8 @@ async def first_trades(mint: Pubkey, signatures: Call, transaction: Call, most: 
         for slot, events, app in await asyncio.gather(*(read(s) for s in wanted[start:start + BATCH])):
             for name, body in events:
                 if name == "CreateEvent" and body.get("mint") == mint:
+                    if body.get("is_mayhem_mode") or body.get("quote_mint", DEFAULT_PUBKEY) != DEFAULT_PUBKEY:
+                        raise NotFound("The radar only knows normal coins that are bought with SOL.")
                     creator, launched = bytes(body.get("creator") or body["user"]), slot
                 elif name == "TradeEvent" and body.get("mint") == mint:
                     trades.append((slot, TradeTick.from_event(body, app=app)))
@@ -168,6 +173,9 @@ def main() -> int:
         print(asyncio.run(ask(mint, max(8, options.trades))))
     except NotFound as sorry:
         print(sorry)
+        return 1
+    except (RetriesExhausted, RpcError, BudgetExceeded) as exc:
+        print(f"The server didn't answer properly ({type(exc).__name__}). Try again in a minute.")
         return 1
     return 0
 

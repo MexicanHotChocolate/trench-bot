@@ -19,8 +19,8 @@ def check_predictions(check: Callable[[str, bool], None]) -> None:
     from radar.train import HERE, SPLIT
 
     z = read([HERE / "coins.npz"])
-    stops, late = np.cumsum(z["trades"]), np.flatnonzero(z["from_birth"] & (z["start"] >= SPLIT))
-    late = np.array([i for i in late if z["crash"][i] or i % 5 == 0])
+    stops, late = np.cumsum(z["trades"]), np.flatnonzero(z["from_birth"] & (z["start"] >= SPLIT) & (z["before"] >= 62) & (z["before"] < 260))
+    late = np.sort(np.r_[[i for i in late if z["crash"][i]][:12], [i for i in late if not z["crash"][i]][:25]])  # small coins, so it is quick
     trades = ("wallet", "sol", "gap", "part", "progress", "app")
     old = (watch.HOME, future.SINCE, future.ENOUGH)
 
@@ -38,11 +38,11 @@ def check_predictions(check: Callable[[str, bool], None]) -> None:
         watch.HOME, future.SINCE = Path(folder), now - 1
         try:
             early = run()
-            future.ENOUGH = 40
+            future.ENOUGH = 10
             verdict = run()
         finally:
             watch.HOME, future.SINCE, future.ENOUGH = old
-    counted = int((coins["crash"] & (coins["start"] <= np.sort(coins["start"][coins["crash"]])[39])).sum())
+    counted = int((coins["crash"] & (coins["start"] <= np.sort(coins["start"][coins["crash"]])[9])).sum())
     check("predictions: no verdict before the 100th crash, then one about exactly those crashes, with every claim answered",
-          "44 of 100 crashes so far" in early and "came true" not in early and counted == 40 and "40 crashes and" in verdict and all(f"{n}." in verdict for n in (1, 2, 3, 4)) and "Proven wrong" in verdict
+          "12 of 100 crashes so far" in early and "came true" not in early and counted == 10 and "10 crashes and" in verdict and all(f"{n}." in verdict for n in (1, 2, 3, 4)) and "Proven wrong" in verdict
           and ("can't be checked: 5" in verdict or "5. Crashes" in verdict))

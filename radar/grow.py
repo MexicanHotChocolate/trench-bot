@@ -24,7 +24,7 @@ import numpy as np
 
 from radar.collect import read
 from radar.guarantee import set_alarm
-from radar.predict import OWN_WEIGHTS, Radar
+from radar.predict import OWN_WEIGHTS, Radar, shipped_stamp
 from radar.train import BLOCKS, MOMENTS, STEPS, Coin, examples, fit, load, ranking, save, unpack
 
 MIN_NEW = 40  # crashes since the last round: an hour or two of pump.fun
@@ -44,19 +44,24 @@ def history(folder: Path) -> list[dict[str, Any]]:
 
 
 @functools.lru_cache(maxsize=4096)
+def _read_crash_times(path: Path) -> tuple[int, ...]:
+    """When the crashed coins in this file were launched. A finished file never changes, so each one is opened only once (errors are not remembered)."""
+    with np.load(path) as z:
+        return tuple(z["start"][z["crash"]].tolist())
+
+
 def _crash_times(path: Path) -> tuple[int, ...]:
-    """When the crashed coins in this file were launched. A finished file never changes, so each one is opened only once."""
     try:
-        with np.load(path) as z:
-            return tuple(z["start"][z["crash"]].tolist())
+        return _read_crash_times(path)
     except Exception:  # a file cut off by a power failure raises almost anything
         return ()
 
 
 def new_crashes(folder: Path) -> int:
     """Crashes collected since the last round."""
-    since = min(time.time(), max((r.get("until", 0) for r in history(folder)), default=0))
-    return sum(t > since for path in folder.glob("coins_*.npz") for t in _crash_times(path))
+    now = time.time()  # what comes from the future was saved while the clock was wrong
+    since = max((until for r in history(folder) if (until := r.get("until", 0)) <= now), default=0)
+    return sum(since < t <= now for path in folder.glob("coins_*.npz") for t in _crash_times(path))
 
 
 def choose(coins: list[Coin]) -> list[Coin]:
@@ -83,11 +88,13 @@ def collected(folder: Path) -> list[Coin]:
     return coins
 
 
-def _load(path: Path) -> Radar:
+def _load(folder: Path) -> tuple[Radar, bool]:
+    """(the model in use, whether it is the one that came with the code)"""
     try:
-        return Radar.load(path) if path.exists() else Radar.load()
+        radar = Radar.newest(folder)
+        return radar, "copied" in radar.meta or not (folder / OWN_WEIGHTS).exists()
     except Exception:  # its own weights are damaged: the ones it came with are always there
-        return Radar.load()
+        return Radar.load(), True
 
 
 def _swap(new: Path, old: Path) -> bool:
@@ -137,13 +144,16 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     many = sum(c["crash"] for c in learn_on)
     meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))))
     path = folder / OWN_WEIGHTS
-    old = _load(path)
+    old, came_with_the_code = _load(folder)
     trial = folder / "trial.npz"
     save(trial, meta, nets)
     before, after, sure = duel(old, Radar.load(trial), judge_on)
     won = after > before and sure >= SURE
     winner = Radar.load(trial) if won else old
-    save(trial, set_alarm(winner, judge_on), winner.nets)  # whoever wins, the promise about false alarms is renewed with the newest coins
+    settings = dict(set_alarm(winner, judge_on))  # whoever wins, the promise about false alarms is renewed with the newest coins
+    if not won and came_with_the_code:
+        settings["copied"] = shipped_stamp()
+    save(trial, settings, winner.nets)
     won = _swap(trial, path) and won
     entry = {"ts": int(time.time()), "coins": len(learn_on), "crashes": many, "tested_on": test, "old": round(before, 4), "new": round(after, 4), "sure": round(sure, 2), "used": won,
              "until": min(int(began), max(c["start"] for c in coins)), "took_s": round(time.time() - began)}

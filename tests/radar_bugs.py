@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from radar import grow, watch
+from radar import grow, predict, watch
 from radar.collect import Collector, pack, read
 from radar.disguise import disguise, pools, restyle
 from radar.predict import Radar
@@ -32,10 +32,16 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
     for t in story[:20]:
         early.trade(*t)
     early.whole = True
+    holes = watch.Watch(b"c" * 32, 499)
+    for t in story:
+        holes.trade(*t)
     with tempfile.TemporaryDirectory() as folder:
         home = Path(folder)
         shelf = Collector(home)
-        check("crash radar: a crash that came too early to learn from is not saved as a normal coin later", not shelf.over(early, 502) and not shelf.over(early) and not shelf.coins)
+        refused = not shelf.over(holes, 515)
+        holes.whole = True  # later its trades add up again
+        check("crash radar: a crash that came too early or has a hole in its trades is not saved as a normal coin later",
+              not shelf.over(early, 502) and not shelf.over(early) and refused and not shelf.over(holes) and not shelf.coins)
 
         everything = load()
         with np.load(Path(watch.__file__).with_name("coins.npz")) as z:
@@ -58,10 +64,13 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         watch.HOME, (watch._radar, watch._loaded) = old_home, old_state
         check("crash radar: with damaged weights of its own the bot goes on with the model it came with", fallback is not None and fallback.meta["alarm"] == model.meta["alarm"])
 
-        (home / grow.HISTORY).write_text('[{"until": %d}]' % (time.time() + 9e6), encoding="utf-8")  # the clock was ahead once
-        ahead = grow.new_crashes(home)
+        (home / grow.HISTORY).write_text('[{"until": %d}]' % (time.time() + 9e6), encoding="utf-8")  # a round ran while the clock was ahead
+        after_round = grow.new_crashes(home)
         (home / grow.HISTORY).unlink()
-        check("crash radar: a wrong clock can't stop it from learning until that date", ahead == 0 and 0 < len(grow._crash_times(home / "coins_2026_1.npz")))
+        np.savez_compressed(home / "coins_2099.npz", **pack([{**e, "start": int(time.time() + 9e6)} for e in examples if e["crash"]][:9]))  # and so were some coins saved
+        after_coins = grow.new_crashes(home)
+        (home / "coins_2099.npz").rename(home / "from_the_future.npz")
+        check("crash radar: a wrong clock can neither stop it from learning nor make it learn all the time", after_round == crashes and after_coins == crashes)
 
         real_fit, real_choose = grow.fit, grow.choose
         grow.fit = lambda coins, say, workers, steps: (model.meta, model.nets)  # a new model that is no better
@@ -70,6 +79,11 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         finally:
             grow.fit, grow.choose = real_fit, real_choose
         renewed = Radar.load(home / "weights.npz")
+        real_stamp, predict.shipped_stamp = predict.shipped_stamp, lambda: "a better model came with an update"
+        updated = Radar.newest(home)
+        predict.shipped_stamp = real_stamp
+        check("crash radar: a copy with a renewed promise does not hide a better model that comes with an update",
+              Radar.newest(home).meta["promised_on"] == renewed.meta["promised_on"] and updated.meta["promised_on"] == model.meta["promised_on"])
         check("crash radar: when the old model stays, its promise about false alarms is still renewed with the newest coins",
               result is not None and not result["used"] and renewed.meta["promised_on"] != model.meta["promised_on"] and result["until"] <= time.time())
 

@@ -1692,7 +1692,7 @@ class DesktopApi:
             with np.load(weights) as z:
                 meta = orjson.loads(str(z["meta"]))
             rounds = history(HOME)
-            self._radar_facts = {"own": weights == own, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
+            self._radar_facts = {"own": weights == own and "copied" not in meta, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
                                  "promise": round(100 * meta.get("promise", 0), 1), "promised_on": meta.get("promised_on"), "waiting": self._radar_facts.get("waiting"), "needed": MIN_NEW,
                                  "rounds": len(rounds), "won": sum(bool(r.get("used")) for r in rounds), "last": rounds[-6:][::-1]}
             self._radar_files = files

@@ -32,12 +32,12 @@ def radar() -> Radar | None:
     own = HOME / OWN_WEIGHTS
     written = own.stat().st_mtime if own.exists() else 0.0
     if written != _loaded[0]:
-        for path in ([own] if written else []) + [None]:
+        for load in (lambda: Radar.newest(HOME), Radar.load):
             try:
-                _radar = Radar.load(path) if path else Radar.load()
+                _radar = load()
                 break
             except Exception as exc:  # a file cut off by a power failure raises almost anything
-                logger.warning("crash radar: %s could not be read: %s", path or "its weights", exc)
+                logger.warning("crash radar: its weights could not be read: %s", exc)
     _loaded = (written, now)
     return _radar
 
