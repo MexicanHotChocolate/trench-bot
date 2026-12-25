@@ -146,7 +146,7 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
         return None
     learn_on, judge_on = [c for c in coins if c["start"] < marks[-test]], [c for c in coins if c["start"] >= marks[-test]]
     many = sum(c["crash"] for c in learn_on)
-    meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))))
+    meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))), invent=True)
     path = folder / OWN_WEIGHTS
     in_use, trial = _load(folder), folder / "trial.npz"
     save(trial, meta, nets)

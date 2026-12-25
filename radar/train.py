@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 
-from radar.disguise import vaccine
+from radar.disguise import new_recipes, vaccine
 from radar.events import INPUTS, OUTPUTS, raw_trades, tokens
 from radar.model import Adam, Shape, Transformer, sigmoid
 
@@ -90,10 +90,13 @@ def batch(coins: Sequence[Coin], rng: np.random.Generator) -> tuple[np.ndarray, 
     return ids, real, truth, weight
 
 
-def learn(job: tuple[int, list[Coin], int]) -> Transformer:
+def learn(job: tuple[int, list[Coin], int, bool]) -> Transformer:
     """First guess the next trade on every coin, then learn to answer the questions."""
-    seed, coins, steps = job
-    if VACCINATED:
+    seed, coins, steps, invent = job
+    if invent:
+        rng = np.random.default_rng(seed + 1000)
+        coins = coins + vaccine(coins, rng, copies=3) + new_recipes(coins, rng)
+    elif VACCINATED:
         coins = coins + vaccine(coins, np.random.default_rng(seed + 1000))
     rng, net = np.random.default_rng(seed), Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH, layers=LAYERS, questions=len(SHARES)), seed)
     opt = Adam(net.p)
@@ -192,15 +195,17 @@ def _totals(groups: list[tuple[list[Coin], list[int], np.ndarray, np.ndarray]], 
     return np.concatenate([f[k] for (_, _, f, _), k in zip(groups, kept, strict=True)]), np.concatenate([t[k] for (*_, t), k in zip(groups, kept, strict=True)])
 
 
-def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BLOCKS, steps: int = STEPS) -> tuple[dict[str, Any], list[Transformer]]:
-    """A finished radar from any coins with enough crashes among them: its settings and its nets."""
+def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BLOCKS, steps: int = STEPS,
+        invent: bool = False) -> tuple[dict[str, Any], list[Transformer]]:
+    """A finished radar from any coins with enough crashes among them: its settings and its nets. ``invent``: the nets also learn from crashes with made-up
+    recipes and disguises, which helps with recipes they have never seen (paper/experiments/recipes.py)."""
     named = sorted((c for c in coins if c["born"]), key=lambda c: c["start"])
     marks = [c["start"] for c in named if c["crash"]]
     edges = np.array([marks[len(marks) * k // BLOCKS] for k in range(1, BLOCKS)])
     for c in coins:
         c["block"] = int(np.searchsorted(edges, c["start"], "right"))
     say(f"learning on {len(coins)} coins, {len(marks)} of the {len(named)} seen from birth crash")
-    jobs = [(b, [c for c in coins if c["block"] != b], steps) for b in range(BLOCKS)]
+    jobs = [(b, [c for c in coins if c["block"] != b], steps, invent) for b in range(BLOCKS)]
     with ProcessPoolExecutor(workers) as pool:
         nets = list(pool.map(learn, jobs))
 

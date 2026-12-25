@@ -93,7 +93,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
 
         Radar.life = quick_life
         real_fit, real_choose = grow.fit, grow.choose
-        grow.fit = lambda coins, say, workers, steps: (model.meta, model.nets)  # a new model that is no better
+        grow.fit = lambda *a, **k: (model.meta, model.nets)  # a new model that is no better
         try:
             result = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)
         finally:
@@ -102,7 +102,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         in_use = Radar.newest(home)
         (home / grow.HISTORY).unlink()
         real_duel, real_caught, answers = grow.duel, grow.caught, iter((0.8, 0.7))
-        grow.fit, grow.duel, grow.caught = lambda coins, say, workers, steps: (model.meta, model.nets), lambda *a: (0.90, 0.95, 1.0), lambda *a: next(answers)
+        grow.fit, grow.duel, grow.caught = lambda *a, **k: (model.meta, model.nets), lambda *a: (0.90, 0.95, 1.0), lambda *a: next(answers)
         try:
             quieter = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)
         finally:
@@ -110,7 +110,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         check("crash radar: a new model that sorts coins better but warns less often does not take over", quieter["caught"] == [0.8, 0.7] and not quieter["used"] and not Radar.newest(home).own)
         real_stamp, predict.shipped_stamp = predict.shipped_stamp, lambda: "a better model came with an update"
         updated = Radar.newest(home)
-        grow.fit, grow.shipped_stamp = lambda coins, say, workers, steps: (model.meta, model.nets), predict.shipped_stamp
+        grow.fit, grow.shipped_stamp = lambda *a, **k: (model.meta, model.nets), predict.shipped_stamp
         (home / grow.HISTORY).unlink()
         try:
             grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)  # the better model wins its first round here

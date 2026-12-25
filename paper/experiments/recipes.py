@@ -6,7 +6,7 @@ older coins, single nets learn from the rest, and are judged on crashes of exact
 how well A, B and C work when they are in the training. Crashes not recorded from the launch are left out everywhere, because their recipe can't be told.
 
 Two scores: on the older crashes of the recipe (against a fifth of the older normal coins, kept away from learning), and on the newer ones. Which way of
-learning the radar uses was decided by the first score only.
+learning the bot uses for its next models was decided by the first score only.
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ from radar.model import Transformer
 from radar.train import MOMENTS, Coin, moment, ranking, scores
 
 NAMES = {"A": "about 18 SOL, others 0.2", "B": "about 22 SOL, others 0.15", "C": "about 17 SOL, others 0.014", "D": "about 6 SOL, others 0.3"}
-WAYS = ("as it is", "disguises", "disguises and new recipes")
+WAYS = ("as it is", "disguises and new recipes")
+RUNS = (1, 2, 3, 4, 5)
 
 
 def recipe(c: Coin) -> str:
@@ -39,9 +40,7 @@ def run(job: tuple[str, str, int]) -> tuple[str, str, float, dict[str, float]]:
     rng = np.random.default_rng(seed)
     aside = {c["row"] for c in old if not c["crash"] and rng.random() < 0.2}
     learn = [c for c in old if c["row"] not in aside and not (c["crash"] and (not c["born"] or recipe(c) == left_out))]
-    extra = [] if way == WAYS[0] else vaccine(learn, rng, copies=6 if way == WAYS[1] else 3)
-    if way == WAYS[2]:
-        extra += new_recipes(learn, rng)
+    extra = [] if way == WAYS[0] else vaccine(learn, rng, copies=3) + new_recipes(learn, rng)
     net = teach(learn + extra, seed, Settings())
     older = [c for c in old if c["born"] and (c["row"] in aside or c["crash"] and recipe(c) == left_out)]
     return left_out, way, judge(net, older), {k: judge(net, [c for c in new if not c["crash"] or recipe(c) == k]) for k in (NAMES if left_out == "D" else (left_out,))}
@@ -61,10 +60,10 @@ def main() -> None:
     old, new = coins()
     count = {k: [sum(c["crash"] and c["born"] and recipe(c) == k for c in group) for group in (old, new)] for k in NAMES}
     print("crashes by recipe (older, newer):", count, flush=True)
-    jobs = [(k, w, s) for s in (1, 2) for w in WAYS for k in NAMES]
+    jobs = [(k, w, s) for s in RUNS for w in WAYS for k in NAMES]
     with ProcessPoolExecutor(4) as pool:
         found = list(pool.map(run, jobs))
-    result = {"count": count, "left_out": {}}
+    result = {"count": count, "runs": len(RUNS), "left_out": {}}
     for w in WAYS:
         table = {k: [float(np.mean([f[2] for f in found if f[0] == k and f[1] == w])), float(np.mean([f[3][k] for f in found if f[0] == k and f[1] == w]))] for k in NAMES}
         result["left_out"][w] = table
