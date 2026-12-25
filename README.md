@@ -60,7 +60,7 @@ What the bot does now:
 **The one thing that looked good: launch rides.** Sometimes a creator buys a lot of their own coin in the launch itself. The price runs for about half a minute, then it crashes. I tested buying about a second after the launch and selling 30 seconds later:
 
 - When the creator put in 17+ SOL, that made 15% a ride on average (170 launches, 36% won)
-- But nearly all of it came from one person who put in exactly 19.98 SOL every time. 7 of their 13 coins went up more than 4x in half a minute. People who always used 9.00 or 14.81 SOL lost every time
+- But most of it came from one person who put in exactly 19.98 SOL every time. 7 of their 13 coins went up more than 4x in half a minute. People who always used 9.00 or 14.81 SOL lost every time
 
 So the amount is like a fingerprint. The bot now writes down what every launch would have made, by the exact amount, and one bot only rides amounts that paid in their last launches. On my recording that would have been 12 rides at +139% on average, half of them won. It's still one person on one morning, and on Christmas Eve they weren't there. **I don't know if it's real.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
 
