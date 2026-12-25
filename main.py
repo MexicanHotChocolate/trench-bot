@@ -25,6 +25,8 @@ import sys
 import time
 from dataclasses import dataclass, field
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # before numpy, for all processes: threads slow down matrices as small as ours and reserve 440 MB in each
+
 import psutil
 
 from config import PUBLIC_MAINNET_RPC, ConfigError, Settings, get_settings
