@@ -62,7 +62,7 @@ What the bot does now:
 - When the creator put in 17+ SOL, that made 15% a ride on average (170 launches, 36% won)
 - But most of it came from one person who put in exactly 19.98 SOL every time. 7 of their 13 coins went up more than 4x in half a minute. People who always used 9.00 or 14.81 SOL lost every time
 
-So the amount is like a fingerprint. The bot now writes down what every launch would have made, by the exact amount, and one bot only rides amounts that paid in their last launches. On my recording that would have been 12 rides at +139% on average, half of them won. It's still one person on one morning, and on Christmas Eve they weren't there. **I don't know if it's real.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
+So the amount is like a fingerprint. The bot now writes down what every launch would have made, by the exact amount, and one bot only rides amounts that paid in their last launches. On my recording that would have been 12 rides at +139% on average, half of them won. It's still one person on one morning, and on Christmas Eve they weren't there. That night was quiet in general, with one crash in 40 minutes instead of 30 an hour. **I don't know if it's real.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
 
 ## Try it without any keys
 
@@ -122,7 +122,7 @@ python -m tests.offline_checks
 
 - It loses money overall. See above. The changes make it lose less, I can't show that it wins
 - I only recorded three hours of one day. The crews change their wallets all the time, so what works today can stop working. `python -m tools.crowd_report` checks on your own recordings if skipping fake crowds pays
-- It uses a lot of internet, 0.5 to 0.8 GB an hour, because it listens to every trade on pump.fun. The free server has holes too: once a coin is a quarter of the way I didn't miss a single trade in a test, but about a third of the trades of tiny coins got lost. The bot notices that and doesn't judge those coins
+- It uses a lot of internet, 0.5 to 1 GB an hour, because it listens to every trade on pump.fun. The free server has holes too: once a coin is a quarter of the way the bot heard 97 to 100% of its trades in my tests, but about 4 in 10 trades of tiny coins got lost. The bot notices that and doesn't judge those coins
 - There's also a limit for how far the price would fall if a coin's big wallets sold at once. I don't know the right number yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
 - Some big wallets test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But most dumps come without a warning: 37 coins halved like that, and only 4 of them had one. And a few of the coins with a warning shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades
 - The wallet copying bots barely traded, so I don't know if that idea works
