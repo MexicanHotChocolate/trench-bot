@@ -174,7 +174,7 @@ def promise() -> str:
     p.ticks_x([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "promised at most")
     p.line([(p.px(0), p.py(0)), (p.px(0.2), p.py(0.2))], INK, 1.5, "4 4")
     for start, end, colour, words, up in (("evening", "morning", RADAR, "set in the evening, used in the morning", -12), ("morning", "evening", OTHER, "set in the morning, used in the evening", 0),
-                                          ("first half of the morning", "second half of the morning", "#8d949e", "one hour later", 0)):
+                                          ("first half of the morning", "second half of the morning", "#8d949e", "half an hour later", 0)):
         rows = [r for r in d["shift"] if r["from"] == start and r["to"] == end]
         p.line([(p.px(r["promise"]), p.py(min(0.4, r["false_alarms"]))) for r in rows], colour)
         for r in rows:

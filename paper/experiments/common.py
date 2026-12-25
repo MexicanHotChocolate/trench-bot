@@ -37,6 +37,7 @@ def rivals(old: list[Coin]) -> dict[str, Callable[[Coin, int], float]]:
         y.append(truth)
     learn, label = np.concatenate(x), np.concatenate(y)
     forest = RandomForestClassifier(400, min_samples_leaf=4, max_features=0.4, random_state=0, n_jobs=4).fit(learn, label)
+    forest.n_jobs = 1  # it answers about one coin at a time, where sharing the work only costs time
     boost = HistGradientBoostingClassifier(max_iter=120, learning_rate=0.05, max_leaf_nodes=6, min_samples_leaf=12, l2_regularization=5.0).fit(learn, label)
     return {"forest": lambda c, n: float(forest.predict_proba(facts(c, n)[None])[0, 1]), "boosting": lambda c, n: float(boost.predict_proba(facts(c, n)[None])[0, 1]),
             "creator": lambda c, n: float(facts(c, n)[4])}

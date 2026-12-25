@@ -38,16 +38,30 @@ def score(old: list[Coin], columns: tuple[int, ...], pull: float) -> np.ndarray:
     return out
 
 
-def formula(old: list[Coin], pull: float = 3.0) -> Callable[[Coin, int], float]:
-    """The voting formula learned from all older coins."""
+def learned(old: list[Coin], pull: float = 3.0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(average, spread, weights) of the votes, learned from all older coins."""
     every, named, x, y = tuple(range(len(INPUTS))), [c for c in old if c["born"]], [], []
     for _, trades, progress in MOMENTS:
         group, at = moment(named, trades, progress)
         x += [votes(c, n, every) for c, n in zip(group, at, strict=True)]
         y += [float(c["crash"]) for c in group]
     mean = np.mean(x, 0)
-    w = logistic((np.array(x) - mean) * 10, np.array(y), pull)
+    return mean, np.std(x, 0) * 10, logistic((np.array(x) - mean) * 10, np.array(y), pull)
+
+
+def formula(old: list[Coin]) -> Callable[[Coin, int], float]:
+    every, (mean, _, w) = tuple(range(len(INPUTS))), learned(old)
     return lambda c, n: float(((votes(c, n, every) - mean) * 10) @ w[:-1] + w[-1])
+
+
+def strongest(old: list[Coin]) -> list[dict[str, float]]:
+    """Which votes move the answer most: the weight times how much that number differs between coins."""
+    _, spread, w = learned(old)
+    pull, places = w[:-1] * spread, [(i, v) for i, size in enumerate(INPUTS) for v in range(size)]
+    out = [{"number": places[k][0], "value": places[k][1], "pull": float(pull[k])} for k in np.argsort(-np.abs(pull))]
+    for rank, o in enumerate(out[:14], 1):
+        print(f"{rank:3}. number {o['number']}, value {o['value']}: {o['pull']:+.2f}")
+    return out
 
 
 def on_newer(old: list[Coin], new: list[Coin]) -> list[dict[str, float]]:
@@ -90,12 +104,12 @@ def main() -> None:
     old, new = coins()
     every = tuple(range(len(INPUTS)))
     older = {}
-    for name, columns in {"all ten numbers": every, "only what a single trade shows": (0, 1, 2, 3, 6, 9)}.items():
+    for name, columns in {"all ten numbers": every, "only what a single trade shows": (0, 1, 2, 3, 6, 9), "without the trading program": tuple(range(9))}.items():
         s = score(old, columns, 3.0)
         older[name] = float(s.mean())
         print(f"older coins, {name}: {s.mean():.3f}   by moment " + " ".join(f"{v:.3f}" for v in s.mean(0)), flush=True)
     print("\nnewer coins")
-    keep("votes", {"weights": sum(INPUTS), "older": older, "newer": on_newer(old, new), "coming_back": coming_back(new), "coming_back_older": coming_back([c for c in old if c["born"]])})
+    keep("votes", {"weights": sum(INPUTS), "older": older, "newer": on_newer(old, new), "coming_back": coming_back(new), "coming_back_older": coming_back([c for c in old if c["born"]]), "strongest": strongest(old)})
 
 
 if __name__ == "__main__":

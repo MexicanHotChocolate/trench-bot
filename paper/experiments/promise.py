@@ -63,8 +63,12 @@ def main() -> None:
             tested = parts[b] & crash
             shift.append({"from": a, "to": b, "promise": promise, "false_alarms": float(rings(top[parts[b] & ~crash], level).mean()), "caught": float(rings(top[tested], level).mean()) if tested.sum() >= 5 else None, "level": level})
         print(f"level from the {a}, used in the {b}: " + ", ".join(f"{s['promise']:.0%} promised, {s['false_alarms']:.1%} kept" for s in shift[-len(PROMISES):] if s["promise"] in (0.05, 0.1)) + f"; crashes caught at 5%: {next(s['caught'] for s in shift[-len(PROMISES):] if s['promise'] == 0.05)}")
+    alarm, own_level = Radar.load().alarm, alarm_level(top[morning & ~crash], 0.05)
+    by_part = {"false_morning": float(rings(top[morning & ~crash], alarm).mean()), "false_evening": float(rings(top[~morning & ~crash], alarm).mean()),
+               "caught_level_of_morning": float(rings(top[crash], own_level).mean())}
+    print(f"the radar's alarm: {by_part['false_morning']:.1%} false in the morning, {by_part['false_evening']:.1%} in the evening; a level from the morning alone catches {by_part['caught_level_of_morning']:.0%}")
     keep("promise", {"normal": int((~crash).sum()), "crashes": int(crash.sum()), "rows": rows, "shift": shift, "parts": {k: [int((v & ~crash).sum()), int((v & crash).sum())] for k, v in parts.items()},
-                     "alarm": {"level": Radar.load().alarm, "caught": float(rings(top[crash], Radar.load().alarm).mean()), "false": float(rings(top[~crash], Radar.load().alarm).mean())}})
+                     "alarm": {"level": alarm, "caught": float(rings(top[crash], alarm).mean()), "false": float(rings(top[~crash], alarm).mean()), **by_part}})
 
 
 if __name__ == "__main__":

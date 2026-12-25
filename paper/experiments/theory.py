@@ -94,6 +94,13 @@ def after(c: dict[str, Any], seconds: float) -> float:
     return float(c["cash_out"][max(0, int(np.searchsorted(c["time"], seconds, "right")) - 1)])
 
 
+def bought_first(first: float, others: float = 10.0) -> float:
+    """What a person who buys for ``first`` SOL before the others put in ``others`` SOL gains from them, before fees."""
+    x0, k = X0 / 1e9, NORMAL_CURVE / 1e18
+    theirs = k / (x0 + first) - k / (x0 + first + others)
+    return others - (k / (k / x0 - theirs) - x0)
+
+
 def main() -> None:
     found = crashes(Path(sys.argv[1]))
     group = np.array([c["group"] for c in found])
@@ -135,7 +142,7 @@ def main() -> None:
     print(f"crash within 5 s: {falling[1] / falling[0]:.1%} when their profit has just fallen, {steady[1] / steady[0]:.1%} otherwise; {(falling[1] / falling[0]) / (steady[1] / steady[0]):.1f} times as likely, 95% {np.percentile(ratios, [2.5, 97.5]).round(1)}")
     keep("theory", {"crashes": [{"real": round(float(r), 3), "formula": round(float(n), 3), "best": round(float(b), 3), "surplus": round(float(q), 3), "volume": round(float(v), 2)} for r, n, b, q, v in zip(real, now, best, surplus, volume, strict=True)],
                     "groups": len(names), "ways": ways, "clock": clock, "killer_fee": [killer, *np.percentile(fee, [2.5, 97.5]).tolist()], "share_of_best": [float(real.sum() / best.sum()), *np.percentile(share, [2.5, 97.5]).tolist()],
-                    "falling": [*falling.tolist(), *steady.tolist(), *np.percentile(ratios, [2.5, 97.5]).tolist()]})
+                    "bought_first": {str(p): bought_first(p) for p in (0, 5, 18)}, "falling": [*falling.tolist(), *steady.tolist(), *np.percentile(ratios, [2.5, 97.5]).tolist()]})
 
 
 if __name__ == "__main__":

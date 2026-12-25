@@ -1,6 +1,6 @@
 # Trench Bot
 
-![218 wallets buy a brand new coin. 186 of them turn out to be one person and sell in the same moment](radar/crash.svg)
+![218 wallets buy a brand new coin. 186 of them sell in the same moment, most likely one person](radar/crash.svg)
 
 **Know if a crowd is real before it crashes.** That's a real coin. 186 of its 218 wallets sold in the same fifth of a second, 21 seconds after the launch. A small AI model in this repo gave it a 77% chance of a crash after 40 trades and had already marked more than 150 of those wallets. It had never seen that coin.
 
@@ -58,7 +58,7 @@ In December I recorded every trade on pump.fun for three hours (420,000 trades, 
 
 **Buying these coins is a losing game on average.** I took 24,537 moments from 375 coins and checked what happened to someone who bought right then. After fees they were down 4% after 15 seconds and 10% after two minutes. A model that learned on half of the coins couldn't find the good moments in the other half. Buying every coin at launch lost 5 to 10%, and coins that made it to the exchange were down 27% five minutes later. So there's no magic entry rule, and I stopped looking for one.
 
-**Most of the big losses are one person.** About 30 times an hour, 100 to 340 wallets sell the same coin in the same second and the price is gone before anyone can react. It looks like a crowd, but it's one person with a lot of wallets, and they use the same wallets again and again.
+**Most of the big losses are one person.** About 40 times an hour in the morning, 30 to 344 wallets sell the same coin in the same fifth of a second and the price is gone before anyone can react. It looks like a crowd, but it's most likely one person with a lot of wallets, and they use the same wallets again for a few minutes.
 
 What the bot does now:
 
@@ -89,18 +89,18 @@ I kept 871 newer coins away from it, and 44 of them crashed:
 | Random forest | 0.92 |
 | How much the creator bought, nothing else | 0.91 |
 
-- **It warns in time.** The alarm rang in 37 of the 44 crashes, typically 59 seconds before. It's set so that at most 5% of normal coins ever set it off
+- **It warns in time.** The alarm rang in 37 of the 44 crashes, typically 59 seconds before. It's set so that on average at most 5% of normal coins like the recorded ones ever set it off
 - **That promise only holds while the market stays the same.** Set on a quiet evening and used on a busy morning, 5% became 16%. So the bot sets it again every time it learns
-- **It knows recipes better than people.** All 44 crashes came from wallets it had never seen, but only 7 followed a new recipe (how much, how fast), and of those it caught 2
+- **It knows recipes better than people.** The 44 crashes come from groups of wallets that aren't in the training (99% of the wallets are new), but only 7 followed a new recipe (how much, how fast), and of those it caught 2
 - **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one wins on the newest coins. Played through with my recordings, one round took it from 0.917 to 0.935
 - **It doesn't make money.** Over all coins, leaving at the alarm or staying both lost 7%. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
 
 **What I found out about these crashes** (121 in less than four hours):
 
-- **The wallets are burned within minutes.** Of 6,578 wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did. So blacklists don't work
-- **It's a poor business.** The curve pays exactly what other people put in, minus fees. In 64% of the crashes hardly anybody else had come, and the typical one earned about nothing
+- **The wallets are burned within minutes.** Of 6,578 wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did. So a blacklist only helps for about ten minutes
+- **It's a poor business.** The curve pays what other people put in, minus what their coins are still worth, minus fees. In 64% of the crashes hardly anybody else had come, and by most ways of counting the typical one earned about nothing
 - **In a real crowd, people come back.** After 60 trades at least two wallets had bought again in 73% of the normal coins, but in only 2% of the crash coins. You can check that yourself
-- **A hundred numbers are almost enough.** The order of the trades doesn't matter, so simply counting them comes close to the big model. The paper has the proof
+- **A hundred numbers are almost enough.** I found no sign that the order of the trades matters. If it doesn't, simple counting is provably enough, and it comes close to the big model. The proof is in the paper
 
 Before new coins existed I wrote down [what has to come true](paper/predictions.md) if all of this is right. How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
 
@@ -160,12 +160,12 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-315 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+319 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
 - It loses money overall. See above. The changes make it lose less, I can't show that it wins
-- I only recorded three hours of one day. The crews change their wallets all the time, so what works today can stop working. `python -m tools.crowd_report` checks on your own recordings if skipping fake crowds pays
+- I only recorded less than four hours on two days. The crews change their wallets all the time, so what works today can stop working. `python -m tools.crowd_report` checks on your own recordings if skipping fake crowds pays
 - It uses a lot of internet, 0.5 to 1 GB an hour, because it listens to every trade on pump.fun. Don't run it on a hotspot or a slow holiday Wi-Fi, I jammed one that way. You can turn that feed off in Settings, but then it skips most coins. The free server has holes too: once a coin is a quarter of the way the bot heard 97 to 100% of its trades in my tests, but about 4 in 10 trades of tiny coins got lost. The bot notices that and doesn't judge those coins
 - There's also a limit for how far the price would fall if a coin's big wallets sold at once. I don't know the right number yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
 - Some big wallets test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But most dumps come without a warning: 37 coins halved like that, and only 4 of them had one. And a few of the coins with a warning shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades

@@ -8,7 +8,7 @@ The experiments, run from the main folder:
 
 | | Section |
 |---|---|
-| `python -m paper.experiments.dataset FOLDER` | 2, builds `radar/coins.npz` and checks that it's the same, number by number |
+| `python -m paper.experiments.dataset FOLDER` | 1, 2 and 6, builds `radar/coins.npz` and checks that it's the same, number by number. Also the example coin and the list of known wallets |
 | `python -m paper.experiments.people FOLDER` | 3, who is behind the crashes |
 | `python -m paper.experiments.theory FOLDER` | 4, what a crash earns |
 | `python -m paper.experiments.test` | 6, the scores on newer coins |

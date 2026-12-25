@@ -64,7 +64,7 @@ There are only 43 crashes to learn from, so it's easy to fool yourself. The olde
 | at 15% of the curve | **0.896** | 0.84 to 0.94 | 0.875 | 0.853 | 0.873 | 0.867 | 0.847 |
 | at 25% of the curve | **0.927** | 0.86 to 0.97 | 0.915 | 0.898 | 0.899 | 0.889 | 0.834 |
 
-Crashes of one group resemble each other, so the ranges come from drawing whole groups of wallets again, not single crashes. The lead over the trees is clear at the first three moments, at the last two it could be luck.
+Crashes of one group resemble each other, so the ranges come from drawing whole groups of wallets again, not single crashes. The lead over the trees is just outside luck after 15 trades and clear after 30 and 60, at the last two moments it could be luck.
 
 Of the wallets it marks right before a crash, 86% really sell in it (72% would be right by marking everybody), and it finds about half of them.
 

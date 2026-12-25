@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
-from paper.experiments.common import coins, keep, rivals
+from paper.experiments.common import RESULTS, coins, keep, rivals
 from radar.judge import report
 from radar.predict import Radar
 from radar.train import MOMENTS, moment, ranking
@@ -13,6 +15,7 @@ from radar.train import MOMENTS, moment, ranking
 def main() -> None:
     radar, (old, new), rows = Radar.load(), coins(), report()
     others = rivals(old)
+    known = json.loads((RESULTS / "wallet_list.json").read_text(encoding="utf-8"))["rows"]  # the bot's list of wallets, from dataset.py
     for row, (_, trades, progress) in zip(rows, MOMENTS, strict=True):
         group, at = moment(new, trades, progress)
         truth = np.array([c["crash"] for c in group])
@@ -21,7 +24,11 @@ def main() -> None:
         purchase = np.array([others["creator"](c, n) for c, n in zip(group, at, strict=True)])
         size = np.exp(purchase) - 0.05
         rule = (size >= 16) & (size <= 25)
-        row["one_line_rule"] = {"caught": float(rule[truth].mean()), "false": float(rule[~truth].mean())}
+        chance = np.array([radar.chance(c["raw"][:n]) for c, n in zip(group, at, strict=True)])
+        level = np.sort(chance[~truth])[::-1][int(rule[~truth].sum())]  # as many false alarms as the rule has
+        listed = next(r for r in known if r["moment"] == row["moment"])["list_false"]
+        row["radar_at_the_lists_rate"] = float((chance[truth] > np.sort(chance[~truth])[::-1][int(round(listed * (~truth).sum()))]).mean())
+        row["one_line_rule"] = {"caught": float(rule[truth].mean()), "false": float(rule[~truth].mean()), "radar_caught": float((chance[truth] > level).mean())}
         print(f"{row['moment']:22} radar {row['radar']:.3f}, boosting {row['boosting']:.3f}, forest {row['forest']:.3f}; 'the creator bought 16 to 25 SOL' catches {rule[truth].mean():.0%}, wrong on {rule[~truth].mean():.1%}")
     keep("test", {"rows": rows, "numbers": radar.size, "held_out": radar.meta["held_out"], "alarm": radar.alarm, "coins": radar.meta["coins"], "crashes": radar.meta["crashes"]})
 

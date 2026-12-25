@@ -1,7 +1,7 @@
 """Builds radar/coins.npz from the original recordings, and says how complete they are.  python -m paper.experiments.dataset FOLDER [--write]
 
 Without --write it only compares with the file in the repository. Wallets become numbers in the order in which they appear in a coin (the creator is 0), so
-no address gets into the file. Also stored: which group is behind each crash, and what a list of known crash wallets would have said about each coin.
+no address gets into the file. Also stored: which group is behind each crash, what a list of known crash wallets would have said about each coin, and the example of the introduction.
 """
 
 from __future__ import annotations
@@ -15,10 +15,11 @@ from typing import Any
 
 import numpy as np
 
-from paper.experiments.common import RESULTS
+from paper.experiments.common import RESULTS, SLOT_S, keep
 from paper.experiments.people import DRY_RUN, FALL, LEAST_WALLETS, NORMAL_CURVE, groups
 from paper.experiments.people import read as read_crews
 from radar.events import APPS, OTHER_APP
+from radar.page import SCENES
 from radar.train import HERE, MOMENTS, SPLIT
 
 LEAST_TRADES = 8
@@ -126,6 +127,15 @@ def wallet_list(coins: list[dict[str, Any]], crashes: list[Any]) -> list[dict[st
     return out
 
 
+def example(coin: dict[str, Any], sellers: set[str]) -> dict[str, float]:
+    """The coin in the picture and in the paper's first paragraph."""
+    rows, before = coin["rows"], coin["before"]
+    crash = [r for r in rows if r[0] == rows[before][0]]
+    inside = {r[2] for r in rows[:before]}
+    return {"sold": len(sellers), "in_before": len(inside), "sold_of_those": len(sellers & inside), "seconds": round((crash[0][0] - rows[0][0]) * SLOT_S),
+            "price_gone": 1 - crash[-1][6] / crash[-1][7] / (rows[before - 1][6] / rows[before - 1][7])}
+
+
 def main() -> int:
     folder = Path(sys.argv[1])
     data, coins, quality = build(folder)
@@ -139,7 +149,10 @@ def main() -> int:
     of = {c.mint: sizes.index(g) for c, g in zip(crashes, member, strict=True)}
     behind = {str(i): of[c["mint"]] for i, c in enumerate(coins) if c["crash"]}
     listed = wallet_list(coins, crashes)
+    shown = example(coins[SCENES[0]], next(c.sellers for c in crashes if c.mint == coins[SCENES[0]]["mint"]))
+    print("the coin in the picture:", shown)
     if "--write" in sys.argv:
+        keep("example", shown)
         if not all(same.values()):
             np.savez_compressed(HERE / "coins.npz", **data)
         (RESULTS / "groups.json").write_text(json.dumps(behind), encoding="utf-8")
