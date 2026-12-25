@@ -2,9 +2,11 @@
 
 ![218 wallets buy a brand new coin. 192 of them turn out to be one person and sell in the same moment](radar/crash.svg)
 
-That's a real coin. 192 of its 218 wallets sold in the same fifth of a second. **A tiny model in this repo gave it a 74% chance of a crash after 40 trades**, and it had never seen that coin.
+That's a real coin. 192 of its 218 wallets sold in the same fifth of a second. **A small model in this repo gave it a 77% chance of a crash after 40 trades, and had marked 156 of those 192 wallets before they sold.** It had never seen that coin.
 
 You can play against it: download [`radar/index.html`](radar/index.html), open it in your browser and guess which crowds are real. The model runs right in the page.
+
+There's also a [short paper](paper/a_crowd_of_one.pdf) with everything I found out, including the ideas that didn't work.
 
 ## What this is
 
@@ -60,7 +62,7 @@ In December I recorded every trade on pump.fun for three hours (420,000 trades, 
 What the bot does now:
 
 - **It hears about every new coin.** The free feed I used before only told it about 40% of them. Now it listens to all of pump.fun at once
-- **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. After a fresh start it watches for about half an hour before it buys, so it knows today's crews
+- **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. That catches about half of them early on, the rest use fresh wallets. After a fresh start it watches for up to 15 minutes before it buys, so it knows who's at work
 - **It bets small until it has proof.** A bot bets a fifth of the normal size until 50 trades show a profit that isn't just luck. On my 1,847 trades that would have meant -1.27 SOL instead of -6.33, because no bot ever got there. It doesn't pick better coins, it just stops paying full price for unproven rules
 - **Its practice runs are as hard as real life.** The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
 - **Selling works.** Sales used to fail because the bot compared them to an old price
@@ -75,7 +77,7 @@ So the amount is like a fingerprint. The bot now writes down what every launch w
 
 ## The crash radar
 
-People trade with bots here, so I wanted to know if a crowd is real before it's too late. A language model learns to guess the next word. This one learns to guess the next trade, and then which coins one person is about to crash. It's four very small transformers plus one simple formula, 92,308 numbers together. It's written in plain NumPy, no PyTorch, and trains in about a minute and a half on a laptop without a graphics card.
+I wanted to know if a crowd is real before it's too late. So the bot has its own AI model that watches how the wallets of a new coin behave and answers two questions after every trade: will one person crash this coin, and is this wallet one of theirs? It never sees a wallet address. It's four small transformers plus one simple formula, 318,488 numbers together, written in plain NumPy without PyTorch. It trains in 100 seconds on a laptop without a graphics card.
 
 I kept 871 newer coins away from it, and 44 of them crashed:
 
@@ -83,14 +85,21 @@ I kept 871 newer coins away from it, and 44 of them crashed:
 |---|---|
 | **The radar** | **0.95** |
 | How much the creator bought, nothing else | 0.91 |
-| Random forest on the same coins | 0.90 |
+| Random forest | 0.90 |
+| Boosted trees | 0.89 |
 
-- 39 of the 44 crashes got an alarm, typically 48 seconds before they happened. 46 of 606 other coins got a false one
-- With the same number of false alarms it spots 93% of the crashes after 15 trades. The bot's list of known crash wallets spots 52%, because it only helps when somebody uses the same wallets twice
-- **It doesn't make money.** Someone who was in and left at the alarm made 6% on the crash coins instead of losing 41%, but over all coins it's about the same (-8% and -7%). The coins it warns about even did better for the bot, because whoever crashes a coin pushes it up first. So in the bot it only informs, and `python -m tools.radar_report` shows what its warnings were worth
-- It learned from one morning and was tested on the next hour and one evening. These people change their tricks, so it has to learn again from time to time
+- **The alarm comes with a promise:** at most 5% of normal coins ever set it off, no matter how often it looks. On coins kept aside it was 4.6%. It still catches 84% of the crashes, typically 59 seconds before
+- **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one wins on the newest coins. Played through with my recordings, one round took it from 0.917 to 0.935
+- **It doesn't make money.** Leaving at the alarm made 5% on the crash coins instead of losing 41%, but over all coins it's -7% either way. The coins it warns about even did better for the bot at first, because whoever crashes a coin pushes it up before. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
+- It learned from one morning and was tested on the next hour and one evening
 
-How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
+**What I found out about the people behind it** (121 crashes in less than four hours):
+
+- They come from at most 37 groups of wallets, and never more than 3 were active at once
+- A group works for about 7 minutes. After 20 minutes its wallets are practically never seen again, so blacklists don't work
+- The typical crash doesn't even pay off. The median is -0.05 SOL, and five groups made most of the money
+
+How it works, the data and how to train it yourself: [`radar/`](radar/README.md). The paper and all experiments: [`paper/`](paper/a_crowd_of_one.pdf)
 
 ## Try it without any keys
 
@@ -134,6 +143,7 @@ execution/     the fake trades
 trainer/       evolution, replays and learning
 brain/         hype scores with a local or cloud AI
 radar/         the crash radar: model, training, data and the game
+paper/         the paper and its experiments
 ui/            the desktop app
 ```
 
@@ -145,7 +155,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-277 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+285 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
