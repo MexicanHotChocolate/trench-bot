@@ -440,7 +440,7 @@ class TrainerService:
             await self.conn.execute(
                 "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
                 (now * 1000, bot_id, f"trial:real_crowd_{package}", None, orjson.dumps(old).decode(), orjson.dumps(new).decode(),
-                 orjson.dumps({"verdict": f"real-crowd trial, variant {package}: 25% of a coin's wallets must have sold before, no known crash crew, -15% stop"}).decode()))
+                 orjson.dumps({"verdict": f"real-crowd trial, variant {package}: no known crash crew, -15% stop"}).decode()))
             reset_bot_portion(bot_id, f"real-crowd trial {package}: fresh portion")  # new rules: a fresh portion (and off the bench)
             changed.append(f"{bot_id} ({package})")
         await self._kv_set("real_crowd_trial_v1", str(now))
@@ -448,7 +448,7 @@ class TrainerService:
             await self.conn.execute(
                 "INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
                 (now * 1000, "trainer", "action", None, None,
-                 f"Real-crowd trial: {', '.join(changed)} only look at who is behind a coin (a quarter of its wallets must have sold before, no known crash crew), "
+                 f"Real-crowd trial: {', '.join(changed)} only look at who is behind a coin (no known crash crew), "
                  "get out 15% under their buy and otherwise hold for graduation. The other Final Stretch bots keep their rules, so you can compare both halves.",
                  orjson.dumps({"bots": changed}).decode()))
         await self.conn.commit()

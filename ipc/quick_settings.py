@@ -38,10 +38,11 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
     "max_group_drop_pct": ("int", 100, 20, 100, "Rug guard: group dump limit (% price fall)",
                            "The same holder read, for groups: how far would the price fall if every wallet with 1% of the supply or more sold at "
                            "once? At this limit or above the bot does not buy. While either limit is on, the reading is saved with every trade. 100 = off."),
-    "fake_crowd_guard": ("bool", True, None, None, "Rug guard: skip fake crowds",
-                         "Real people take profits on the way up. When almost none of a coin's wallets has ever sold, they usually belong to one person, "
-                         "and they all sell in the same second. The bot follows every coin from birth and only buys when enough of its wallets have "
-                         "sold at least once (25%, training may change it per bot). A coin it did not see from birth is not bought."),
+    "fake_crowd_guard": ("bool", False, None, None, "Rug guard: skip fake crowds",
+                         "Real people take profits on the way up. When almost none of a coin's wallets has ever sold, they could all belong to one person. On: "
+                         "no bot buys unless a quarter of its wallets have sold at least once. Off by default, because on the coins recorded after this rule was "
+                         "found it skipped the better ones: then only bots whose own training found that it pays use it. python -m tools.crowd_report checks "
+                         "it on your coins."),
     "crash_crew_guard": ("bool", True, None, None, "Rug guard: skip known crash crews",
                          "Many coins are run by one person with a hundred or more wallets who sells them all in the same second. They use the same wallets "
                          "again and again. The bot remembers every wallet it saw in such a crash and does not buy a coin when more than 10% of its "
@@ -73,6 +74,8 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
     "overrides_enabled": ("bool", True, None, None, "Overrides",
                           "Bots set to it may bend one near-miss rule when a coin shows strong signs (smart wallets, a good caller, a proven creator, clean holders)."),
 }
+
+REAL_CROWD_PCT = 25.0  # share of a coin's wallets that must have sold at least once while "skip fake crowds" is on
 
 _cache: dict[str, Any] = {"checked": 0.0, "mtime": None, "values": None}
 
@@ -160,8 +163,8 @@ def apply_to_params(params: Mapping[str, Any], settings: Mapping[str, Any] | Non
         changes["override_min_signs"] = 0
     if not qs["quiet_hours_enabled"] and int(params.get("quiet_hours", 0) or 0) > 0:
         changes["quiet_hours"] = 0
-    if not qs["fake_crowd_guard"] and float(params.get("min_sellers_pct", 0.0) or 0.0) > 0:
-        changes["min_sellers_pct"] = 0.0
+    if qs["fake_crowd_guard"] and float(params.get("min_sellers_pct", REAL_CROWD_PCT) or 0.0) < REAL_CROWD_PCT:
+        changes["min_sellers_pct"] = REAL_CROWD_PCT
     if not qs["crash_crew_guard"] and float(params.get("max_crew_pct", 100.0)) < 100.0:
         changes["max_crew_pct"] = 100.0
     if qs["skip_worst_devs"] and not params.get("skip_worst_devs"):

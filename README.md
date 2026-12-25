@@ -52,7 +52,7 @@ In December I recorded every trade on pump.fun for three hours (420,000 trades, 
 What the bot does now:
 
 - **It hears about every new coin.** The free feed I used before only told it about 40% of them. Now it listens to all of pump.fun at once
-- **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. It also skips "crowds" where nobody has ever sold. After a fresh start it watches for about half an hour before it buys, so it knows today's crews
+- **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. After a fresh start it watches for about half an hour before it buys, so it knows today's crews
 - **It bets small until it has proof.** A bot bets a fifth of the normal size until 50 trades show a profit that isn't just luck. On my 1,847 trades that would have meant -1.27 SOL instead of -6.33, because no bot ever got there. It doesn't pick better coins, it just stops paying full price for unproven rules
 - **Its practice runs are as hard as real life.** The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
 - **Selling works.** Sales used to fail because the bot compared them to an old price
@@ -117,7 +117,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-267 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+268 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 

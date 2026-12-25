@@ -164,12 +164,14 @@ def fake_crowd(crowd: Mapping[str, Any] | None, need_pct: float) -> str | None:
 
 def known_crew(crowd: Mapping[str, Any] | None, limit_pct: float) -> str | None:
     """A crash crew is in this coin: why it must not be bought, or None."""
-    share = float((crowd or {}).get("crew_pct") or 0.0)
     if limit_pct >= 100:
         return None
+    share = float((crowd or {}).get("crew_pct") or 0.0)
     if share > limit_pct:
         return f"crash crew ({share:.0f}% of its wallets)"
-    return "still learning today's crash crews" if crowd is not None and crowd.get("crews_known") is False else None
+    if crowd is None or not crowd.get("born"):
+        return "crash crew unknown (its first trades were not heard)"  # no buying blind
+    return "still learning today's crash crews" if crowd.get("crews_known") is False else None
 
 
 def evaluate_gate(audit: Mapping[str, Any] | None, snap: FeatureSnapshot, thresholds: GateThresholds, model: RugModel,

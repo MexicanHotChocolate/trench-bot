@@ -1691,9 +1691,10 @@ def main() -> int:
     check("fake crowds: a crowd in which almost nobody ever sold is refused, a trading one passes, an unknown one is not bought blind",
           _crowd_gate({"born": True, "sellers_pct": 6.0}) == (False, ("fake crowd (only 6% ever sold)",)) and _crowd_gate({"born": True, "sellers_pct": 25.0})[0]
           and _crowd_gate(None) == (False, ("crowd unknown (not seen from birth)",)) and _crowd_gate({"born": False, "sellers_pct": 80.0}) == (False, ("crowd unknown (not seen from birth)",)))
-    check("fake crowds: every bot checks it from now on (also those from before the rule), and one switch in the app turns it off for all",
-          _Limits.from_params(_clamped("final_stretch", {})).min_sellers_pct == 25.0 and _qs3.defaults()["fake_crowd_guard"] is True
-          and _qs3.apply_to_params({"min_sellers_pct": 25.0}, {**_qs3.defaults(), "fake_crowd_guard": False})["min_sellers_pct"] == 0.0
+    check("fake crowds: off unless a bot's own training asks for it, and one switch in the app forces it on for all",
+          _Limits.from_params(_clamped("final_stretch", {})).min_sellers_pct == 0.0 and _qs3.defaults()["fake_crowd_guard"] is False
+          and [_qs3.apply_to_params({"min_sellers_pct": x}, {**_qs3.defaults(), "fake_crowd_guard": on})["min_sellers_pct"] for x, on in ((0.0, False), (40.0, False), (0.0, True), (40.0, True))]
+          == [0.0, 40.0, 25.0, 40.0]
           and _crowd_gate(None, need=0.0)[0])
     crewed = {"born": True, "sellers_pct": 40.0, "crew_pct": 52.0}
     crew_gate = [evaluate_gate(clean_audit, snap, _Limits(min_sellers_pct=25.0, max_crew_pct=x), RugModel(), crewed) for x in (10.0, 60.0, 100.0)]
@@ -1705,6 +1706,8 @@ def main() -> int:
         return _Market._crews_known(_NS(cfg=_uni.UniverseConfig(), _dump_times=[10**6 - 3600 * h for h in dumps_ago_h], _watching_since=10**6 - 3600 * uptime_h), 10**6)
 
     learning = evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=10.0), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": False})
+    blind = [evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=x), RugModel(), c) for x, c in ((10.0, None), (10.0, {"born": False, "crew_pct": 0.0}), (100.0, None))]
+    check("crash crews: a coin whose first trades were not heard cannot be judged, so it is not bought", [g.passed for g in blind] == [False, False, True])
     check("crash crews: after a start the bot does not buy until it has seen enough crashes to know today's crews",
           not _knows([], 0.2) and not _knows([400.0] * 50, 0.2) and _knows([0.5] * 12, 0.2) and _knows([], 1.1) and not learning.passed
           and learning.reasons == ("still learning today's crash crews",)

@@ -3,7 +3,7 @@
     python -m tools.crowd_report            the rule as it is: 25% of a coin's wallets must have sold before
     python -m tools.crowd_report --need 35  another limit
 
-The bot never buys a coin that fails the rule, so its own trades cannot say what the rule is worth. This buys every recorded coin once in
+The rule is off by default: on the coins recorded after it was found it skipped the better ones. The market changes, so check it on yours. This buys every recorded coin once in
 the replay (trainer/replay.py), at the first moment it reaches 73% of the curve, the earliest a bot buys, with the same simple exits for
 all: hold for graduation, get out at -60% or after 15 minutes. Then it compares the coins the rule lets through with the ones it skips.
 """
@@ -95,17 +95,17 @@ def verdict(passed: Sequence[Outcome], skipped: Sequence[Outcome]) -> str:
     gap = float(good.mean() - bad.mean())
     error = math.sqrt(good.var(ddof=1) / len(good) + bad.var(ddof=1) / len(bad))
     if gap >= SURE * error:
-        better = f"The rule works on your coins: the ones it lets through did {gap:.0f} points better a trade (±{error:.0f})."
+        better = f"The rule works on your coins: the ones it lets through did {gap:.0f} points better a trade (±{error:.0f}). Switch it on in Settings."
         return better + (" They made money after all costs." if good.mean() > 0 else " They still lost money, so the rule alone is not enough right now.")
     if gap <= -SURE * error:
-        return f"The rule hurts on your coins: it skips the better ones ({-gap:.0f} points a trade, ±{error:.0f}). Switch it off in Settings."
+        return f"The rule hurts on your coins: it skips the better ones ({-gap:.0f} points a trade, ±{error:.0f}). Keep it off in Settings."
     return f"No clear difference yet: {gap:+.0f} points a trade, but that could be luck (±{error:.0f}). Leave it as it is and look again in a few days."
 
 
 def report(results: Sequence[Outcome], need_pct: float) -> str:
     passed, skipped = [o for o in results if o.sellers_pct >= need_pct], [o for o in results if o.sellers_pct < need_pct]
     return "\n".join([f"{len(results)} coins recorded from birth reached {BUY_AT:.0f}% of the curve. Bought once each, with every fee and delay:", "",
-                      _side(f"{need_pct:.0f}% or more had sold", passed), _side("fewer (the bots skip these)", skipped), "", verdict(passed, skipped)])
+                      _side(f"{need_pct:.0f}% or more had sold", passed), _side("fewer (skipped when the rule is on)", skipped), "", verdict(passed, skipped)])
 
 
 def main() -> int:

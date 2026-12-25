@@ -386,8 +386,8 @@ class MathWorker:
 
     def _context(self, info: TokenInfo, snap: FeatureSnapshot, now: float, genome: Genome) -> TokenContext:
         qs, limits = quick.load(), genome.thresholds
-        if not (qs["fake_crowd_guard"] and qs["crash_crew_guard"]):
-            limits = replace(limits, min_sellers_pct=limits.min_sellers_pct if qs["fake_crowd_guard"] else 0.0,
+        if qs["fake_crowd_guard"] or not qs["crash_crew_guard"]:
+            limits = replace(limits, min_sellers_pct=max(limits.min_sellers_pct, quick.REAL_CROWD_PCT if qs["fake_crowd_guard"] else 0.0),
                              max_crew_pct=limits.max_crew_pct if qs["crash_crew_guard"] else 100.0)
         gate = evaluate_gate(info.audit, snap, limits, self.model, info.crowd, float(qs["max_holder_pct"]))
         return TokenContext(

@@ -870,9 +870,10 @@ STRATEGY_PACKAGES: dict[str, dict[str, Any]] = {
 # 2026-12-23: all of pump.fun recorded from birth, every buy replayed slot by slot with real delays. Coins that crash in one block (32 an hour) are run
 # by one person with a hundred or more wallets, so who is behind a coin decides, and the older guesses about it step back. What is left either goes
 # straight up to graduation or fades slowly, and winners almost never dip after 65% of the curve: on the same coins a -15% stop beat a -50% stop by
-# 8 points a trade at 73% (+-4) and 16 at 65% (+-5). The recipe was frozen before the coins it is judged on were born; the README has the result.
+# 8 points a trade at 73% (+-4) and 16 at 65% (+-5). The recipe was frozen before the coins it is judged on were born: on those it
+# broke even, like the older rules did. Its fourth part (25% of a coin's wallets must have sold before) is gone: on newer coins it skipped the better ones.
 REAL_CROWD: dict[str, Any] = {
-    **_OPEN_FILTERS, "min_sellers_pct": 25.0, "max_crew_pct": 10.0, "max_top10_pct": 100.0, "max_dev_pct": 100.0, "max_bundler_pct": 100.0, "max_p_rug": 1.0,
+    **_OPEN_FILTERS, "min_sellers_pct": 0.0, "max_crew_pct": 10.0, "max_top10_pct": 100.0, "max_dev_pct": 100.0, "max_bundler_pct": 100.0, "max_p_rug": 1.0,
     "min_signer_ratio": 0.0, "max_trade_gini": 1.0, "min_inter_arrival_cv": 0.0, "max_creator_launches_72h": 1000, "allow_metadata_reuse": True,
     "max_dev_sold_pct": 100.0, "max_age_s": 7200, "min_net_inflow_30s_sol": -200.0, "min_buy_sell_ratio_30s": 0.0, "min_unique_buyers_60s": 0,
     "min_unique_buyer_ratio_60s": 0.0, "min_velocity_pct_s": -100.0, "max_net_inflow_30s_sol": 200.0, "max_unique_buyers_60s": 5000, "max_velocity_pct_s": 100.0,
@@ -886,7 +887,7 @@ STRATEGY_PACKAGES.update({
 })
 
 RESEARCH_SEEDS: tuple[tuple[str, Callable[[Mapping[str, Any]], dict[str, Any]]], ...] = (
-    ("real crowd, no known crew, -15% stop", lambda p: dict(STRATEGY_PACKAGES["C1"])),
+    ("no known crew, -15% stop", lambda p: dict(STRATEGY_PACKAGES["C1"])),
     ("cut losses at -15%", lambda p: {"stop_loss_pct": 15.0}),
     ("strategy B1: early, low dump risk, take profit +10%", lambda p: dict(STRATEGY_PACKAGES["B1"])),
     ("strategy B2: early, low dump risk, take profit +15%", lambda p: dict(STRATEGY_PACKAGES["B2"])),

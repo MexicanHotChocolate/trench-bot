@@ -63,7 +63,8 @@ _COMMON_GATE: tuple[ParamSpec, ...] = (
     _p("min_ai_score", 0.0, 0.0, 9.0),
     _p("min_p_win", 0.40, 0.0, 0.8),  # learned win odds; only applies once the entry model is trusted
     # a real crowd takes profits: at least this share of a coin's wallets must have sold at least once (streams/crowd.py; 0 = not checked)
-    _p("min_sellers_pct", 25.0, 0.0, 60.0, sigma=0.0),
+    # (off since 2026-12-25: on newer coins it skipped the better ones. The rule search may still switch it on for a bot if it pays on unseen coins)
+    _p("min_sellers_pct", 0.0, 0.0, 60.0, sigma=0.0),
     # at most this share of them may be known from earlier mass dumps (100 = not checked)
     _p("max_crew_pct", 10.0, 0.0, 100.0, sigma=0.0),
     _p("allow_mayhem", False, kind="bool"),
