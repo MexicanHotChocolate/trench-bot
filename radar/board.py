@@ -63,6 +63,7 @@ class Row:
     ringing: bool = False  # above the alarm level right now
     rang_at: float | None = None  # and the first time ever
     rang_slot: int = 0
+    booked: bool = False  # the alarm counts as a false one until the coin crashes (radar/guarantee.py)
     suspects: frozenset[bytes] | None = None  # wallets that probably belong to the same person
     scored: int = 0  # trades, block and time when they were scored
     scored_slot: int = 0
@@ -112,7 +113,10 @@ class Board:
         """The alarm for coins that are born now."""
         model = radar()
         if model is not None and (self._steady is None or self._steady[0] is not model):
-            self._steady = model, Steady.carry_on(model, self.kept)
+            new = Steady.carry_on(model, self.kept)
+            if self._steady:
+                new.share = self._steady[1].share  # the file may be older, when it could not be written
+            self._steady = model, new
         return self._steady[1] if self._steady else None
 
     # ------------------------------------------------------------------ what happens to the coins
@@ -150,6 +154,9 @@ class Board:
         row.ringing = row.alarm is not None and chance > row.alarm
         if row.ringing and row.rang_at is None:
             row.rang_at, row.rang_slot = now, row.slot
+            if self.steady and not row.booked:
+                row.booked = True
+                self.steady.rings()
 
     def crashed(self, rec: Any, wallets: Iterable[bytes], block: int) -> None:
         """One person sold with all these wallets in this block."""
@@ -176,17 +183,20 @@ class Board:
             row.progress = 100.0
             self._end(row, GRADUATED)
 
-    def gone(self, rec: Any) -> None:
-        """The bot stops following it: most coins just die."""
+    def gone(self, rec: Any, heard: bool = True) -> None:
+        """The bot stops following it: most coins just die. ``heard``: false when the feed was silent, then nobody knows how it ended."""
         row = self.rows.pop(rec.mint, None)
         if row is not None and row.state == WATCHING:
+            row.holes = row.holes or not heard
             self._end(row, GONE)
 
     def _end(self, row: Row, state: str) -> None:
         row.state, row.ended_at, row.trades, row.wallets, row.watch = state, self.clock(), len(row.watch.rows), len(row.watch.tokens), None
         self.ended.append(row)
-        if row.normal and self.steady:
-            self.steady.ended(row.highest, row.rang_at is not None)
+        if self.steady and state == CRASHED and row.booked:
+            self.steady.crashed()
+        elif self.steady and row.normal:
+            self.steady.ended(row.highest, row.booked)
 
     # ------------------------------------------------------------------ thinking
 

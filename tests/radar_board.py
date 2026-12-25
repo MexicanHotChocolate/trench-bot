@@ -149,6 +149,7 @@ def check_board(check: Check) -> None:
           [c["mint"] for c in seen["coins"]] == ["holes"] and seen["coins"][0]["holes"] and "chance" not in seen["coins"][0] and seen["ringing"] == 0 and blind["blind"] == 2 and blind["crashes"] == 0)
 
     many = _Market()
+    many.board.steady.share = 1.0  # or it would stop ringing after 26 coins (tests/radar_steady.py)
     for n in range(200):
         rec = many.coin(f"coin{n:03d}" + "x" * 37)
         rec.name, rec.symbol = "\u00e9<b>" * 30, "LONG" * 9
@@ -232,7 +233,7 @@ def _through_the_bot(check: Check) -> None:
         svc.crews, svc._dump_times, svc._watching_since, svc.operators, svc.lag = Crews(), deque(), 0.0, Operators(), FeedLag()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = defaultdict(deque), set(), OrderedDict(), 1
         svc.forgotten, svc.discovered, svc._tier_wake = {}, 0, asyncio.Event()
-        svc.public_logs = NS(coins=set(), watch_coin=nothing, unwatch_coin=nothing)
+        svc.public_logs = NS(coins=set(), hears_market=True, watch_coin=nothing, unwatch_coin=nothing)
         svc.bus, svc._event, svc.jobs = NS(ticks=NS(publish=lambda _t: None)), lambda _k, _b: None, NS(start=lambda job: job.close())
         svc.collector, svc.settings, svc._audit_queue = NS(over=lambda *_a: False), NS(has_helius=False), NS(put_nowait=lambda _m: None)
         mint, sol = Pubkey.new_unique(), 0.0

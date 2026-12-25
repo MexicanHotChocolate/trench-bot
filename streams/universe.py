@@ -467,8 +467,11 @@ class MarketService:
         self._followed.add(rec.mint)
 
     async def _unfollow(self, rec: TokenRecord) -> None:
-        self.board.gone(rec)
-        if rec.born_sig:
+        if rec.crowd is not None and rec.crowd.block_sellers and (dump := rec.crowd.close_block()):
+            self._mass_dump(rec, dump, rec.crowd.block)  # the last thing that was heard of it
+        heard = self.public_logs.hears_market or rec.mint in self.public_logs.coins  # while the big feed rests, a crash would look like silence
+        self.board.gone(rec, heard)
+        if rec.born_sig and heard:
             self._last_look(rec)
             self.collector.over(rec.radar)
         rec.following, rec.backlog, rec.crowd, rec.radar = False, None, None, None

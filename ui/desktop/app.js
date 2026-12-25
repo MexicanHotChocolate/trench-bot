@@ -1364,8 +1364,8 @@ function radarRounds() {
     <h3 class="section-title">The model in use</h3>${kv([
       ["Where it is from", k.own ? "Trained by the bot on this PC" : "Came with the bot"],
       ["Learned from", `${num(k.coins)} coins<span class="faint"> · ${num(k.crashes)} of them crashed</span>`],
-      ["Alarm above", isNum(r.screen.alarm) ? `${pct(r.screen.alarm, { signed: false })}<span class="faint"> for coins born now, set again after every normal coin that ends</span>` : pct(k.alarm, { signed: false })],
-      ...(k.promise ? [["False alarms by design", `at most ${pct(k.promise, { signed: false, digits: 0 })}<span class="faint"> of normal coins${k.promised_on ? `, set on ${num(k.promised_on)}` : ""}</span>`]] : []),
+      ["Alarm above", isNum(r.screen.alarm) ? `${pct(r.screen.alarm, { signed: false })}<span class="faint"> for coins born now, it moves with the market</span>` : pct(k.alarm, { signed: false })],
+      ...(k.promise ? [["False alarms by design", `${pct(k.promise, { signed: false, digits: 0 })}<span class="faint"> of normal coins in the long run</span>`]] : []),
       ["New crashes waiting", r.learns ? `${num(k.waiting)} of ${num(k.needed)}` : `${num(k.waiting)}<span class="warn"> · learning is off in the settings</span>`],
     ])}
     <h3 class="section-title">Rounds of training</h3>${k.last.length ? `${table("rounds", [

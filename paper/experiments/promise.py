@@ -26,6 +26,11 @@ def lives(part: list[Coin]) -> list[tuple[np.ndarray, np.ndarray]]:
     return [radar.life(c["raw"]) for c in part]
 
 
+def records(c: Coin, at: np.ndarray, chance: np.ndarray) -> list[tuple[float, float]]:
+    higher = np.flatnonzero(chance > np.maximum.accumulate(np.r_[-1.0, chance[:-1]]))
+    return [(round(float(c["raw"][at[k] - 1, 6]) * SLOT_S, 1), round(float(chance[k]), 5)) for k in higher]
+
+
 def main() -> None:
     _, new = coins()
     new = [c for c in new if len(c["ids"]) >= 15]
@@ -37,6 +42,8 @@ def main() -> None:
         life[i::workers] = part
     crash, start = np.array([c["crash"] for c in new]), np.array([c["start"] for c in new])
     top = np.array([chance.max() for _, chance in life])
+    keep("lives", {"what": "every newer coin with 15 trades or more, for steady.py: when its chance was higher than ever before, in seconds since the launch", "crash": crash.tolist(),
+                   "start": start.tolist(), "seconds": [round(float(c["raw"][-1, 6]) * SLOT_S, 1) for c in new], "records": [records(c, *found) for c, found in zip(new, life, strict=True)]})
     rows = []
     for promise in PROMISES:
         kept, worst = promise_kept(top[~crash], promise)

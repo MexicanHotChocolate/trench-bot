@@ -274,7 +274,17 @@ def strangers() -> str:
     return "".join(out)
 
 
-FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers}
+def steady() -> str:
+    """Rows of the table with the fixed and the moving alarm."""
+    out, rows = [], result("steady")["rows"]
+    for fixed, moving, _ in zip(rows[::3], rows[1::3], rows[2::3], strict=True):
+        assert fixed["change"] == moving["change"] and (fixed["alarm"], moving["alarm"]) == ("fixed", "steady")
+        cells = "".join(f"<td>{r['false']:.1%}</td><td>{'too few' if r['caught'] is None else format(r['caught'], '.0%')}</td>" for r in (fixed, moving))
+        out.append(f"<tr><td>{fixed['change']}</td><td>{fixed['normal']}</td>{cells}</tr>")
+    return "".join(out)
+
+
+FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers, "steady": steady}
 
 if __name__ == "__main__":
     for name, draw in FIGURES.items():

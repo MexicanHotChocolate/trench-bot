@@ -46,15 +46,16 @@ def set_alarm(radar: Radar, coins: Sequence[dict[str, Any]], promise: float = PR
 
 class Steady:
     """An alarm that keeps its promise while the market changes. A fixed level is right for coins like the ones it was set on, and nobody knows for how long
-    that is. This one is set again after every normal coin that ends, so that ``share`` of the last WINDOW ones lie above it, and the share itself moves:
-    down after a false alarm, up a little after a coin without one.
+    that is. This one is set again after every normal coin that ends, so that ``share`` of coins like the last WINDOW ones would lie above it, and the share
+    itself moves: up a little after every normal coin that never rang, and down whenever the alarm rings. If that coin then really crashes, it gets this back.
 
-    Whatever the market does and however good the model is, among the first T normal coins fewer than PROMISE x T + PROMISE / STEP + D set off a false
-    alarm, D being the most coins that were ever alive at once (proof in the paper). It only needs two things: a coin keeps the level it was born with,
-    and with no share left nothing rings. WINDOW and STEP were chosen on made-up markets (paper/experiments/steady.py).
+    Whatever the market does and however good the model is: of the first T normal coins that end, at most PROMISE x T + PROMISE / STEP + (1 - PROMISE) x D
+    had set off a false alarm, D being the most coins that were ever alive at once (proof in the paper). For that a coin must keep the level it was born
+    with, nothing may ring that was born with no share left, and every alarm must be booked. A restart forgets who was ringing, so those alarms stay booked
+    as false ones. How the level is chosen only matters for how many crashes it catches. That was decided on made-up markets (paper/experiments/steady.py).
     """
 
-    WINDOW, STEP = 150, 0.005
+    WINDOW, STEP = 150, 0.002
 
     def __init__(self, first: float, recent: Sequence[float] = (), share: float = PROMISE) -> None:
         self.first, self.share, self.recent = first, share, deque(recent, self.WINDOW)  # ``first``: the level until enough coins have ended
@@ -69,8 +70,8 @@ class Steady:
         share, recent = PROMISE, radar.meta.get("recent", ())
         try:
             old = json.loads(path.read_text(encoding="utf-8")) if path else {}
-            if -1.0 < old.get("share", PROMISE) < 10.0:
-                share = float(old.get("share", PROMISE))
+            if math.isfinite(kept := float(old.get("share", PROMISE))):
+                share = min(kept, 10.0)
             if old.get("model") == name:
                 recent = [float(x) for x in old["recent"] if 0.0 <= x <= 1.0]
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -81,14 +82,33 @@ class Steady:
 
     @property
     def level(self) -> float:
+        """For a coin that is born now."""
         if self.share <= 0:
             return math.inf
-        return alarm_level(np.array(self.recent), min(0.5, self.share)) if len(self.recent) >= self.WINDOW // 2 else self.first
+        if len(self.recent) < self.WINDOW // 2:
+            return self.first
+        # Only a handful of coins are near the level, so counting them makes it jump. Beyond a high edge the numbers of nearly everything thin out like an
+        # exponential (extreme value theory), and how fast they do is known from the whole top fifth
+        x = np.sort(np.clip(self.recent, 1e-6, 1 - 1e-6))
+        x, top = np.log(x / (1 - x)), len(x) // 5
+        edge = x[-top - 1]
+        return float(1 / (1 + math.exp(-(edge + (x[-top:].mean() - edge) * math.log(top / len(x) / min(0.5, max(1e-9, self.share)))))))
+
+    def rings(self) -> None:
+        """A coin sets off the alarm, for the first time in its life. Counts as a false alarm until the coin crashes."""
+        self._book(-self.STEP * (1 - PROMISE))
+
+    def crashed(self) -> None:
+        """A coin that had rung has crashed, so it was no false alarm."""
+        self._book(self.STEP * (1 - PROMISE))
 
     def ended(self, highest: float, rang: bool) -> None:
-        """A normal coin is over: the highest chance in its life, and whether that was above the level it was born with."""
+        """A normal coin is over: the highest chance in its life, and whether it had rung."""
         self.recent.append(highest)
-        self.share += self.STEP * (PROMISE - rang)
+        self._book(0.0 if rang else self.STEP * PROMISE)
+
+    def _book(self, change: float) -> None:
+        self.share += change
         if self.path:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +116,7 @@ class Steady:
                 part.write_text(json.dumps({"model": self.model, "share": round(self.share, 6), "recent": [round(x, 4) for x in self.recent]}), encoding="utf-8")
                 part.replace(self.path)
             except OSError:
-                pass  # the next coin tries again
+                pass  # the next one tries again
 
 
 def rings(highest: np.ndarray, level: float) -> np.ndarray:

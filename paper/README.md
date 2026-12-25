@@ -19,6 +19,7 @@ The experiments, run from the main folder:
 | `python -m paper.experiments.senses` | 7, what the radar uses, and the order of trades |
 | `python -m paper.experiments.variants` | 5, 7, 10 and 11, sizes, attention and training compared on the older coins |
 | `python -m paper.experiments.promise` | 8, does the alarm keep its promise at another time |
+| `python -m paper.experiments.steady` | 8, the alarm that moves with the market |
 | `python -m paper.experiments.disguise`, `vaccine` | 9, how it can be fooled |
 | `python -m paper.experiments.probe` | 10, does it discover fake wallets alone |
 | `python -m paper.experiments.timing` | 10, can it tell when |

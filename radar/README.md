@@ -50,6 +50,8 @@ There are only 43 crashes to learn from, so it's easy to fool yourself. The olde
 
 **The alarm level is a promise.** Take normal coins the model never learned from, write down the highest chance each one ever reached, and put the level above all but 5% of them. Then on average at most 5% of coins like these ever set it off, no matter how often the radar looks and how good the model is (split conformal prediction, `guarantee.py`).
 
+**In the bot the level moves.** "Coins like these" is the catch, so the bot sets it again after every normal coin that ends: from the highest of the last 150, and a bit stricter after each alarm that isn't followed by a crash. In the long run that keeps the promise whatever the market does (adaptive conformal inference, proof in the paper).
+
 **The bot trains it by itself.** It saves every coin it watched to `data/radar` (on your PC, no addresses). After 40 new crashes it trains a new model and lets both judge the newest coins, which neither has seen. Both alarms are set again on those coins, with the same promise. The new one only takes over if it sorts the coins clearly better and also warns of at least as many crashes.
 
 ## How good it is
@@ -72,7 +74,7 @@ Of the wallets it marks right before a crash, 86% really sell in it (72% would b
 
 - Make money, or tell when the crash comes. See the [paper](../paper/a_crowd_of_one.pdf)
 - Know a new recipe right away. Most test crashes follow one it had learned. Of the 7 that don't, the alarm caught 2
-- Keep its promise when the market changes. Set on a quiet evening and used on a busy morning, 5% false alarms became 16%
+- Keep its promise for free when the market changes. Set on a quiet evening and used on a busy morning, a fixed level gave 16% false alarms and caught 95% of the crashes. The moving one gave 7% and caught 74%
 - Resist somebody who really hides. With half of their own trades disguised, it catches about half of the crashes. There's a vaccination for that (`VACCINATED` in `train.py`), switched off until somebody does it
 - Say anything when the launch itself is missing. The creator's first buy matters most
 
@@ -82,7 +84,7 @@ Of the wallets it marks right before a crash, 86% really sell in it (72% would b
 events.py      trades to numbers
 model.py       the transformer: forward, backward and the optimizer
 train.py       learning
-guarantee.py   the alarm that keeps a promise
+guarantee.py   the alarm that keeps a promise, fixed or moving
 judge.py       the test on newer coins
 predict.py     the finished radar
 watch.py       the radar inside the bot
