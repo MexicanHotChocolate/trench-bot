@@ -34,6 +34,7 @@ python -m radar.train    # 100 seconds on my laptop, then about a minute to set 
 python -m radar.judge    # how good it is on coins it never saw (scikit-learn for the forest)
 python -m radar.page     # puts the new model into the game
 python -m radar.grow     # what the bot does by itself: learn from the coins it collected
+python -m radar.check COIN_ADDRESS    # what it says about any coin on the chain
 ```
 
 If you train it again, the numbers move a bit.
@@ -47,30 +48,32 @@ Every trade becomes ten small numbers: who did what, how much, how soon, how far
 
 There are only 43 crashes to learn from, so it's easy to fool yourself. The older coins are cut into four blocks of time, and each of the four nets learns on three and gets tested on the fourth. How the nets and the simple formula are mixed comes from those tests.
 
-**The alarm level is a promise.** Take normal coins the model never learned from, write down the highest chance each one ever reached, and put the level above all but 5% of them. Then at most 5% of coins like these ever set it off, no matter how often the radar looks and how good the model is (split conformal prediction, `guarantee.py`).
+**The alarm level is a promise.** Take normal coins the model never learned from, write down the highest chance each one ever reached, and put the level above all but 5% of them. Then on average at most 5% of coins like these ever set it off, no matter how often the radar looks and how good the model is (split conformal prediction, `guarantee.py`).
 
 **The bot trains it by itself.** It saves every coin it watched to `data/radar` (on your PC, no addresses). After 40 new crashes it trains a new model and lets both judge the newest coins, which neither has seen. The new one has to win clearly, and then its alarm level is set again.
 
 ## How good it is
 
-871 newer coins, 44 crashes. 0.5 is guessing, 1 is perfect. "Creator" is just how much SOL the creator put in.
+871 newer coins, 44 crashes. 0.5 is guessing, 1 is perfect. "Creator" is just how much SOL the creator put in. All methods learned from the same coins.
 
-| | Radar | Its nets alone | Its formula alone | Random forest | Boosted trees | Creator |
-|---|---|---|---|---|---|---|
-| after 15 trades | **0.952** | 0.930 | 0.928 | 0.896 | 0.889 | 0.914 |
-| after 30 trades | **0.957** | 0.941 | 0.936 | 0.880 | 0.893 | 0.890 |
-| after 60 trades | **0.960** | 0.945 | 0.946 | 0.911 | 0.901 | 0.877 |
-| at 15% of the curve | **0.896** | 0.875 | 0.853 | 0.842 | 0.826 | 0.847 |
-| at 25% of the curve | **0.927** | 0.915 | 0.898 | 0.843 | 0.850 | 0.834 |
+| | Radar | 95% range | Its nets alone | Its formula alone | Boosted trees | Random forest | Creator |
+|---|---|---|---|---|---|---|---|
+| after 15 trades | **0.952** | 0.91 to 0.98 | 0.930 | 0.928 | 0.930 | 0.918 | 0.914 |
+| after 30 trades | **0.957** | 0.92 to 0.98 | 0.941 | 0.936 | 0.916 | 0.904 | 0.890 |
+| after 60 trades | **0.960** | 0.92 to 0.98 | 0.945 | 0.946 | 0.913 | 0.915 | 0.877 |
+| at 15% of the curve | **0.896** | 0.84 to 0.94 | 0.875 | 0.853 | 0.873 | 0.867 | 0.847 |
+| at 25% of the curve | **0.927** | 0.86 to 0.97 | 0.915 | 0.898 | 0.899 | 0.889 | 0.834 |
 
-With 44 crashes these can be off by 0.01 to 0.02. When I draw the coins again 500 times, it stays ahead of the boosted trees and of the creator's purchase in at least 99% of them, at all five moments.
+Crashes of one group resemble each other, so the ranges come from drawing whole groups of wallets again, not single crashes. The lead over the trees is clear at the first three moments, at the last two it could be luck.
 
-Of the wallets it marks right before a crash, 86% are right (72% would be right by marking everybody), and it finds 47% of them.
+Of the wallets it marks right before a crash, 86% really sell in it (72% would be right by marking everybody), and it finds about half of them.
 
 ## What it can't do
 
 - Make money, or tell when the crash comes. See the [paper](../paper/a_crowd_of_one.pdf)
-- Know new tricks right away. All but one of the test crashes are from the same morning as the ones it learned from
+- Know a new recipe right away. Most test crashes follow one it had learned. Of the 7 that don't, the alarm caught 2
+- Keep its promise when the market changes. Set on a quiet evening and used on a busy morning, 5% false alarms became 16%
+- Resist somebody who really hides. With half of their own trades disguised, it catches about half of the crashes. There's a vaccination for that (`VACCINATED` in `train.py`), switched off until somebody does it
 - Say anything when the launch itself is missing. The creator's first buy matters most
 
 ## The files
@@ -85,6 +88,9 @@ predict.py     the finished radar
 watch.py       the radar inside the bot
 collect.py     new examples from the running bot
 grow.py        learning from them
+check.py       the radar for any coin address
+board.py       the live screen in the app
+disguise.py    crashes that try to hide, for experiments
 radar.js       the same model for the browser, checked against Python
 coins.npz      2,560 recorded coins, 358,363 trades. No wallet addresses and no coin names
 weights.npz    the trained model

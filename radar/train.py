@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 
+from radar.disguise import vaccine
 from radar.events import INPUTS, OUTPUTS, raw_trades, tokens
 from radar.model import Adam, Shape, Transformer, sigmoid
 
@@ -36,6 +37,7 @@ PRETRAIN, STEPS, DROP, DECAY, BLOCKS = 600, 400, 0.2, 0.1, 4
 CRASH, WALLET = 0, 1  # the questions: will this coin crash? does this trade's wallet belong to the person who will crash it?
 SHARES = (1.0, 0.5)  # how much each question counts while learning
 SUSPECT = 0.32  # a wallet with this score is marked as one of the person's many: 3 of 4 marks were right on the older coins (paper/experiments/wallets.py)
+VACCINATED = False  # also learn from crashes in disguise: worth it once people start to hide (paper/experiments/vaccine.py), until then it costs a little
 HIDE_APP = 0.3  # this often it has to do without the trading program, which older recordings do not have
 MOMENTS = (("after 15 trades", 15, 0), ("after 30 trades", 30, 0), ("after 60 trades", 60, 0), ("at 15% of the curve", 0, 15), ("at 25% of the curve", 0, 25))
 Coin = dict[str, Any]
@@ -91,6 +93,8 @@ def batch(coins: Sequence[Coin], rng: np.random.Generator) -> tuple[np.ndarray, 
 def learn(job: tuple[int, list[Coin], int]) -> dict[str, np.ndarray]:
     """First guess the next trade on every coin, then learn to answer the questions."""
     seed, coins, steps = job
+    if VACCINATED:
+        coins = coins + vaccine(coins, np.random.default_rng(seed + 1000))
     rng, net = np.random.default_rng(seed), Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH, layers=LAYERS, questions=len(SHARES)), seed)
     opt = Adam(net.p, 3e-3)
     for i in range(PRETRAIN):
@@ -183,6 +187,11 @@ def examples(coins: Sequence[Coin]) -> list[tuple[list[Coin], list[int], np.ndar
     return out
 
 
+def _totals(groups: list[tuple[list[Coin], list[int], np.ndarray, np.ndarray]], wanted: Callable[[Coin], bool]) -> tuple[np.ndarray, np.ndarray]:
+    kept = [np.array([wanted(c) for c in g], bool) for g, *_ in groups]
+    return np.concatenate([f[k] for (_, _, f, _), k in zip(groups, kept, strict=True)]), np.concatenate([t[k] for (*_, t), k in zip(groups, kept, strict=True)])
+
+
 def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BLOCKS, steps: int = STEPS) -> tuple[dict[str, Any], list[Transformer]]:
     """A finished radar from any coins with enough crashes among them: its settings and its nets."""
     named = sorted((c for c in coins if c["born"]), key=lambda c: c["start"])
@@ -201,9 +210,8 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
 
     groups, deep, wide, truth = examples(named), [], [], []
     for b in range(BLOCKS):
-        x = np.concatenate([f[[c["block"] != b for c in g]] for g, _, f, _ in groups])
-        y = np.concatenate([t[[c["block"] != b for c in g]] for g, _, _, t in groups])
-        half = Linear(x, y)
+        hidden = examples(vaccine([c for c in named if c["block"] != b], np.random.default_rng(b), copies=2)) if VACCINATED else []
+        half = Linear(*_totals([*groups, *hidden], lambda c, b=b: c["block"] != b))
         for g, at, f, t in groups:
             mine = [k for k, c in enumerate(g) if c["block"] == b]
             if mine:
@@ -218,7 +226,8 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
     held_out = {"nets": ranking(truth, deep), "totals": ranking(truth, wide), "both": ranking(truth, chance)}
     say(f"on held-out blocks: nets {held_out['nets']:.3f}, linear {held_out['totals']:.3f}, both {held_out['both']:.3f}; alarm from {alarm:.0%}: catches "
         f"{(chance[truth] >= alarm).mean():.0%} of the crashes, false on {(chance[~truth] >= alarm).mean():.0%} of the others")
-    half = Linear(np.concatenate([f for _, _, f, _ in groups]), np.concatenate([t for *_, t in groups]))
+    hidden = examples(vaccine(named, np.random.default_rng(BLOCKS), copies=2)) if VACCINATED else []
+    half = Linear(*_totals([*groups, *hidden], lambda c: True))
     meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": 4, "layers": LAYERS, "questions": len(SHARES), "first": FIRST,
             "deep": float(mix[0]), "wide": float(mix[1]), "shift": float(mix[2]), "alarm": round(alarm, 2), "suspect": SUSPECT, "logs": LOGS.tolist(),
             "mean": half.mean.round(5).tolist(), "size": half.size.round(5).tolist(), "linear": half.w.round(5).tolist(),
