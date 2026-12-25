@@ -243,7 +243,8 @@ def main() -> int:
     born = dc_replace(ctx, launch_sol=18.0, created_ts=ctx.now - 1.5, gate=bad_gate, audit=None)
     check("launch ride: buys seconds after a launch whose creator bought 17+ SOL, without waiting for any rug check",
           ride.entry(born, ride_params) is not None and ride.entry(dc_replace(born, launch_sol=16.0), ride_params) is None
-          and ride.entry(dc_replace(born, created_ts=ctx.now - 6.0), ride_params) is None and ride.entry(dc_replace(born, is_mayhem=True), ride_params) is None)
+          and ride.entry(dc_replace(born, created_ts=ctx.now - 6.0), ride_params) is None and ride.entry(dc_replace(born, is_mayhem=True), ride_params) is None
+          and ride.entry(dc_replace(born, launch_sol=85.0, snap=dc_replace(hot, progress=100.0)), ride_params) is None)
     riding = PositionView("Bot_14", "m", "launch_ride", ctx.now - 29.0, 40.0, 100_000_000, 10**12, 10**12, 0, 60_000_000, 130_000_000, 0)
     check("launch ride: it leaves on the clock, up or down, and right away when the coin graduates",
           ride.exit(riding, born, ride_params) is None and ride.exit(dc_replace(riding, opened_ts=ctx.now - 30.0), born, ride_params).reason == "ride_over"

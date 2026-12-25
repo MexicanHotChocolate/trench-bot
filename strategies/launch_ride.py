@@ -17,11 +17,16 @@ from typing import Any
 from strategies.base import EntryDecision, ExitDecision, PositionView, TokenContext, pnl_pct
 
 
+FULL_PCT = 90.0  # a creator who buys (nearly) the whole curve leaves nothing to ride
+
+
 class LaunchRide:
     name = "launch_ride"
 
     def entry(self, ctx: TokenContext, params: Mapping[str, Any]) -> EntryDecision | None:
         if ctx.migrated or ctx.is_mayhem or ctx.launch_sol < float(params["min_creator_buy_sol"]):
+            return None
+        if ctx.snap.progress >= FULL_PCT:
             return None
         if not 0.0 < ctx.created_ts or ctx.now - ctx.created_ts > float(params["max_launch_age_s"]):
             return None

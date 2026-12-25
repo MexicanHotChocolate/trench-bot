@@ -209,10 +209,13 @@ def social_scout(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
 
 
 def launch_ride(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
+    from strategies.launch_ride import FULL_PCT
+
     age, need, limit = ctx.now - ctx.created_ts if ctx.created_ts > 0 else float("nan"), float(params["min_creator_buy_sol"]), float(params["max_launch_age_s"])
     return [
         ("migrated", "graduated" if ctx.migrated else "on curve", "still on the bonding curve", not ctx.migrated),
         ("mayhem", "mayhem" if ctx.is_mayhem else "normal", "not a Mayhem coin", not ctx.is_mayhem),
+        ("progress", round(ctx.snap.progress, 2), f"under {FULL_PCT:.0f}%", ctx.snap.progress < FULL_PCT),
         ("creator_buy", round(ctx.launch_sol, 2), f"≥ {need:.0f} SOL by its creator in the launch", ctx.launch_sol >= need),
         ("launch_age", _num(age), f"≤ {limit:.0f} s old", age <= limit),
     ]
