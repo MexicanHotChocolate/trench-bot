@@ -37,7 +37,7 @@ def report(coins: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         group, at = moment(new, trades, progress)
         truth = np.array([c["crash"] for c in group])
         both = np.array([radar.halves(c["raw"][:n]) for c, n in zip(group, at, strict=True)])
-        score = both @ [radar.meta["deep"], radar.meta["wide"]] + radar.meta["shift"]
+        score = radar.together(both[:, 0], both[:, 1])
         x = np.array([facts(c, n) for c, n in zip(group, at, strict=True)])
         forest = float("nan")
         if RandomForestClassifier is not None:
@@ -45,7 +45,7 @@ def report(coins: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
             model = RandomForestClassifier(400, min_samples_leaf=4, max_features=0.4, random_state=0, n_jobs=4)
             model.fit(np.array([facts(c, n) for c, n in zip(past, then, strict=True)]), [c["crash"] for c in past])
             forest = ranking(truth, model.predict_proba(x)[:, 1])
-        alarm = 1 / (1 + np.exp(-score)) >= radar.alarm
+        alarm = score > radar.alarm
         row = {"moment": name, "coins": len(group), "crash": int(truth.sum()), "radar": ranking(truth, score), "spread": spread(truth, score), "nets": ranking(truth, both[:, 0]),
                "totals": ranking(truth, both[:, 1]), "forest": forest, "creator": ranking(truth, x[:, 4]), "caught": float(alarm[truth].mean()), "false": float(alarm[~truth].mean())}
         rows.append(row)

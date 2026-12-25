@@ -1,14 +1,16 @@
 """A small transformer in plain NumPy: forward, backward and Adam, nothing hidden.
 
 It reads the trades of one coin the way a language model reads words. Each trade is a few small numbers (radar/events.py), each number picks a row
-from its own table, the rows are added up, and two attention layers look back at everything that happened before. Two things come out after every
-trade: a guess at the next trade (how it learns what normal and staged trading looks like, no labels needed) and the chance of a crash.
+from its own table, the rows are added up, and attention layers look back at everything that happened before. Two things come out after every
+trade: a guess at the next trade (how it learns what normal and staged trading looks like, no labels needed), and its answers to a few yes-or-no
+questions, like "will this coin crash?" (radar/train.py).
 
 The gradients are written by hand; tests/offline_checks.py compares them with numerical ones.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -28,6 +30,7 @@ class Shape:
     width: int = 48
     heads: int = 4
     layers: int = 2
+    questions: int = 3  # yes-or-no answers after every trade
 
 
 def softmax(x: Array) -> Array:
@@ -57,7 +60,7 @@ class Transformer:
         self.p["norm"] = np.ones(d, np.float32)
         for i, n in enumerate(shape.outputs):
             self.p[f"out{i}"], self.p[f"out{i}b"] = table(d, n), np.zeros(n, np.float32)
-        self.p["crash"], self.p["crashb"] = np.zeros((d, 1), np.float32), np.zeros(1, np.float32)
+        self.p["ask"], self.p["askb"] = np.zeros((d, shape.questions), np.float32), np.zeros(shape.questions, np.float32)
 
     @property
     def size(self) -> int:
@@ -66,7 +69,7 @@ class Transformer:
     # ------------------------------------------------------------------ forward
 
     def forward(self, ids: Array, *, drop: float = 0.0, rng: np.random.Generator | None = None) -> tuple[list[Array], Array, list[Any]]:
-        """ids (coins, trades, inputs) -> guesses at the next trade, crash score after every trade, and what the backward pass needs."""
+        """ids (coins, trades, inputs) -> guesses at the next trade, a score for every question after every trade, and what the backward pass needs."""
         p, s = self.p, self.shape
         coins, length, _ = ids.shape
         memo: list[Any] = []
@@ -85,7 +88,7 @@ class Transformer:
         for n in range(s.layers):
             y, m1 = _norm(x, p[f"{n}n1"])
             q, k, v = ((y @ p[f"{n}{name}"]).reshape(coins, length, s.heads, size).transpose(0, 2, 1, 3) for name in "qkv")
-            look = softmax(q @ k.transpose(0, 1, 3, 2) / np.sqrt(size) + future)
+            look = softmax(q @ k.transpose(0, 1, 3, 2) / math.sqrt(size) + future)
             seen = (look @ v).transpose(0, 2, 1, 3).reshape(coins, length, s.width)
             out, keep1 = dropped(seen @ p[f"{n}o"])
             x = x + out
@@ -97,23 +100,19 @@ class Transformer:
             memo.append((y, m1, q, k, v, look, seen, keep1, z, m2, wide, on, keep2))
         h, m = _norm(x, p["norm"])
         memo.append((h, m))
-        return [h @ p[f"out{i}"] + p[f"out{i}b"] for i in range(len(s.outputs))], (h @ p["crash"] + p["crashb"])[:, :, 0], memo
-
-    def crash_chance(self, ids: Array) -> Array:
-        """The chance of a crash after every trade."""
-        return sigmoid(self.forward(ids)[1])
+        return [h @ p[f"out{i}"] + p[f"out{i}b"] for i in range(len(s.outputs))], h @ p["ask"] + p["askb"], memo
 
     # ------------------------------------------------------------------ backward
 
-    def backward(self, ids: Array, d_next: Sequence[Array], d_crash: Array, memo: list[Any]) -> dict[str, Array]:
+    def backward(self, ids: Array, d_next: Sequence[Array], d_ask: Array, memo: list[Any]) -> dict[str, Array]:
         """From the slopes at the outputs to the slope of every parameter."""
         p, s = self.p, self.shape
         coins, length, _ = ids.shape
         g: dict[str, Array] = {}
         h, m = memo[-1]
         flat = h.reshape(-1, s.width)
-        dh = d_crash[:, :, None] @ p["crash"].T
-        g["crash"], g["crashb"] = flat.T @ d_crash.reshape(-1, 1), d_crash.sum(keepdims=True).reshape(1)
+        dh = d_ask @ p["ask"].T
+        g["ask"], g["askb"] = flat.T @ d_ask.reshape(-1, s.questions), d_ask.sum((0, 1))
         for i, d_out in enumerate(d_next):
             dh = dh + d_out @ p[f"out{i}"].T
             g[f"out{i}"], g[f"out{i}b"] = flat.T @ d_out.reshape(-1, d_out.shape[-1]), d_out.sum((0, 1))
@@ -131,7 +130,7 @@ class Transformer:
             g[f"{n}o"] = seen.reshape(-1, s.width).T @ d_out.reshape(-1, s.width)
             d_seen = (d_out @ p[f"{n}o"].T).reshape(coins, length, s.heads, size).transpose(0, 2, 1, 3)
             d_look = d_seen @ v.transpose(0, 1, 3, 2)
-            d_score = look * (d_look - (d_look * look).sum(-1, keepdims=True)) / np.sqrt(size)
+            d_score = look * (d_look - (d_look * look).sum(-1, keepdims=True)) / math.sqrt(size)
             parts = {"q": d_score @ k, "k": d_score.transpose(0, 1, 3, 2) @ q, "v": look.transpose(0, 1, 3, 2) @ d_seen}
             dy = np.zeros_like(y)
             for name, part in parts.items():
@@ -145,49 +144,48 @@ class Transformer:
         g["place"] = np.zeros_like(p["place"])
         g["place"][:length] = dx.sum(0)
         for i, rows in enumerate(s.inputs):
-            g[f"in{i}"] = np.zeros_like(p[f"in{i}"])
-            np.add.at(g[f"in{i}"], ids[:, :, i].ravel(), dx.reshape(-1, s.width))
-            assert len(g[f"in{i}"]) == rows
+            picked = np.zeros((rows, coins * length), dx.dtype)  # which trades used which row of the table
+            picked[ids[:, :, i].ravel(), np.arange(coins * length)] = 1
+            g[f"in{i}"] = picked @ dx.reshape(-1, s.width)
         return g
 
     # ------------------------------------------------------------------ learning
 
-    def loss(self, ids: Array, real: Array, crashed: Array, weight: Array, *, drop: float = 0.0, rng: np.random.Generator | None = None,
-             crash_share: float = 1.0) -> tuple[float, float, dict[str, Array]]:
-        """``real`` 1 where a trade exists, ``crashed`` 0/1 per coin, ``weight`` how much each trade's crash score counts (0 = coin without a label).
-        Returns the loss for guessing the next trade, the one for the crash, and the slopes of both together."""
-        nexts, crash, memo = self.forward(ids, drop=drop, rng=rng)
+    def loss(self, ids: Array, real: Array, truth: Array, weight: Array, share: Sequence[float], *, drop: float = 0.0,
+             rng: np.random.Generator | None = None) -> tuple[float, Array, dict[str, Array]]:
+        """``real`` is 1 where a trade exists. ``truth`` (0 or 1) and ``weight`` (0 = the answer is unknown) are (coins, trades, questions), ``share`` is
+        how much each question counts. Returns the loss for guessing the next trade, the one for every question, and the slopes of all together."""
+        nexts, answers, memo = self.forward(ids, drop=drop, rng=rng)
         has_next = real[:, 1:]
         many = max(1.0, float(has_next.sum()))
         guess, d_next = 0.0, []
         for i, score in enumerate(nexts):
-            chance, truth = softmax(score[:, :-1]), ids[:, 1:, i]
-            picked = np.take_along_axis(chance, truth[:, :, None], -1)[:, :, 0]
+            chance, after = softmax(score[:, :-1]), ids[:, 1:, i]
+            picked = np.take_along_axis(chance, after[:, :, None], -1)[:, :, 0]
             guess -= float((np.log(picked + 1e-9) * has_next).sum()) / many
             d = np.zeros_like(score)
             d[:, :-1] = chance
-            np.put_along_axis(d[:, :-1], truth[:, :, None], (picked - 1.0)[:, :, None], -1)
+            np.put_along_axis(d[:, :-1], after[:, :, None], (picked - 1.0)[:, :, None], -1)
             d[:, :-1] *= has_next[:, :, None] / many
             d_next.append(d)
-        chance, total = sigmoid(crash), max(1e-9, float(weight.sum()))
-        sure = np.where(crashed[:, None] > 0, chance, 1.0 - chance)
-        alarm = -float((np.log(sure + 1e-9) * weight).sum()) / total
-        d_crash = (crash_share * (chance - crashed[:, None]) * weight / total).astype(np.float32)
-        return guess, alarm, self.backward(ids, d_next, d_crash, memo)
+        chance, total = sigmoid(answers), np.maximum(1e-9, weight.sum((0, 1)))
+        wrong = -(np.log(np.where(truth > 0, chance, 1.0 - chance) + 1e-9) * weight).sum((0, 1)) / total
+        d_ask = ((chance - truth) * weight / total * np.asarray(share)).astype(answers.dtype)
+        return guess, wrong, self.backward(ids, d_next, d_ask, memo)
 
     # ------------------------------------------------------------------ files
 
     def save(self, path: Any, **more: Any) -> None:
         np.savez_compressed(path, **{f"p_{k}": v.astype(np.float16) for k, v in self.p.items()},
                             shape=np.array([len(self.shape.inputs), *self.shape.inputs, *self.shape.outputs]),
-                            sizes=np.array([self.shape.length, self.shape.width, self.shape.heads, self.shape.layers]), **more)
+                            sizes=np.array([self.shape.length, self.shape.width, self.shape.heads, self.shape.layers, self.shape.questions]), **more)
 
     @classmethod
     def load(cls, path: Any) -> Transformer:
         with np.load(path) as z:
             n, *values = (int(v) for v in z["shape"])
-            length, width, heads, layers = (int(v) for v in z["sizes"])
-            model = cls(Shape(tuple(values[:n]), tuple(values[n:]), length, width, heads, layers))
+            length, width, heads, layers, questions = (int(v) for v in z["sizes"])
+            model = cls(Shape(tuple(values[:n]), tuple(values[n:]), length, width, heads, layers, questions))
             model.p = {k[2:]: z[k].astype(np.float32) for k in z.files if k.startswith("p_")}
         return model
 

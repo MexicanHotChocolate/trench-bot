@@ -1,10 +1,12 @@
-"""Trains the crash radar from radar/coins.npz and says honestly how good it is.  python -m radar.train  (about three minutes on a laptop, no GPU)
+"""Trains the crash radar from radar/coins.npz and says honestly how good it is.  python -m radar.train  (a few minutes on a laptop, no GPU)
 
 Learns only on coins born before 09:20 on 2026-12-23 and is judged on the coins after that. The settings below were chosen with the older coins alone.
 
-Two halves: four small transformers that read the trades in order, and a linear one that only gets totals (wallets, sellers, SOL, speed). The older coins
-are cut into four blocks of time. Each net learns on three of them and gives its opinion on the fourth, and how much each half counts is decided on
-those opinions, so nothing is ever scored on coins it learned from.
+Two halves: transformers that read the trades in order, and a linear one that only gets totals (wallets, sellers, SOL, speed). The coins to learn
+from are cut into blocks of time. Each net learns on all blocks but one and gives its opinion on that one, and how much each half counts is decided
+on those opinions, so nothing is ever scored on coins it learned from.
+
+``fit`` does all of that for any set of coins. The bot uses it to retrain on the coins it collected itself (radar/grow.py).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # several nets learn side by
 import argparse
 import json
 import time
+from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -27,72 +30,96 @@ from radar.model import Adam, Shape, Transformer, sigmoid
 
 HERE = Path(__file__).parent
 SPLIT = 1_798_042_800  # 2026-12-23 09:20 in Denver
-LENGTH, HEAD, WIDTH = 96, 16, 32  # it sees the first 16 trades of a coin and the last 80
+LENGTH, HEAD, WIDTH, LAYERS = 96, 16, 64, 2  # it sees the first 16 trades of a coin and the last 80
 FIRST = 8  # no opinion before this many trades
-PRETRAIN, STEPS, DROP, DECAY, BLOCKS = 300, 200, 0.2, 0.1, 4
+PRETRAIN, STEPS, DROP, DECAY, BLOCKS = 600, 400, 0.2, 0.1, 4
+CRASH, WALLET = 0, 1  # the questions: will this coin crash? does this trade's wallet belong to the person who will crash it?
+SHARES = (1.0, 0.5)  # how much each question counts while learning
+SUSPECT = 0.32  # a wallet with this score is marked as one of the person's many: 3 of 4 marks were right on the older coins (paper/experiments/wallets.py)
+HIDE_APP = 0.3  # this often it has to do without the trading program, which older recordings do not have
 MOMENTS = (("after 15 trades", 15, 0), ("after 30 trades", 30, 0), ("after 60 trades", 60, 0), ("at 15% of the curve", 0, 15), ("at 25% of the curve", 0, 25))
+Coin = dict[str, Any]
 
 
-def view(ids: np.ndarray) -> np.ndarray:
-    """The part of a coin's trades the model sees: how it was launched, and what happens now."""
-    return ids if len(ids) <= LENGTH else np.concatenate([ids[:HEAD], ids[len(ids) - LENGTH + HEAD:]])
+def seen(trades: int) -> np.ndarray:
+    """Which trades the model looks at: how the coin was launched, and what happens now."""
+    return np.arange(trades) if trades <= LENGTH else np.r_[np.arange(HEAD), np.arange(trades - LENGTH + HEAD, trades)]
 
 
-def load(path: Path = HERE / "coins.npz") -> list[dict[str, Any]]:
+def load(path: Path = HERE / "coins.npz") -> list[Coin]:
     with np.load(path) as z:
-        d = {k: z[k] for k in z.files}
-    coins, end = [], np.cumsum(d["trades"])
-    for i, (stop, n) in enumerate(zip(end, d["trades"], strict=True)):
-        a, b = stop - n, stop - n + d["before"][i]  # only what happened before the crash
-        progress = d["progress"][a:b] / 100
-        raw = raw_trades(d["wallet"][a:b], d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, progress)
-        coins.append({"raw": raw, "ids": tokens(raw), "progress": progress,
-                      "crash": bool(d["crash"][i]), "born": bool(d["from_birth"][i]), "start": int(d["start"][i])})
-    return [c for c in coins if len(c["ids"]) >= FIRST]
+        return unpack({k: z[k] for k in z.files})
 
 
-def batch(coins: list[dict[str, Any]], rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    ids, real = np.zeros((len(coins), LENGTH, len(INPUTS)), int), np.zeros((len(coins), LENGTH), np.float32)
-    weight = np.zeros_like(real)
-    for row, coin in enumerate(coins):
-        x = coin["ids"]
-        x = x[:LENGTH] if len(x) <= LENGTH or rng.random() < 0.4 else view(x[:rng.integers(LENGTH, len(x) + 1)])
-        ids[row, :len(x)], real[row, :len(x)] = x, 1
-        weight[row, FIRST - 1:len(x)] = 1 / max(1, len(x) - FIRST + 1)
-    return ids, real, np.array([c["crash"] for c in coins], np.float32), weight
+def unpack(d: dict[str, np.ndarray]) -> list[Coin]:
+    """One entry per coin, with its trades before the crash and, for a coin that crashed, whose wallet made each of them."""
+    coins, stops = [], np.cumsum(d["trades"])
+    for i, (stop, n) in enumerate(zip(stops, d["trades"], strict=True)):
+        a, b = stop - n, stop - n + d["before"][i]
+        if b - a < FIRST:
+            continue
+        wallet, progress = d["wallet"][a:b], d["progress"][a:b] / 100
+        raw = raw_trades(wallet, d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, progress, d["app"][a:b])
+        crew = np.zeros(b - a, np.float32)
+        if d["crash"][i]:
+            later = np.flatnonzero(d["gap"][b + 1:stop] > 0)  # everybody who sold in the block of the crash
+            end = b + 1 + int(later[0]) if len(later) else stop
+            crew = np.isin(wallet, d["wallet"][b:end][d["sol"][b:end] < 0]).astype(np.float32)
+        coins.append({"raw": raw, "ids": tokens(raw), "progress": progress, "wallet": wallet.astype(int), "crew": crew, "crash": bool(d["crash"][i]),
+                      "born": bool(d["from_birth"][i]), "start": int(d["start"][i]), "row": i})
+    return coins
 
 
-def learn(job: tuple[int, list[dict[str, Any]], list[dict[str, Any]]]) -> dict[str, np.ndarray]:
-    """First guess the next trade on every coin, then learn which coins crash."""
-    seed, everything, labelled = job
-    rng, net = np.random.default_rng(seed), Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH), seed)
+def batch(coins: Sequence[Coin], rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    views = []
+    for coin in coins:
+        n = len(coin["ids"])
+        views.append(np.arange(min(n, LENGTH)) if n <= LENGTH or rng.random() < 0.4 else seen(int(rng.integers(LENGTH, n + 1))))
+    size = (len(coins), max(len(v) for v in views))
+    ids, real = np.zeros((*size, len(INPUTS)), int), np.zeros(size, np.float32)
+    truth, weight = np.zeros((*size, len(SHARES)), np.float32), np.zeros((*size, len(SHARES)), np.float32)
+    for row, (coin, view) in enumerate(zip(coins, views, strict=True)):
+        k = len(view)
+        ids[row, :k], real[row, :k] = coin["ids"][view], 1
+        if rng.random() < HIDE_APP:
+            ids[row, :k, -1] = 0
+        truth[row, :k, CRASH], weight[row, FIRST - 1:k, CRASH] = coin["crash"], 1 / max(1, k - FIRST + 1)
+        truth[row, :k, WALLET], weight[row, 1:k, WALLET] = coin["crew"][view], (1.0 if coin["crash"] else 0.3) / k
+    return ids, real, truth, weight
+
+
+def learn(job: tuple[int, list[Coin], int]) -> dict[str, np.ndarray]:
+    """First guess the next trade on every coin, then learn to answer the questions."""
+    seed, coins, steps = job
+    rng, net = np.random.default_rng(seed), Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH, layers=LAYERS, questions=len(SHARES)), seed)
     opt = Adam(net.p, 3e-3)
     for i in range(PRETRAIN):
-        *_, slopes = net.loss(*batch([everything[j] for j in rng.integers(0, len(everything), 24)], rng), drop=DROP, rng=rng, crash_share=0.0)
+        *_, slopes = net.loss(*batch([coins[j] for j in rng.integers(0, len(coins), 24)], rng), (0.0,) * len(SHARES), drop=DROP, rng=rng)
         opt.step(net.p, slopes, 3e-3 * min(1, (i + 1) / 50))
-    crashed, fine = [c for c in labelled if c["crash"]], [c for c in labelled if not c["crash"]]
+    crashed, fine = [c for c in coins if c["born"] and c["crash"]], [c for c in coins if c["born"] and not c["crash"]]
     opt = Adam(net.p, 1e-3, DECAY)
-    for i in range(STEPS):
+    for i in range(steps):
         picked = [crashed[j] for j in rng.integers(0, len(crashed), 8)] + [fine[j] for j in rng.integers(0, len(fine), 16)]
-        *_, slopes = net.loss(*batch(picked, rng), drop=DROP, rng=rng, crash_share=1.0)
-        opt.step(net.p, slopes, 1e-3 * min(1, (i + 1) / 30) * (1 - i / STEPS))
+        *_, slopes = net.loss(*batch(picked, rng), SHARES, drop=DROP, rng=rng)
+        opt.step(net.p, slopes, 1e-3 * min(1, (i + 1) / 30) * (1 - i / steps))
     return net.p
 
 
-def scores(nets: list[Transformer], coins: list[dict[str, Any]], at: list[int]) -> np.ndarray:
+def scores(nets: Sequence[Transformer], coins: Sequence[Coin], at: Sequence[int], question: int = CRASH) -> np.ndarray:
     """The mean score of the nets for each coin after its first ``at`` trades."""
-    out = np.zeros(len(coins))
-    for a in range(0, len(coins), 48):
-        group = [view(c["ids"][:n]) for c, n in zip(coins[a:a + 48], at[a:a + 48], strict=True)]
-        ids = np.zeros((len(group), LENGTH, len(INPUTS)), int)
-        for row, x in enumerate(group):
-            ids[row, :len(x)] = x
+    out, order = np.zeros(len(coins)), np.argsort(at, kind="stable")
+    for a in range(0, len(coins), 48):  # coins of similar length together
+        group = order[a:a + 48]
+        views = [seen(at[j]) for j in group]
+        ids = np.zeros((len(group), max(len(v) for v in views), len(INPUTS)), int)
+        for row, (j, view) in enumerate(zip(group, views, strict=True)):
+            ids[row, :len(view)] = coins[j]["ids"][view]
         for net in nets:
-            out[a:a + 48] += net.forward(ids)[1][np.arange(len(group)), [len(x) - 1 for x in group]] / len(nets)
+            out[group] += net.forward(ids)[1][np.arange(len(group)), [len(v) - 1 for v in views], question] / len(nets)
     return out
 
 
-def moment(coins: list[dict[str, Any]], trades: int, progress: float) -> tuple[list[dict[str, Any]], list[int]]:
+def moment(coins: Sequence[Coin], trades: int, progress: float) -> tuple[list[Coin], list[int]]:
     picked, at = [], []
     for c in coins:
         far = np.flatnonzero(c["progress"] >= progress)
@@ -114,9 +141,9 @@ FACTS = ("progress", "age", "wallets", "share that sold", "creator bought", "cre
 LOGS = np.array([1, 2, 4, 5, 7, 8, 10, 12, 14])  # facts that are read on a logarithmic scale
 
 
-def facts(coin: dict[str, Any], n: int) -> np.ndarray:
+def facts(coin: Coin, n: int) -> np.ndarray:
     """What the linear half gets: totals after ``n`` trades, nothing about their order."""
-    buy, sol, gap, who, part, progress, age, wallets, sellers = coin["raw"][:n].T
+    buy, sol, gap, who, part, progress, age, wallets, sellers, _app = coin["raw"][:n].T
     bought, sold = sol[(buy > 0) & (who < 2)], part[buy < 1]
     x = np.array([progress[-1], age[-1], wallets[-1], sellers[-1] / wallets[-1], sol[(buy > 0) & (who == 2)].sum(), ((buy < 1) & (who == 2)).sum(), buy.mean(),
                   np.median(bought) if len(bought) else 0.0, bought.std() / max(1e-9, bought.mean()) if len(bought) else 0.0, (gap[1:] == 0).mean(),
@@ -147,7 +174,7 @@ class Linear:
         return self._even(x) @ self.w[:-1] + self.w[-1]
 
 
-def examples(coins: list[dict[str, Any]]) -> list[tuple[list[dict[str, Any]], list[int], np.ndarray, np.ndarray]]:
+def examples(coins: Sequence[Coin]) -> list[tuple[list[Coin], list[int], np.ndarray, np.ndarray]]:
     """(coins, trades seen, totals, crashed or not) for each of the moments."""
     out = []
     for _, trades, progress in MOMENTS:
@@ -156,24 +183,20 @@ def examples(coins: list[dict[str, Any]]) -> list[tuple[list[dict[str, Any]], li
     return out
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--judge", action="store_true", help="also score it on the newer coins, next to a random forest (needs scikit-learn)")
-    judge, began = parser.parse_args().judge, time.time()
-    coins = load()
-    old = [c for c in coins if c["start"] < SPLIT]
-    named = sorted((c for c in old if c["born"]), key=lambda c: c["start"])
+def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BLOCKS, steps: int = STEPS) -> tuple[dict[str, Any], list[Transformer]]:
+    """A finished radar from any coins with enough crashes among them: its settings and its nets."""
+    named = sorted((c for c in coins if c["born"]), key=lambda c: c["start"])
     marks = [c["start"] for c in named if c["crash"]]
     edges = np.array([marks[len(marks) * k // BLOCKS] for k in range(1, BLOCKS)])
-    for c in old:
+    for c in coins:
         c["block"] = int(np.searchsorted(edges, c["start"], "right"))
-    print(f"learning on {len(old)} coins, {len(marks)} of the {len(named)} seen from birth crash", flush=True)
-    jobs = [(b, [c for c in old if c["block"] != b], [c for c in named if c["block"] != b]) for b in range(BLOCKS)]
-    with ProcessPoolExecutor(BLOCKS) as pool:
+    say(f"learning on {len(coins)} coins, {len(marks)} of the {len(named)} seen from birth crash")
+    jobs = [(b, [c for c in coins if c["block"] != b], steps) for b in range(BLOCKS)]
+    with ProcessPoolExecutor(workers) as pool:
         params = list(pool.map(learn, jobs))
     nets = []
     for p in params:
-        nets.append(Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH)))
+        nets.append(Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH, layers=LAYERS, questions=len(SHARES))))
         nets[-1].p = p
 
     groups, deep, wide, truth = examples(named), [], [], []
@@ -183,23 +206,45 @@ def main() -> None:
         half = Linear(x, y)
         for g, at, f, t in groups:
             mine = [k for k, c in enumerate(g) if c["block"] == b]
-            deep.append(scores([nets[b]], [g[k] for k in mine], [at[k] for k in mine]))
-            wide.append(half(f[mine]))
-            truth.append(t[mine])
+            if mine:
+                deep.append(scores([nets[b]], [g[k] for k in mine], [at[k] for k in mine]))
+                wide.append(half(f[mine]))
+                truth.append(t[mine])
     deep, wide, truth = np.concatenate(deep), np.concatenate(wide), np.concatenate(truth)
     mix = logistic(np.stack([deep, wide], -1), truth, 1.0)
     chance = sigmoid(np.stack([deep, wide], -1) @ mix[:2] + mix[2])
     levels = np.linspace(0.05, 0.9, 86)
     alarm = float(levels[np.argmax([(chance[truth] >= v).mean() - (chance[~truth] >= v).mean() for v in levels])])
-    print(f"on held-out blocks of the older coins: nets {ranking(truth, deep):.3f}, linear {ranking(truth, wide):.3f}, both {ranking(truth, chance):.3f}; "
-          f"alarm from {alarm:.0%}: catches {(chance[truth] >= alarm).mean():.0%} of the crashes, false on {(chance[~truth] >= alarm).mean():.0%} of the others")
-
+    held_out = {"nets": ranking(truth, deep), "totals": ranking(truth, wide), "both": ranking(truth, chance)}
+    say(f"on held-out blocks: nets {held_out['nets']:.3f}, linear {held_out['totals']:.3f}, both {held_out['both']:.3f}; alarm from {alarm:.0%}: catches "
+        f"{(chance[truth] >= alarm).mean():.0%} of the crashes, false on {(chance[~truth] >= alarm).mean():.0%} of the others")
     half = Linear(np.concatenate([f for _, _, f, _ in groups]), np.concatenate([t for *_, t in groups]))
-    meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": 4, "layers": 2, "first": FIRST,
-            "deep": float(mix[0]), "wide": float(mix[1]), "shift": float(mix[2]), "alarm": round(alarm, 2), "logs": LOGS.tolist(),
-            "mean": half.mean.round(5).tolist(), "size": half.size.round(5).tolist(), "linear": half.w.round(5).tolist()}
+    meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": 4, "layers": LAYERS, "questions": len(SHARES), "first": FIRST,
+            "deep": float(mix[0]), "wide": float(mix[1]), "shift": float(mix[2]), "alarm": round(alarm, 2), "suspect": SUSPECT, "logs": LOGS.tolist(),
+            "mean": half.mean.round(5).tolist(), "size": half.size.round(5).tolist(), "linear": half.w.round(5).tolist(),
+            "coins": len(named), "crashes": len(marks), "until": max(c["start"] for c in coins), "held_out": round(held_out["both"], 4)}
+    return meta, nets
+
+
+def save(path: Path, meta: dict[str, Any], nets: Sequence[Transformer]) -> None:
     skip = tuple(f"out{i}" for i in range(len(OUTPUTS)))  # guessing the next trade was only needed to learn
-    np.savez_compressed(HERE / "weights.npz", meta=json.dumps(meta), **{f"{n}_{k}": v.astype(np.float16) for n, net in enumerate(nets) for k, v in net.p.items() if not k.startswith(skip)})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    with part.open("wb") as f:
+        np.savez_compressed(f, meta=json.dumps(meta), **{f"{n}_{k}": v.astype(np.float16) for n, net in enumerate(nets) for k, v in net.p.items() if not k.startswith(skip)})
+    part.replace(path)  # the running bot must never read half a file
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--judge", action="store_true", help="also score it on the newer coins, next to a random forest (needs scikit-learn)")
+    judge, began, coins = parser.parse_args().judge, time.time(), load()
+    meta, nets = fit([c for c in coins if c["start"] < SPLIT])
+    from radar.guarantee import set_alarm
+    from radar.predict import Radar
+    meta = set_alarm(Radar(meta, nets), [c for c in coins if c["start"] >= SPLIT])
+    print(f"alarm from {meta['alarm']:.0%}: at most {meta['promise']:.0%} of the normal coins ever set it off, going by {meta['promised_on']} newer ones")
+    save(HERE / "weights.npz", meta, nets)
     print(f"saved radar/weights.npz, {(HERE / 'weights.npz').stat().st_size / 1000:.0f} KB, after {time.time() - began:.0f} s")
     if judge:
         from radar.judge import report
