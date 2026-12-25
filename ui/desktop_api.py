@@ -1352,7 +1352,7 @@ class DesktopApi:
         open_by_bot = {r["bot_id"]: r["n"] for r in self._q(
             f"SELECT bot_id, COUNT(*) AS n FROM positions_ledger WHERE status IN ({','.join('?' * len(_OPEN))}) GROUP BY bot_id", _OPEN)}
         from ipc import quick_settings as quick
-        from trainer.paper_ledger import PROOF_TRADES, read_paper_ledger
+        from trainer.paper_ledger import PROOF_MONEY, read_paper_ledger
 
         ledger_bots: dict[str, Any] = {}
         with contextlib.suppress(Exception):
@@ -1374,8 +1374,8 @@ class DesktopApi:
                 "reverts": r["reverted_simulations"], "series": series.get(r["bot_id"], []), "gate": self._gate(r),
                 "state": state, "state_label": state_label,
                 "tier": lb.get("tier") or "normal", "stake_sol": lb.get("portion_sol"), "record": lb.get("record") or {},
-                "small_bets": bool(quick.load()["prove_first"]) and not lb.get("proven"), "proof_trades": min(PROOF_TRADES, int((lb.get("proof") or {}).get("trades") or 0)),
-                "proof_needs": PROOF_TRADES,
+                "small_bets": bool(quick.load()["prove_first"]) and not lb.get("proven"), "proof_trades": int((lb.get("proof") or {}).get("trades") or 0),
+                "proof_money": float((lb.get("proof") or {}).get("money") or 1.0), "proof_needs": PROOF_MONEY,
                 "benched": (lb.get("benched") or {}).get("reason") or "",
             })
         return {"bots": bots}

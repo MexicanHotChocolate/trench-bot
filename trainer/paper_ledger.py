@@ -105,23 +105,30 @@ def stake_tier(trades: int, net_sol: float, profit_factor: float | None) -> str:
     return "normal"
 
 
-# Prove it first (2026-12-23): the 1,847 published trades lost 6.33 SOL, and past winners were no better than the rest afterwards. A bot
-# therefore bets UNPROVEN_SHARE of the normal size until its record with its current rules is a profit that luck would hardly explain.
-# The same trades would have lost 1.27 SOL that way, and no bot would have been let through (with 30 trades and t >= 1, which is what
-# a lucky week looks like, some were, and lost).
+# Prove it first: the 1,847 published trades lost 6.33 SOL, and past winners were no better than the rest afterwards. A bot therefore bets
+# UNPROVEN_SHARE of the normal size until its record with its current rules is a profit that luck can't explain. The same trades would have
+# lost 1.27 SOL that way, and no bot would have been let through.
+#
+# The first version (until 2026-12-25) asked for 50 trades and a t-value of 2, and looked after every trade. Whoever looks often enough gets
+# lucky: of 20 bots without any edge, at least one was "proven" within 300 trades in two of three cases (python -m tools.proof_report).
+# Now a few gamblers follow the bot. Each starts with an equal part of 1 and bets a fixed share of what they have on every trade. If the bot has no
+# edge, their money can't be expected to grow, whatever the results look like, and by Ville's inequality the chance that it EVER gets to
+# PROOF_MONEY is at most 1 in PROOF_MONEY, however often one looks.
 UNPROVEN_SHARE = 0.2
-PROOF_TRADES = 50
-PROOF_T = 2.0
-PROOF_HOURS = 14 * 24.0
+PROOF_BETS = (0.02, 0.05, 0.1, 0.2, 0.35, 0.5)
+PROOF_MONEY = 100.0
+PROOF_LOST = 10.0  # ...and when the gamblers have lost this much of their best moment (90%), the edge is gone and the bot bets small again
+PROOF_HOURS = 365 * 24.0  # all trades with the current rules: a window that moves would be another way of looking again and again
 
 
 def proof(rois: Sequence[float]) -> dict[str, Any]:
-    """How sure a bot's record is, from the result of each trade (in % or any other unit): trades, their t-value, and if that is proof."""
-    n = len(rois)
-    mean = sum(rois) / n if n else 0.0
-    spread = math.sqrt(sum((r - mean) ** 2 for r in rois) / (n - 1)) if n > 1 else 0.0
-    t = mean / (spread / math.sqrt(n)) if spread > 0 else 0.0
-    return {"trades": n, "mean": round(mean, 2), "t": round(t, 2), "proven": n >= PROOF_TRADES and t >= PROOF_T}
+    """How sure a bot's record is, from the result of each trade in %, oldest first: trades, what the gamblers' 1 has become, and if that is proof."""
+    logs, money, best = [0.0] * len(PROOF_BETS), 1.0, 1.0
+    for roi in rois:
+        logs = [log + math.log(max(1e-9, 1.0 + bet * roi / 100.0)) for log, bet in zip(logs, PROOF_BETS, strict=True)]
+        money = sum(math.exp(min(log, 50.0)) for log in logs) / len(logs)
+        best = max(best, money)
+    return {"trades": len(rois), "mean": round(sum(rois) / len(rois), 2) if rois else 0.0, "money": round(min(money, 1e6), 3), "proven": money >= PROOF_MONEY and money >= best / PROOF_LOST}
 
 
 def set_proof(bot_id: str, result: dict[str, Any], path: Path = PAPER_LEDGER) -> None:

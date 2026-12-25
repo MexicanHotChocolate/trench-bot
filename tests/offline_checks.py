@@ -711,15 +711,18 @@ def main() -> int:
           set(live_trades) == {"Bot_01"} and [(round(n, 4), round(r, 1)) for n, r in live_trades["Bot_01"]] == [(-0.01, -10.0), (0.016, 20.0)])
     from trainer import paper_ledger as _proofs
 
-    lucky, solid = [60.0, -30.0] * 30, [40.0, 40.0, -30.0] * 20
-    check("prove it first: 50 trades and a profit that luck would hardly explain are proof; fewer, or a wild record that is barely up, are not",
-          _proofs.proof(solid)["proven"] and not _proofs.proof(solid[:49])["proven"] and not _proofs.proof(lucky[:50] + [-30.0] * 8)["proven"]
-          and not _proofs.proof([])["proven"] and not _proofs.proof([-x for x in solid])["proven"])
+    lucky, solid = [900.0] + [-8.0] * 40, [40.0, 40.0, -30.0] * 40
+    check("prove it first: a steady profit over many trades is proof; fewer trades, one lucky hit or a loss are not, and an edge that is gone counts no more",
+          _proofs.proof(solid)["proven"] and not _proofs.proof(solid[:49])["proven"] and not _proofs.proof(lucky)["proven"] and _proofs.proof([])["money"] == 1.0
+          and not _proofs.proof([-x for x in solid])["proven"] and not _proofs.proof(solid * 5 + [-30.0] * 25)["proven"])
+    from tools.proof_report import luck as _luck
+
+    check("prove it first: bots without any edge are called proven at most once in a hundred, although one looks after every trade", _luck(300, 200, 0.0) <= 0.01)
     with tempfile.TemporaryDirectory() as tmp_proof:
         proof_file = Path(tmp_proof) / "ledger.json"
         _proofs.set_proof("Bot_09", _proofs.proof(solid), proof_file)
         proved_entry = _proofs.read_paper_ledger(proof_file)["bots"]["Bot_09"]
-    check("prove it first: the proof is kept where the engine and the app read it", proved_entry["proven"] is True and proved_entry["proof"]["trades"] == 60)
+    check("prove it first: the proof is kept where the engine and the app read it", proved_entry["proven"] is True and proved_entry["proof"]["trades"] == 120)
 
     section("background jobs")
     import asyncio as _aio_jobs

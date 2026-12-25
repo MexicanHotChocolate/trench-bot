@@ -1083,7 +1083,7 @@ function botStateBadge(b) {
   const stake = b.tier === "star" ? `<span class="sub pos" title="${esc(`Money follows results: a bigger share of the wallet (${num(b.stake_sol, 2)} SOL).${rec}`)}">Star · stake ${num(b.stake_sol, 2)} SOL</span>`
     : b.tier === "weak" ? `<span class="sub" title="${esc(`Money follows results: a smaller share of the wallet (${num(b.stake_sol, 2)} SOL).${rec}`)}">Reduced stake ${num(b.stake_sol, 2)} SOL</span>`
     : b.tier === "drainer" ? `<span class="sub neg" title="${esc(`${b.benched}${rec}`)}">Sits out: drained the wallet</span>` : "";
-  const proof = b.small_bets ? `<span class="sub" title="${esc(`Prove it first: a fifth of the normal bet until at least ${num(b.proof_needs)} trades with its current rules show a profit that is not just luck.`)}">Small bets · ${num(b.proof_trades)} of ${num(b.proof_needs)} trades</span>` : "";
+  const proof = b.small_bets ? `<span class="sub" title="${esc(`Prove it first: a fifth of the normal bet until luck is ruled out. Picture gamblers who bet a fixed part of their money on every trade of this bot. Without an edge they turn 1 into ${num(b.proof_needs)} at most once in ${num(b.proof_needs)} times, however long one waits. After ${num(b.proof_trades)} trades their 1 is now ${num(b.proof_money, 2)}.`)}">Small bets · proof ${pct(Math.max(0, Math.min(100, (100 * Math.log(b.proof_money)) / Math.log(b.proof_needs))), { signed: false, digits: 0 })}</span>` : "";
   return `<span class="badge ${cls}" title="${esc(b.state_label)}">${esc(short)}</span>${stake}${proof}`;
 }
 
