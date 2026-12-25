@@ -21,7 +21,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import orjson
 import psutil
 from solders.pubkey import Pubkey
@@ -1678,21 +1677,15 @@ class DesktopApi:
 
     def _radar_learned(self) -> dict[str, Any]:
         """What the model in use has learned from, its last rounds of training, and how many new crashes wait. Read again only when a file changed."""
-        threads = os.environ.get("OPENBLAS_NUM_THREADS")
         from radar.grow import HISTORY, MIN_NEW, history, new_crashes
-        from radar.predict import OWN_WEIGHTS
+        from radar.predict import OWN_WEIGHTS, Radar
         from radar.watch import HOME
 
-        if threads is None:
-            os.environ.pop("OPENBLAS_NUM_THREADS", None)  # meant for training only, a bot started from this window would inherit it
-        own = HOME / OWN_WEIGHTS
-        weights = own if own.exists() else PROJECT_ROOT / "radar" / "weights.npz"
-        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (weights, HOME / HISTORY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
+        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN_WEIGHTS, HOME / HISTORY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
         if files != self._radar_files:
-            with np.load(weights) as z:
-                meta = orjson.loads(str(z["meta"]))
-            rounds = history(HOME)
-            self._radar_facts = {"own": weights == own and "copied" not in meta, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
+            model, rounds = Radar.newest(HOME), history(HOME)
+            meta = model.meta
+            self._radar_facts = {"own": model.own, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
                                  "promise": round(100 * meta.get("promise", 0), 1), "promised_on": meta.get("promised_on"), "waiting": self._radar_facts.get("waiting"), "needed": MIN_NEW,
                                  "rounds": len(rounds), "won": sum(bool(r.get("used")) for r in rounds), "last": rounds[-6:][::-1]}
             self._radar_files = files

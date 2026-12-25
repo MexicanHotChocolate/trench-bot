@@ -1,7 +1,7 @@
 """The crash radar keeps learning from the coins the bot has watched.  python -m radar.grow
 
 A new model has to earn its place. The newest crashes are kept away from it, then the old and the new one are both judged on exactly those coins. Only a
-clear winner is used, so a bad round can never make the radar worse. The bot starts this by itself when it has collected enough (trainer/tournament.py).
+clear winner is used, so a bad round rarely makes the radar worse (a new model that is just as good still wins about one time in four). The bot starts this by itself when it has collected enough (trainer/tournament.py).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import numpy as np
 from radar.collect import read
 from radar.guarantee import set_alarm
 from radar.predict import OWN_WEIGHTS, Radar, shipped_stamp
-from radar.train import BLOCKS, MOMENTS, STEPS, Coin, examples, fit, load, ranking, save, unpack
+from radar.train import BLOCKS, STEPS, Coin, examples, fit, load, ranking, save, unpack
 
 MIN_NEW = 40  # crashes since the last round: an hour or two of pump.fun
 TEST_SHARE, MIN_TEST = 0.25, 15  # the newest crashes, which only judge
@@ -88,13 +88,12 @@ def collected(folder: Path) -> list[Coin]:
     return coins
 
 
-def _load(folder: Path) -> tuple[Radar, bool]:
-    """(the model in use, whether it is the one that came with the code)"""
+def _load(folder: Path) -> Radar:
+    """The model in use."""
     try:
-        radar = Radar.newest(folder)
-        return radar, "copied" in radar.meta or not (folder / OWN_WEIGHTS).exists()
+        return Radar.newest(folder)
     except Exception:  # its own weights are damaged: the ones it came with are always there
-        return Radar.load(), True
+        return Radar.load()
 
 
 def _swap(new: Path, old: Path) -> bool:
@@ -144,14 +143,14 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     many = sum(c["crash"] for c in learn_on)
     meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))))
     path = folder / OWN_WEIGHTS
-    old, came_with_the_code = _load(folder)
-    trial = folder / "trial.npz"
+    old, trial = _load(folder), folder / "trial.npz"
     save(trial, meta, nets)
-    before, after, sure = duel(old, Radar.load(trial), judge_on)
+    new = Radar.load(trial)
+    before, after, sure = duel(old, new, judge_on)
     won = after > before and sure >= SURE
-    winner = Radar.load(trial) if won else old
+    winner = new if won else old
     settings = dict(set_alarm(winner, judge_on))  # whoever wins, the promise about false alarms is renewed with the newest coins
-    if not won and came_with_the_code:
+    if not won and not old.own:
         settings["copied"] = shipped_stamp()
     save(trial, settings, winner.nets)
     won = _swap(trial, path) and won
@@ -187,7 +186,6 @@ def main() -> int:
     import psutil
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)  # never slow down the bot
     grow(HOME, workers=options.workers)
-    print(f"Moments it is judged at: {', '.join(m[0] for m in MOMENTS)}.")
     return 0
 
 

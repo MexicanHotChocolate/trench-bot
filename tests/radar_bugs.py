@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import time
 from collections.abc import Callable
@@ -73,7 +74,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         watch.HOME, (watch._radar, watch._loaded) = old_home, old_state
         check("crash radar: with damaged weights of its own the bot goes on with the model it came with", fallback is not None and fallback.meta["alarm"] == model.meta["alarm"])
 
-        (home / grow.HISTORY).write_text('[{"until": %d}]' % (time.time() + 9e6), encoding="utf-8")  # a round ran while the clock was ahead
+        (home / grow.HISTORY).write_text(json.dumps([{"until": int(time.time() + 9e6)}]), encoding="utf-8")  # a round ran while the clock was ahead
         after_round = grow.new_crashes(home)
         (home / grow.HISTORY).unlink()
         np.savez_compressed(home / "coins_2099.npz", **pack([{**e, "start": int(time.time() + 9e6)} for e in examples if e["crash"]][:9]))  # and so were some coins saved
@@ -88,11 +89,20 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         finally:
             grow.fit, grow.choose = real_fit, real_choose
         renewed = Radar.load(home / "weights.npz")
+        in_use = Radar.newest(home)
         real_stamp, predict.shipped_stamp = predict.shipped_stamp, lambda: "a better model came with an update"
         updated = Radar.newest(home)
-        predict.shipped_stamp = real_stamp
+        grow.fit, grow.shipped_stamp = lambda coins, say, workers, steps: (model.meta, model.nets), predict.shipped_stamp
+        (home / grow.HISTORY).unlink()
+        try:
+            grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)  # the better model wins its first round here
+        finally:
+            grow.fit = real_fit
+        still_shipped = not Radar.newest(home).own
+        predict.shipped_stamp = grow.shipped_stamp = real_stamp
+        check("crash radar: that stays so after a round of training that changes nothing", still_shipped)
         check("crash radar: a copy with a renewed promise does not hide a better model that comes with an update",
-              Radar.newest(home).meta["promised_on"] == renewed.meta["promised_on"] and updated.meta["promised_on"] == model.meta["promised_on"])
+              not in_use.own and in_use.meta == renewed.meta and renewed.meta["promised_on"] != model.meta["promised_on"] and updated.meta["promised_on"] == model.meta["promised_on"])
         check("crash radar: when the old model stays, its promise about false alarms is still renewed with the newest coins",
               result is not None and not result["used"] and renewed.meta["promised_on"] != model.meta["promised_on"] and result["until"] <= time.time())
 
