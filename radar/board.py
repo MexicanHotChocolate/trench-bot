@@ -21,11 +21,12 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from radar.guarantee import LEAST
+from radar.guarantee import LEAST, Steady
 from radar.predict import Radar
 from radar.train import SUSPECT
 from radar.watch import AGAIN, Watch, radar
@@ -49,6 +50,7 @@ class Row:
 
     rec: Any  # what the market process knows about it (streams/universe.py)
     watch: Watch | None  # its trades, let go when it ends: an hour of coins would fill the memory
+    alarm: float | None  # the level it was born with. It never changes, the promise depends on that
     slot: int = 0  # the newest block with a trade in it, when that block was first heard, and what was known before it
     slot_at: float = 0.0
     before: tuple[float, float | None, float, bool] = (0.0, None, 0.0, False)
@@ -78,6 +80,11 @@ class Row:
     def judged(self) -> bool:
         return self.rang_at is not None or (self.chance is not None and not self.holes)
 
+    @property
+    def normal(self) -> bool:
+        """Counts for the promise about false alarms (radar/guarantee.py): over without a crash, and more than a handful of trades unless it rang."""
+        return self.state in (GRADUATED, GONE) and (self.rang_at is not None or (self.judged and self.trades >= LEAST))
+
     def urgency(self) -> float:
         """Coins with many new trades first, dangerous ones before the others."""
         return (len(self.watch.rows) - self.asked) / (self.asked + 10) * (0.2 + (1.0 if self.chance is None else self.chance))
@@ -91,12 +98,22 @@ def suspected(model: Radar, rows: list[tuple[float, ...]], who: list[bytes]) -> 
 
 
 class Board:
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, clock: Callable[[], float] = time.time, kept: Path | None = None) -> None:
         self.clock, self.since = clock, clock()
+        self.kept = kept  # the file that carries the alarm over a restart
+        self._steady: tuple[Radar, Steady] | None = None
         self.rows: dict[Any, Row] = {}  # every coin the bot follows, also after it crashed or graduated
         self.ended: deque[Row] = deque()  # within the last hour
         self.unheard: deque[float] = deque()  # crashes of coins whose launch we never heard
         self._rest_until = 0.0
+
+    @property
+    def steady(self) -> Steady | None:
+        """The alarm for coins that are born now."""
+        model = radar()
+        if model is not None and (self._steady is None or self._steady[0] is not model):
+            self._steady = model, Steady.carry_on(model, self.kept)
+        return self._steady[1] if self._steady else None
 
     # ------------------------------------------------------------------ what happens to the coins
 
@@ -106,16 +123,16 @@ class Board:
         if row is None:
             if rec.radar is None or not rec.born_sig:
                 return
-            row = self.rows[rec.mint] = Row(rec, rec.radar)
+            row = self.rows[rec.mint] = Row(rec, rec.radar, self.steady.level if self.steady else None)
         if row.state != WATCHING:
             return
         if slot > row.slot:
             row.slot, row.slot_at, row.before = slot, self.clock(), (row.progress, row.chance, row.highest, row.holes)
         row.progress = rec.progress
-        if row.watch.asked > row.asked and row.watch.last is not None and (model := radar()) is not None:
-            self._hear(row, row.watch.asked, row.watch.last, model.alarm)
+        if row.watch.asked > row.asked and row.watch.last is not None:
+            self._hear(row, row.watch.asked, row.watch.last)
 
-    def _hear(self, row: Row, asked: int, chance: float | None, alarm: float) -> None:
+    def _hear(self, row: Row, asked: int, chance: float | None) -> None:
         """An opinion about the coin after its first ``asked`` trades."""
         if row.state != WATCHING or asked <= row.asked or chance is None:
             return
@@ -128,7 +145,9 @@ class Board:
         if len(row.path) >= PATH:
             del row.path[1::2]  # thinner, so it always covers the whole life
         row.path.append((max(0, round(now - row.rec.created_ts)), round(100 * chance), row.slot))
-        row.ringing = chance > alarm
+        if row.alarm is None and self.steady:
+            row.alarm = self.steady.level
+        row.ringing = row.alarm is not None and chance > row.alarm
         if row.ringing and row.rang_at is None:
             row.rang_at, row.rang_slot = now, row.slot
 
@@ -166,6 +185,8 @@ class Board:
     def _end(self, row: Row, state: str) -> None:
         row.state, row.ended_at, row.trades, row.wallets, row.watch = state, self.clock(), len(row.watch.rows), len(row.watch.tokens), None
         self.ended.append(row)
+        if row.normal and self.steady:
+            self.steady.ended(row.highest, row.rang_at is not None)
 
     # ------------------------------------------------------------------ thinking
 
@@ -182,7 +203,7 @@ class Board:
         if picked:
             said = await asyncio.to_thread(lambda: [model.chance(np.array(rows)) for _, rows in picked])
             for (row, rows), chance in zip(picked, said, strict=True):
-                self._hear(row, len(rows), chance, model.alarm)
+                self._hear(row, len(rows), chance)
         now = self.clock()
         due = [r for r in self.rows.values() if r.state == WATCHING and r.ringing and now - r.scored_at >= SCORE_S and len(r.watch.rows) >= r.scored + AGAIN]
         if due and now >= self._rest_until:
@@ -207,11 +228,10 @@ class Board:
         live = [r for r in self.rows.values() if r.state == WATCHING]
         crashes = [r for r in self.ended if r.state == CRASHED and r.judged]
         warned = [r.warned_s for r in crashes if r.warned_s is not None]
-        # As in the promise about false alarms (radar/guarantee.py), coins with a handful of trades do not count as normal ones, unless they rang
-        normal = [r for r in self.ended if r.state != CRASHED and (r.rang_at is not None or (r.judged and r.trades >= LEAST))]
+        normal = [r for r in self.ended if r.normal]
         return {
             "since": round(self.since), "watching": len(live), "ringing": sum(r.ringing for r in live),
-            "alarm": round(100 * model.alarm, 1) if model else None, "promise": round(100 * model.meta.get("promise", 0), 1) if model else None,
+            "alarm": round(100 * min(1.0, self.steady.level), 1) if self.steady else None, "promise": round(100 * model.meta.get("promise", 0), 1) if model else None,
             "hour": {
                 "alarms": sum(r.rang_at is not None and r.rang_at >= now - HOUR for r in [*live, *self.ended]), "crashes": len(crashes), "warned": len(warned),
                 "before_s": round(statistics.median(warned), 1) if warned else None, "normal": len(normal), "false": sum(r.rang_at is not None for r in normal),
@@ -236,6 +256,7 @@ class Board:
             "mint": str(r.rec.mint), "symbol": r.rec.symbol[:16], "name": r.rec.name[:32], "state": "alarm" if r.state == WATCHING and r.ringing else r.state,
             "age_s": round(max(0.0, until - r.rec.created_ts)), "progress": round(r.progress, 1), "trades": trades, "wallets": wallets,
             "chance": None if r.chance is None else round(100 * r.chance, 1), "highest": round(100 * r.highest, 1) if r.highest else None, "holes": r.holes or None,
+            "alarm": None if r.alarm is None else round(100 * min(1.0, r.alarm), 1),
             "suspects": None if r.suspects is None else len(r.suspects), "rang_s": None if r.rang_at is None else round(now - r.rang_at),
             "path": [p[:2] for p in r.path] if r.rang_at is not None or r.state == CRASHED else None}
         if r.state != WATCHING:

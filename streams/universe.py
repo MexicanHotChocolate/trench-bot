@@ -335,6 +335,7 @@ class MarketService:
 
     async def run(self) -> None:
         self.bus.counters.claim(ROLE)
+        self.board = Board(kept=RADAR_HOME / "alarm.json")
         self.restore_registry()
         await self.helius.watch_slots()  # only runs with a key: the free server allows few connections, and the whole market feed needs two
         await self.public_logs.watch_slots()  # keeps the public socket's stall detector fed

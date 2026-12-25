@@ -1234,6 +1234,8 @@ function radarState(c) {
 
 // Right before the crash the chance often sinks again, and next to "warned" that looks like a mistake
 const radarChance = (c) => (c.state === "crashed" && isNum(c.highest) ? c.highest : c.chance);
+// The alarm moves with the market, but every coin keeps the level it was born with
+const radarLevel = (c, screen) => (isNum(c.alarm) ? c.alarm : screen.alarm);
 
 function radarSuspects(c) {
   if (!c.suspects) return `<span class="faint">${isNum(c.suspects) ? "none" : DASH}</span>`;
@@ -1274,7 +1276,7 @@ function renderRadar() {
   if (!r) return put($("#radar-table"), LOADING);
   const s = r.screen;
   const live = r.running && s.coins;
-  $("#radar-meta").textContent = live ? [isNum(s.alarm) ? `Alarm above ${pct(s.alarm, { signed: false })}` : "", `updated ${dur(s.age_s)} ago`].filter(Boolean).join(" · ") : "";
+  $("#radar-meta").textContent = live ? [isNum(s.alarm) ? `Alarm for new coins above ${pct(s.alarm, { signed: false })}` : "", `updated ${dur(s.age_s)} ago`].filter(Boolean).join(" · ") : "";
   const note = radarNote(r);
   put($("#radar-note"), note ? `<p class="warn-note">${esc(note)}</p>` : "");
   put($("#radar-stats"), live ? radarStats(s) : "");
@@ -1292,8 +1294,8 @@ function renderRadar() {
     : state.radarOrder === "newest" ? s.coins.filter((c) => !over(c)).sort((a, b) => a.age_s - b.age_s) : s.coins;
   put($("#radar-table"), coins.length ? table("radar", [
     { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol)}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
-    { key: "chance", label: "Chance of a crash", title: "The thin line is the alarm level. For a crashed coin this is the highest it ever was", render: (c) => (isNum(radarChance(c))
-      ? `<span class="progress-cell">${bar(radarChance(c) / 100, radarChance(c) > s.alarm ? "neg" : "", s.alarm / 100)}<span class="num">${pct(radarChance(c), { signed: false, digits: 0 })}</span></span>`
+    { key: "chance", label: "Chance of a crash", title: "The thin line is the coin's alarm level. For a crashed coin this is the highest it ever was", render: (c) => (isNum(radarChance(c))
+      ? `<span class="progress-cell">${bar(radarChance(c) / 100, radarChance(c) > radarLevel(c, s) ? "neg" : "", radarLevel(c, s) / 100)}<span class="num">${pct(radarChance(c), { signed: false, digits: 0 })}</span></span>`
       : `<span class="faint">${c.holes ? "Cannot say" : c.trades < 8 ? "Too few trades" : "Not looked yet"}</span>`) },
     { key: "state", label: "State", render: radarState },
     { key: "suspects", label: "Suspected wallets", num: true, title: "Wallets that probably belong to the same person. Looked up once a coin rings.", render: radarSuspects },
@@ -1326,7 +1328,7 @@ function radarDetail(mint) {
   const c = r && ((r.screen.coins || []).find((x) => x.mint === mint));
   if (!c) return emptyNote("No longer on the screen", "Most coins die within minutes. The radar shows the most dangerous and the newest ones, and for ten minutes how the alarms turned out.");
   $("#drawer-title").textContent = c.name ? `${c.symbol} · ${c.name}` : c.symbol;
-  const alarm = r.screen.alarm;
+  const alarm = radarLevel(c, r.screen);
   const p = (v) => (isNum(v) ? pct(v, { signed: false }) : DASH);
   const big = { crashed: "Crashed", graduated: "Graduated", gone: "Gone quiet" }[c.state] || (isNum(c.chance) ? pct(c.chance, { signed: false }) : "No opinion yet");
   let story;
@@ -1362,7 +1364,7 @@ function radarRounds() {
     <h3 class="section-title">The model in use</h3>${kv([
       ["Where it is from", k.own ? "Trained by the bot on this PC" : "Came with the bot"],
       ["Learned from", `${num(k.coins)} coins<span class="faint"> · ${num(k.crashes)} of them crashed</span>`],
-      ["Alarm above", pct(k.alarm, { signed: false })],
+      ["Alarm above", isNum(r.screen.alarm) ? `${pct(r.screen.alarm, { signed: false })}<span class="faint"> for coins born now, set again after every normal coin that ends</span>` : pct(k.alarm, { signed: false })],
       ...(k.promise ? [["False alarms by design", `at most ${pct(k.promise, { signed: false, digits: 0 })}<span class="faint"> of normal coins${k.promised_on ? `, set on ${num(k.promised_on)}` : ""}</span>`]] : []),
       ["New crashes waiting", r.learns ? `${num(k.waiting)} of ${num(k.needed)}` : `${num(k.waiting)}<span class="warn"> · learning is off in the settings</span>`],
     ])}
