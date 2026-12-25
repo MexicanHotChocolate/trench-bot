@@ -2271,6 +2271,89 @@ def main() -> int:
     check("AI router: a rate limit on the large model rests that model only; the small model on the same key still answers",
           blocked_big is None and small_after == {"ok": 2} and limited.model == "groq:small")
 
+    section("crash radar")
+    import shutil as _shutil
+    import subprocess as _subprocess
+
+    import json as _rjson
+
+    from radar import events as _rev
+    from radar import page as _rpage
+    from radar import train as _rtrain
+    from radar.model import Shape as _RShape
+    from radar.model import Transformer as _RNet
+    from radar.predict import Radar as _Radar
+    from radar.watch import Watch as _RWatch
+    from tools import radar_report as _rreport
+
+    rrng = np.random.default_rng(0)
+    tiny = _RNet(_RShape((6, 9, 5), (6, 9), 12, 16, 4, 2))
+    tiny.p = {k: v.astype(np.float64) for k, v in tiny.p.items()}
+    tiny.p["crash"] += rrng.standard_normal((16, 1)) * 0.2
+    rids = np.stack([rrng.integers(0, n, (3, 12)) for n in tiny.shape.inputs], -1)
+    rlabels = (rids, np.r_[np.ones((2, 12)), [[1.0] * 7 + [0.0] * 5]], np.array([1.0, 0.0, 1.0]), rrng.random((3, 12)))
+    slopes, off_by = tiny.loss(*rlabels, crash_share=0.7)[2], []
+    for name, values in tiny.p.items():
+        spot = tuple(rrng.integers(0, n) for n in values.shape)
+        kept, sides = values[spot], []
+        for nudge in (1e-5, -1e-5):
+            values[spot] = kept + nudge
+            guess_loss, crash_loss, _g = tiny.loss(*rlabels, crash_share=0.7)
+            sides.append(guess_loss + 0.7 * crash_loss)
+        values[spot] = kept
+        slope = (sides[0] - sides[1]) / 2e-5
+        off_by.append(abs(slope - slopes[name][spot]) / max(1e-4, abs(slope) + abs(slopes[name][spot])))
+    check("crash radar: the hand-written learning math matches the numerical slope of every table in the model", max(off_by) < 1e-5 and len(off_by) == len(tiny.p))
+    before_change = tiny.forward(rids)[1][:, :6].copy()
+    rids[:, 6:] = 0
+    check("crash radar: it never looks into the future, later trades do not change an earlier answer", np.allclose(before_change, tiny.forward(rids)[1][:, :6]))
+
+    rcoins, rmodel = _rtrain.load(), _Radar.load()
+    unseen, seen_at = _rtrain.moment([c for c in rcoins if c["born"] and c["start"] >= _rtrain.SPLIT], 15, 0)
+    crashed = np.array([c["crash"] for c in unseen])
+    deep_scores = _rtrain.scores(rmodel.nets, unseen, seen_at)
+    wide_scores = np.array([rmodel.halves(c["raw"][:n])[1] for c, n in zip(unseen, seen_at, strict=True)][:40])
+    check("crash radar: after 15 trades it tells the coins that crash later from the rest, on coins it never learned from (README: 0.95 with both halves)",
+          crashed.sum() == 44 and len(unseen) == 672 and _rtrain.ranking(crashed, deep_scores) > 0.92 and np.isfinite(wide_scores).all())
+
+    rwatch, rtrades, held_now, rslot = _RWatch(b"c" * 32), [], {}, 1000
+    rwatch.last_slot = rslot
+    for n in range(150):
+        who = b"c" * 32 if n in (0, 40) else bytes([int(rrng.integers(1, 60))]) * 32
+        rslot += int(rrng.integers(0, 4))
+        buys, amount = bool(n != 40 and (held_now.get(who, 0) <= 0 or rrng.random() < 0.7)), int(rrng.integers(10**6, 10**9))
+        tokens_moved = amount if buys else int(held_now[who] * 0.5)
+        rtrades.append((who, buys, 0.05 + n / 100, tokens_moved, rslot, 20 + n / 5, 0.0 if buys else tokens_moved / held_now[who]))
+        held_now[who] = held_now.get(who, 0) + (tokens_moved if buys else -tokens_moved)
+        rwatch.trade(*rtrades[-1][:6])
+    numbered = {w: i for i, w in enumerate(dict.fromkeys(t[0] for t in rtrades))}
+    from_file = _rev.raw_trades(np.array([numbered[t[0]] for t in rtrades]), np.array([t[2] if t[1] else -t[2] for t in rtrades]), np.diff([1000] + [t[4] for t in rtrades]),
+                                np.array([t[6] for t in rtrades]), np.array([t[5] for t in rtrades]))
+    check("crash radar: the bot gives it live exactly the numbers it learned from", np.allclose(np.array(rwatch.rows), from_file)
+          and rwatch.chance() == rmodel.chance(from_file) and rwatch.highest == rwatch.last and _RWatch(b"").chance() is None)
+
+    said = []
+    for sig, creator_known in (("launch", True), ("", True)):
+        rec = _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, born_sig=sig, progress=50.0, pre_audited=True)
+        rec.crowd, rec.radar, rec.crowd_changed = _NS(read=lambda: {"born": True}, from_birth=True), rwatch, creator_known
+        _uni.MarketService._send_crowd(_NS(cfg=_NS(crowd_from_pct=35.0, crowd_every_s=0.5), _crews_known=lambda now: True, _event=lambda kind, body: said.append(body)), rec, 100.0)
+    check("crash radar: the bots hear its opinion, but not when the launch itself was never heard",
+          said[0]["radar_pct"] == round(100 * rwatch.last, 1) and "radar_top_pct" in said[0] and "radar_pct" not in said[1])
+    check("crash radar: it only informs, a warning alone never stops a trade",
+          evaluate_gate(clean_audit, snap, _Limits(), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": True, "radar_pct": 99.0, "radar_top_pct": 99.0}).passed)
+
+    check("crash radar: the page in the repository is built from the current model, data and code",
+          (_rpage.HERE / "index.html").read_text(encoding="utf-8") == _rpage.build(_rpage.SCENES, (_rpage.HERE / "story.html").read_text(encoding="utf-8")))
+    if _shutil.which("node"):
+        some = [c["raw"][:n] for c, n in zip(rcoins[::120], (8, 15, 40, 96, 97, 150, 300, 700) * 3, strict=False)]
+        answer = _subprocess.run(["node", str(Path(__file__).with_name("radar_in_node.js"))], input=_rjson.dumps({"model": _rpage.model_file(), "raw": [r.tolist() for r in some]}),
+                                 capture_output=True, text=True, timeout=60)
+        browser = _rjson.loads(answer.stdout)["chance"] if answer.returncode == 0 else []
+        check("crash radar: the browser gives the same answers as Python", len(browser) == len(some) and np.allclose(browser, [rmodel.chance(r) for r in some], atol=1e-6))
+    warned_better = {f"w{i}": (80.0, [20.0 + i % 3]) for i in range(30)} | {f"q{i}": (3.0, [-20.0 + i % 3]) for i in range(30)}
+    check("crash radar: the report says what its warnings were worth, and says so when it is too early",
+          "clearly better" in _rreport.verdict(warned_better, 22.0) and "Too early" in _rreport.verdict({"a": (80.0, [1.0]), "b": (1.0, [2.0])}, 22.0))
+
     section("quick settings")
     from ipc import quick_settings as _qs
 

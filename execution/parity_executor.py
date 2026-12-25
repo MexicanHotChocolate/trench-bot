@@ -965,7 +965,8 @@ class TradingEngine:
     def _who_holds(self, mint: str, read: HolderRead | None) -> dict[str, Any] | None:
         """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought."""
         crowd = self.crowds.get(mint) or {}
-        known = {"sellers_pct": crowd.get("sellers_pct"), "traders": crowd.get("traders"), "crew_pct": crowd.get("crew_pct")} if crowd.get("born") else {}
+        known = {"sellers_pct": crowd.get("sellers_pct"), "traders": crowd.get("traders"), "crew_pct": crowd.get("crew_pct"), "radar_pct": crowd.get("radar_pct"),
+                 "radar_top_pct": crowd.get("radar_top_pct")} if crowd.get("born") else {}
         return {**(read.as_detail() if read is not None else {}), **known} or None
 
     # ------------------------------------------------------------------ exits

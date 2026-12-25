@@ -1515,6 +1515,7 @@ async function tradeDetail(id) {
     `<p>${esc(t.entry_reason || (s && s.reason) || "No reason was recorded for this entry.")}</p>`,
     isNum(t.entry_progress) ? `<p class="faint">Bought at ${pct(t.entry_progress, { signed: false })} of the bonding curve${s && isNum(s.p_rug) ? ` · estimated rug risk ${pct(s.p_rug * 100, { signed: false, digits: 0 })}` : ""}${s && isNum(s.score) ? ` · signal score ${num(s.score, 2)}` : ""}</p>` : "",
     h && isNum(h.sellers_pct) ? `<p class="faint">${pct(h.sellers_pct, { signed: false, digits: 0 })} of its ${num(h.traders)} wallets had sold before the bot bought.</p>` : "",
+    h && isNum(h.radar_pct) ? `<p class="faint">The crash radar saw a ${pct(h.radar_pct, { signed: false, digits: 0 })} chance that one person crashes this coin${isNum(h.radar_top_pct) && h.radar_top_pct >= h.radar_pct + 5 ? ` (${pct(h.radar_top_pct, { signed: false, digits: 0 })} at its highest)` : ""}. It only informs, it doesn't stop trades.</p>` : "",
     h && isNum(h.wallets) ? `<p class="faint">${h.wallets ? `${num(h.wallets)} big ${h.wallets === 1 ? "wallet" : "wallets"} (1% or more) held ${pct(h.group_pct, { signed: false })} of the supply${isNum(h.group_drop_pct) ? ` · all selling at once would have dropped the price ${pct(h.group_drop_pct, { signed: false, digits: 0 })}` : ""}` : "No wallet held 1% of the supply or more"}</p>` : "",
   ].join("");
   const sold = t.closed

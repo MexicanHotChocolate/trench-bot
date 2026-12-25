@@ -533,7 +533,7 @@ class MathWorker:
                     "ai": info.ai_score,
                     "mkt": self._market_roi(now),
                     # who is behind the coin at this moment, so the results can be judged by it later
-                    "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct", "crew_pct")] if info.crowd is not None and info.crowd.get("born") else None,
+                    "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct", "crew_pct", "radar_pct", "radar_top_pct")] if info.crowd is not None and info.crowd.get("born") else None,
                 },
                 "council": votes,
             }

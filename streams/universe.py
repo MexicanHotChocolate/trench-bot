@@ -58,6 +58,7 @@ from ipc.shm_ring import (
 )
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
+from radar.watch import Watch
 from streams.crowd import CREW_MEMORY_S, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
@@ -87,6 +88,7 @@ def token_amount(account: object | None) -> int | None:
     return int.from_bytes(data[64:72], "little")
 _STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
 _VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
+RADAR_LOOKS = frozenset((15, 30, 60, 120))  # trades after which the crash radar looks at every coin
 
 
 class _FreeBudget:
@@ -194,6 +196,7 @@ class TokenRecord:
     birth_asked: bool = False
     birth_known: bool = False  # ...and has been
     crowd: Crowd | None = None  # every wallet that traded it
+    radar: Watch | None = None  # the crash radar's view of it, only when every trade since the launch was heard
     crowd_sent: float = 0.0
     crowd_changed: bool = False
     backlog: list[tuple[int, dict[str, Any]]] | None = None  # (arrival, trade) kept back while the coin is still tiny
@@ -449,10 +452,11 @@ class MarketService:
         rec.following, rec.backlog = True, []
         rec.crowd = Crowd(from_birth=True)
         rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", announced)
+        rec.radar = Watch(rec.crowd.creator)
         self._followed.add(rec.mint)
 
     async def _unfollow(self, rec: TokenRecord) -> None:
-        rec.following, rec.backlog, rec.crowd = False, None, None
+        rec.following, rec.backlog, rec.crowd, rec.radar = False, None, None, None
         self._followed.discard(rec.mint)
         if rec.tier not in (Tier.HOT, Tier.FOCUS):
             await self.public_logs.unwatch_coin(rec.mint)
@@ -514,6 +518,7 @@ class MarketService:
         if rec.crowd is None or not early:
             return
         rec.crowd.complete_birth(((bytes(t.user), t.is_buy, t.token_amount) for _slot, t in early), self.crews)
+        rec.radar = None  # the launch came too late for the crash radar, which needs the trades in order
         rec.crowd_changed = True
         for slot, t in early:
             self._tick(rec, slot=slot, state=t.after, trader=t.user, sol=t.sol_amount, tokens=t.token_amount, source=SRC_HELIUS_LOGS,
@@ -538,11 +543,23 @@ class MarketService:
     def _ride_over(self, mint: Pubkey, sol: float, pct: float) -> None:
         self._event(MsgKind.LAUNCH_RIDE, {"mint": str(mint), "ts": round(time.time(), 1), "sol": round(sol, 2), "pct": pct})
 
+    @staticmethod
+    def _show_radar(radar: Watch, crowd: Crowd, tick: TradeTick, slot: int) -> None:
+        """One more trade for the crash radar. It says something about small coins only now and then: most of them are dead in a minute."""
+        radar.creator = radar.creator or crowd.creator
+        radar.last_slot = radar.last_slot or crowd.born_slot
+        radar.trade(bytes(tick.user), tick.is_buy, tick.sol_amount / 1e9, tick.token_amount, slot, progress_pct(tick.after))
+        if len(radar.rows) in RADAR_LOOKS:
+            radar.chance()
+
     def _send_crowd(self, rec: TokenRecord, now: float) -> None:
         if rec.crowd is None or not rec.crowd_changed or rec.progress < self.cfg.crowd_from_pct or now - rec.crowd_sent < self.cfg.crowd_every_s:
             return
         rec.crowd_sent, rec.crowd_changed = now, False
         read = rec.crowd.read()
+        # (without the launch itself on record the creator's own purchase may be missing, and nothing says more about a coin)
+        if rec.radar is not None and rec.born_sig and read["born"] and (chance := rec.radar.chance()) is not None:
+            read["radar_pct"], read["radar_top_pct"] = round(100.0 * chance, 1), round(100.0 * rec.radar.highest, 1)
         self._event(MsgKind.CROWD, {"mint": str(rec.mint), **read, "crews_known": self._crews_known(now), "ts": round(now, 3)})
         if rec.crowd.from_birth and not rec.pre_audited and not rec.audited:
             # The on-chain audit takes seconds (it even waits for the coin's picture page), and a good coin needs half a minute from birth to
@@ -682,6 +699,8 @@ class MarketService:
                 dump = rec.crowd.on_trade(bytes(tick.user), tick.is_buy, tick.token_amount, tick.after.real_token_reserves, slot=slot,
                                           price=tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), crews=self.crews, launch=launch)
                 rec.crowd_changed = True
+                if rec.radar is not None:
+                    self._show_radar(rec.radar, rec.crowd, tick, slot)
                 if dump:
                     self._mass_dump(rec, dump, block)
             matters = rec.following or rec.tier in (Tier.HOT, Tier.FOCUS) or rec.sticky
