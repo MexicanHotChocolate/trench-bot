@@ -1,33 +1,47 @@
-<section class="band">
+<section class="band" id="how">
   <div class="two">
     <div>
       <h2>It knows after 15 trades</h2>
       <p>I kept 871 newer coins away from the radar while it learned. 44 of them crashed the way you see above. Then I compared it with the list of known crash wallets my bot used before, with the same number of false alarms.</p>
-      <ul class="bars">
-        <li class="hot"><span>The radar</span><i style="width:93%"></i><b>93%</b></li>
-        <li><span>List of known wallets</span><i style="width:52%"></i><b>52%</b></li>
-      </ul>
-      <p style="font-size:14px;margin-top:8px">Crashes spotted after a coin's first 15 trades.</p>
       <p>The list is outdated almost at once: these wallets are thrown away after about 4 minutes. The radar never knows a wallet. It looks at how they behave.</p>
     </div>
     <div>
-      <h2>The alarm rings in time</h2>
-      <div class="nums">
-        <div><span class="big">37 of 44</span>crashes got an alarm</div>
-        <div><span class="big">59 s</span>before the crash, typically</div>
-        <div><span class="big">under 5%</span>false alarms over a coin's whole life</div>
-        <div><span class="big">+5%</span>leaving at the alarm. Staying: −41%</div>
-      </div>
-      <p style="margin-top:18px">The 5% is a promise, not a hope. It's set on the whole lives of 628 normal coins, and on coins kept aside it came out at 4.6%. The last pair is for someone who was in after 15 trades of the crash coins with an alarm and left a second after it rang.</p>
+      <ul class="bars tall">
+        <li class="hot"><span>The radar</span><i style="width:93%"></i><b>93%</b></li>
+        <li><span>List of known wallets</span><i style="width:52%"></i><b>52%</b></li>
+      </ul>
+      <p class="note">Crashes spotted after a coin's first 15 trades.</p>
     </div>
   </div>
 </section>
-<section class="band play">
+<section class="band field">
+  <div class="two">
+    <div class="strict">
+      <h2>You choose how strict it is</h2>
+      <p>The radar looks after every trade, so it has hundreds of chances to be wrong about one coin. That's why its alarm comes with a promise: over a coin's whole life, at most this share of normal coins ever sets it off by mistake.</p>
+      <label for="strict">False alarms I can live with</label>
+      <output id="level" for="strict">5%</output>
+      <input type="range" id="strict" min="0" max="5" step="1" value="2">
+      <div class="steps" aria-hidden="true"><span>1%</span><span>2%</span><span>5%</span><span>10%</span><span>15%</span><span>20%</span></div>
+      <p>I set mine to 5%. The catch: it only holds while the market stays the way it was. Set on a quiet evening and used on a busy morning, 5% became 16%. That's why my bot sets it again every time it learns.</p>
+      <p>What the alarm was worth: somebody who was in after 15 trades of the crash coins with an alarm, and left a second after it rang, ended at +5%. Staying ended at −41%. Over all coins it made no difference, see <a href="#limits">what it can't do</a>.</p>
+    </div>
+    <div>
+      <div class="many hot" id="caught" style="--in:11" aria-hidden="true"></div>
+      <p>About <b id="ncaught">37</b> of 44 crashes get an alarm, typically <b id="nbefore">59</b> seconds before.</p>
+      <div class="many" id="wrong" style="--in:20" aria-hidden="true"></div>
+      <p>About <b id="nwrong">5</b> of 100 normal coins get one by mistake.</p>
+      <p class="note" style="margin-top:-14px">Averages of 2,000 rounds: the level is set on one random half of 628 normal coins and measured on the other half.</p>
+    </div>
+  </div>
+</section>
+<section class="band">
   <div class="two">
     <div>
       <h2>Why it's one person</h2>
       <p>In less than four hours of recordings, 30 or more wallets sold the same coin in the same block 121 times, and took at least 40% off its price. The same wallets show up in one crash after the other, and link them to only 37 groups. By chance there would be next to no links.</p>
-      <p>A group works for about 7 minutes, then its wallets are never seen again. At most three were active at the same time, so there are between 3 and 37 people behind all of this. And the typical crash doesn't even pay off.</p>
+      <p>A group works for about 7 minutes, then its wallets are gone. Of 6,578 morning wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did.</p>
+      <p>And it's a poor business. The curve pays the person only what other people put in, minus fees. In 64% of the crashes hardly anybody else had come, and the typical one earned about nothing.</p>
     </div>
     <div>
       <ul class="bars" id="again">
@@ -37,24 +51,46 @@
         <li class="hot"><span>In 4 crashes</span><i style="width:8.4%"></i><b>388</b></li>
         <li class="hot"><span>In 5 or more</span><i style="width:7.7%"></i><b>356</b></li>
       </ul>
-      <p style="font-size:14px;margin-top:8px">The 8,129 wallets that sold in these crashes.</p>
+      <p class="note">The 8,129 wallets that sold in these crashes.</p>
     </div>
   </div>
 </section>
-<section class="band">
-  <h2>A small model that knows no wallet</h2>
+<section class="band field">
   <div class="two">
     <div>
-      <p>It answers two questions after every trade: will this coin crash, and does this wallet belong to the person who will crash it? The red dots are its answer to the second one. In the test, 86% of the wallets it marked were right, and it found about half of them.</p>
+      <h2>A small model that knows no wallet</h2>
+      <p>It answers two questions after every trade: will this coin crash, and does this wallet belong to the person who will crash it? The red dots are its answer to the second one. In the test, 86% of the wallets it marked really sold in the crash, and it found about half of them.</p>
       <p>It's four small transformers and one simple formula, 318,488 numbers together. It's written in plain NumPy, learning math included, so you can read every step. It trains in 100 seconds on a laptop without a graphics card, and it's running in this page right now.</p>
-      <p>It never sees a wallet address or a coin's name, only things like "wallet 17, new here, bought 0.4 SOL two blocks later".</p>
+      <p>It never sees a wallet address or a coin's name, only things like "wallet 17, new here, bought 0.4 SOL two blocks later". What counts most are the amounts and the speed. The order of the trades hardly matters.</p>
     </div>
-    <div>
-      <p><b>What it can't do</b></p>
+    <div id="limits">
+      <h2>What it can't do</h2>
       <p>It doesn't make money. Over all 650 newer coins with enough trades, leaving at its alarm and staying both lost 7% on average. The person behind a crash pushes the price up first, so the coins it warns about even did better for a while. And it can't tell when the crash comes.</p>
-      <p>It has only seen one morning and one evening of December 2026, and 43 of the 44 test crashes are from that morning. These people change their tricks, so it has to learn again from time to time.</p>
-      <p>The ten coins above are picked by hand. One is a crash it misses and one is a false alarm.</p>
+      <p>It knows recipes better than people. Most of the 44 test crashes come from wallets it had never seen, but follow a recipe it had learned: how much the creator buys, how much the others buy, how fast. Only 7 followed a new one, and of those the alarm caught 2.</p>
+      <p>It has only seen one morning and one evening of December 2026, and 43 of the 44 test crashes are from that morning. These people change their tricks, so it has to learn again all the time.</p>
+      <p>That a group of wallets is one person is a conclusion from their timing, not something I can prove. And a real crowd here only means that no such crash was recorded.</p>
+      <p>The ten coins above are picked by hand. One is a crash it misses when it has to guess, and one is a false alarm by my rule, though a close call.</p>
     </div>
   </div>
-  <p class="foot" style="padding-top:16px;margin-top:16px;max-width:1240px">Code, data and the paper with all results, also the ideas that failed: <a href="https://github.com/MexicanHotChocolate/trench-bot">trench-bot on GitHub</a>. Nothing here is advice to buy anything.</p>
+</section>
+<section class="band" id="code">
+  <div class="two">
+    <div>
+      <h2>Use it in your own code</h2>
+      <p>Give it one coin's trades since the launch. You get the chance of a crash and a score for every wallet. It runs on your computer and nothing is sent anywhere.</p>
+      <p>The weights, the 2,560 recorded coins and the training code are in the same folder. The version in this page is the same model in plain JavaScript, and a test checks that both give the same answers.</p>
+      <p><a href="https://github.com/MexicanHotChocolate/trench-bot">Get it on GitHub</a>, in the folder radar.</p>
+    </div>
+    <div class="code">
+<pre id="snippet" tabindex="0" aria-label="Python example">from radar.events import raw_trades
+from radar.predict import Radar
+
+radar = Radar.load()
+raw = raw_trades(wallet, sol, gap, part, progress, app)
+radar.chance(raw)           <span># 0.77</span>
+radar.wallets(raw, wallet)  <span># {0: -1.2, 1: 0.9, ...}</span></pre>
+      <button data-copy="snippet">Copy the code</button>
+    </div>
+  </div>
+  <p class="foot" style="padding-top:18px;margin-top:clamp(36px,5vw,64px);max-width:1240px">Code, data and the paper with all results, also the ideas that failed: <a href="https://github.com/MexicanHotChocolate/trench-bot">trench-bot on GitHub</a>. Nothing here is advice to buy anything.</p>
 </section>

@@ -3,129 +3,418 @@
 <head>
 <meta charset="utf-8">
 <title>Real crowd or one person</title>
-<meta name="claude:search" content="A guessing game with real memecoin launches. Every dot is a wallet; you say whether the crowd is real or one person with hundreds of wallets, then a tiny transformer running in the page shows its guess and the coin plays to its end. Flat mint field, black type, red for the crash. Also an explainer on how the model works and how good it is.">
+<meta name="description" content="Every dot is a wallet that bought a real memecoin. Guess whether the crowd is real or one person with hundreds of wallets, then see what a small AI model running in the page says.">
+<meta property="og:title" content="Know if a crowd is real before it crashes">
+<meta property="og:description" content="Ten real memecoin launches. You guess whether the crowd is real or one person with hundreds of wallets, against a small AI model that runs in the page.">
+<meta property="og:type" content="website">
+<meta name="claude:search" content="A guessing game with ten real memecoin launches. Every dot is a wallet; you say whether the crowd is real or one person with hundreds of wallets, then a tiny transformer running in the page shows its guess, marks the wallets it suspects and the coin plays to its end. Score against the radar, a result to copy, and an explainer with an adjustable alarm, limits and a Python example. Flat mint field, black type, red for the crash.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#b8f5d0" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#10281b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23b8f5d0'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='%23e0230f'/%3E%3Cg fill='%230b0b0b'%3E%3Ccircle cx='5.5' cy='9' r='2.5'/%3E%3Ccircle cx='26' cy='7' r='2.5'/%3E%3Ccircle cx='27' cy='22' r='2.5'/%3E%3Ccircle cx='8' cy='26' r='2.5'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--field:light-dark(#b8f5d0,#10281b);--on:light-dark(#0b0b0b,#d9ffe8);--dot:light-dark(#0b0b0b,#b8f5d0);--red:light-dark(#e0230f,#ff5a45);--line:light-dark(#0b0b0b22,#ffffff2e)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--field:light-dark(#b8f5d0,#10281b);--on:light-dark(#0b0b0b,#d9ffe8);--dot:light-dark(#0b0b0b,#b8f5d0);--red:light-dark(#e0230f,#ff5a45);--onred:light-dark(#fff,#0b0b0b);--line:light-dark(#0b0b0b22,#ffffff2e);--edge:max(5vw,16px);--type:"Space Grotesk",Inter,system-ui,sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+::selection{background:var(--red);color:var(--onred)}
+.band{padding-block:clamp(40px,6vw,84px);padding-inline:var(--edge)}
 .band>*{max-width:1240px;margin-inline:auto}
-h1,h2,.big{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;text-wrap:balance}
-h1{font-size:clamp(32px,5vw,52px);margin:0 0 8px}h2{font-size:clamp(26px,3.4vw,38px);margin:0 0 14px}
-p{max-width:66ch;margin:0 0 14px}a{color:inherit}
-.play{background:var(--field);color:var(--on);padding-top:clamp(20px,3vw,40px)}
-.stage{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:clamp(16px,3vw,44px);align-items:stretch;margin-top:18px}
-canvas{display:block;width:100%;height:clamp(300px,46vh,470px);touch-action:manipulation}
-.side{display:flex;flex-direction:column;gap:14px}
-.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.nums div{border-top:2px solid currentColor;padding-top:6px;font-size:14px}.big{display:block;font-size:clamp(28px,4vw,44px);font-variant-numeric:tabular-nums}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-button{font:600 16px/1 Inter,system-ui,sans-serif;min-height:46px;padding:0 20px;border:2px solid currentColor;background:none;color:inherit;border-radius:0;cursor:pointer}
-button.main{background:var(--on);color:var(--field);border-color:var(--on)}button:disabled{opacity:.4;cursor:default}
-button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:3px}
-#say{min-height:4.7em;font-size:17px;margin:0}#say b{font-weight:600}
-#why{list-style:none;margin:0;padding:0;font-size:14px;min-height:7.4em}#why li{display:grid;grid-template-columns:minmax(0,1fr) 34%;gap:10px;align-items:center;padding:2px 0}#why i{display:block;height:10px;background:currentColor}
-.score{font-size:14px}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,5vw,72px)}
-.bars{display:grid;gap:8px;margin:0;padding:0;list-style:none}.bars li{display:grid;grid-template-columns:minmax(0,10.5em) minmax(0,1fr) 4.2em;gap:12px;align-items:center;font-size:15px}
-.bars i{display:block;height:22px;background:var(--ink)}.bars .hot i{background:var(--red)}.bars b{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.field{background:var(--field);color:var(--on)}.field ::selection{background:var(--on);color:var(--field)}
+h1,h2,h3,.big,.ask{font-family:var(--type);font-weight:700;line-height:1.05;text-wrap:balance}
+h1{font-size:clamp(34px,4.75vw,62px);letter-spacing:-.02em;line-height:1;margin:0}h2{font-size:clamp(28px,3.6vw,44px);letter-spacing:-.01em;margin:0 0 16px}h3{font-size:20px;margin:0 0 8px}
+p{max-width:66ch;margin:0 0 14px;text-wrap:pretty}a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1.5px}a:hover{text-decoration-thickness:3px}
+.note{font-size:14px;margin-top:10px}.far{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+button{font:600 16px/1.1 Inter,system-ui,sans-serif;min-height:48px;padding:0 20px;border:2px solid currentColor;background:none;color:inherit;border-radius:0;cursor:pointer;touch-action:manipulation;transition:background-color .15s,color .15s,opacity .2s}
+button.main{background:var(--on);color:var(--field);border-color:var(--on)}button:disabled{opacity:.42;cursor:default}button.mine:disabled{opacity:1}
+@media(hover:hover){button:not(:disabled):hover{background:var(--on);color:var(--field);border-color:var(--on)}button.main:not(:disabled):hover{background:none;color:var(--on)}}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}button.main:focus-visible{outline-color:var(--on)}[tabindex="-1"]:focus{outline:none}
+
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-inline:max(var(--edge),(100vw - 1240px)/2)}
+.top a{display:inline-flex;align-items:center;gap:9px;min-height:44px;text-decoration:none;font-size:15px;white-space:nowrap}.top nav{display:flex;gap:clamp(14px,2.4vw,30px)}.top nav a:hover{text-decoration:underline}
+.top .mark{font:700 18px/1 var(--type)}.mark svg{width:24px;height:24px}
+.game{padding:clamp(8px,1.4vh,16px) var(--edge) clamp(24px,3vw,44px)}
+.stage{max-width:1240px;margin-inline:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);column-gap:clamp(20px,3vw,48px)}.left{display:flex;flex-direction:column}
+.title{padding-top:clamp(10px,3vh,34px)}.title p{margin:16px 0 0;font-size:17px;max-width:44ch}
+.crowd{position:relative;display:flex;flex-direction:column;height:clamp(390px,100svh - 316px,700px);margin-right:calc(-1*max(var(--edge),(100vw - 1240px)/2) + 12px)}
+.hold{position:relative;flex:1;min-height:0}#crowd{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation;cursor:crosshair}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;padding:6px 0 0;list-style:none;font-size:13px;line-height:1.5}.key li{display:flex;align-items:center;gap:6px}.key svg{width:16px;height:16px;flex:none}.key b{font-weight:600;font-variant-numeric:tabular-nums}
+#tip{position:absolute;z-index:2;width:max-content;max-width:min(290px,84%);padding:10px 13px 11px;background:var(--on);color:var(--field);font-size:14px;line-height:1.45;pointer-events:none}#tip b{display:block;font-weight:600}#tip p{margin:6px 0 0}#tip ul{margin:0;padding:0;list-style:none}
+.panel{flex:1;display:flex;flex-direction:column;padding-top:clamp(18px,3.4vh,34px)}
+#talk{min-height:9.2em}.ask{font-size:clamp(23px,2.1vw,27px);line-height:1.14;margin:0 0 8px}#say{margin:0;max-width:52ch}
+.slot{margin-top:12px}.slot>div{display:flex;flex-wrap:wrap;gap:10px}
+.pick button{flex:1 1 0;min-height:62px;padding:0 14px;font-size:18px;display:flex;align-items:center;justify-content:center;gap:11px;white-space:nowrap}.pick svg{width:26px;height:26px;flex:none}
+#next{min-height:62px;flex:1;font-size:18px}
+.keys{display:none;font-size:13px;margin:8px 0 0}@media(hover:hover) and (pointer:fine){.keys{display:block}}
+.hint{border:2px solid currentColor;padding:13px 16px 14px;margin-top:14px;font-size:15px;line-height:1.5}.hint p{margin:0}.hint h3{font-size:18px;margin-bottom:5px}
+.duel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:auto 0 0;padding-top:16px}.duel>div{border-top:2px solid currentColor;padding-top:8px;font-size:14px;line-height:1.4}
+.duel .big{display:block;font-size:clamp(20px,2vw,25px);margin:3px 0 9px;min-height:1.05em}.pips{display:flex;gap:4px;align-items:center;height:14px;margin-bottom:6px}.pips i{width:12px;height:12px;border-radius:50%;display:grid;place-items:center}.pips i::after{content:"";width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.55}
+.pips .yes{background:currentColor}.pips .no{border:2.5px solid currentColor}.pips .yes::after,.pips .no::after{content:none}
+.time{display:grid;grid-template-columns:128px minmax(0,1fr);margin-top:14px}
+.tracks{margin:0;display:grid;grid-template-rows:48px 48px 20px;row-gap:18px;font-size:13px;line-height:1.3}.tracks>div{display:flex;flex-direction:column;justify-content:flex-end;padding-right:12px}.tracks .big{font-size:29px;line-height:1;font-variant-numeric:tabular-nums}
+#time{width:100%;height:152px;display:block}
+.tools{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:12px;font-size:14px}.tools button{min-height:40px;min-width:80px;padding:0 12px;font-size:15px}
+.speed{display:flex;border:2px solid currentColor;margin:0;padding:0}.speed label{position:relative;cursor:pointer}.speed input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}.speed span{display:grid;place-items:center;min-width:44px;height:36px;font-weight:600}.speed input:checked+span{background:var(--on);color:var(--field)}.speed input:focus-visible+span{outline:3px solid var(--on);outline-offset:4px}
+#clock{margin-left:auto;font-variant-numeric:tabular-nums}
+#ten{margin:0;padding:clamp(18px,4vh,42px) 12px 14px 0;list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:26px 14px;font-size:13px;line-height:1.35}#ten canvas{display:block;width:100%;aspect-ratio:1}#ten b{display:block;font:700 16px/1.2 var(--type);margin-top:6px}#ten span{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#ten span i{width:10px;height:10px;border-radius:50%;flex:none}#ten i.yes{background:currentColor}#ten i.no{border:2px solid currentColor}
+.done .crowd{height:auto}.done .ask{font-size:clamp(34px,4vw,54px);line-height:1}.done #talk{min-height:0}.done .duel{margin-top:0}
+#plain{width:100%;font:14px/1.5 Inter,sans-serif;padding:10px;border:2px solid currentColor;background:none;color:inherit;border-radius:0;margin-top:12px}
+
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,80px)}
+.bars{display:grid;gap:10px;margin:0;padding:0;list-style:none}.bars li{display:grid;grid-template-columns:minmax(0,10.5em) minmax(0,1fr) 4.2em;gap:12px;align-items:center;font-size:15px}
+.bars i{display:block;height:26px;background:currentColor}.bars .hot i{background:var(--red)}.bars b{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.bars.tall{gap:18px}.bars.tall li{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.bars.tall i{grid-row:2;grid-column:1/-1;height:56px}.bars.tall b{font:700 30px/1 var(--type)}
+.strict label{display:block;font-weight:600}.strict output{font:700 clamp(40px,5vw,64px)/1 var(--type);display:block;margin:4px 0 0}
+input[type=range]{width:100%;max-width:440px;height:44px;margin:4px 0 0;background:none;accent-color:var(--on);appearance:none;-webkit-appearance:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:currentColor}input[type=range]::-moz-range-track{height:4px;background:currentColor}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-13px;border-radius:50%;border:0;background:var(--on)}input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;border:0;background:var(--on)}
+.steps{display:flex;justify-content:space-between;max-width:440px;padding:0 4px;font-size:13px;font-variant-numeric:tabular-nums;margin:0 0 20px}
+.many{display:grid;grid-template-columns:repeat(var(--in),minmax(0,1fr));gap:clamp(4px,.7vw,8px);margin:0 0 12px;max-width:520px}.many i{aspect-ratio:1;border-radius:50%;border:2px solid currentColor;transition:background-color .25s,border-color .25s}.many .on{background:currentColor}.many.hot .on{background:var(--red);border-color:var(--red)}
+.many+p{margin-bottom:30px;font-size:17px}.many+p b{font-family:var(--type);font-size:22px}
+.code{position:relative;border:2px solid currentColor}.code pre{margin:0;padding:20px 18px;overflow-x:auto;font:14px/1.75 ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;tab-size:4}.code pre span{opacity:.68}.code button{min-height:44px;border-width:2px 0 0;width:100%}
 .foot{border-top:1px solid var(--line);font-size:15px}
-@media(max-width:760px){.stage,.two{grid-template-columns:minmax(0,1fr)}canvas{height:300px}#say{min-height:3.2em}}
+
+@media(max-width:860px){
+.stage{display:flex;flex-direction:column}.left,.right{display:contents}.title{order:1}.crowd{order:2}.panel{order:3;flex:none}.time{order:4}
+.title{padding-top:4px}h1{font-size:clamp(33px,8.4vw,60px)}.title p{margin-top:10px;font-size:16px;line-height:1.45;max-width:56ch}
+.crowd{height:auto;margin-right:0}.hold{flex:none;height:clamp(244px,42vw,380px);margin-top:8px}.key{justify-content:center}
+.panel{padding-top:16px}#talk{min-height:6.6em}.duel{padding-top:20px}
+.time{grid-template-columns:124px minmax(0,1fr);margin-top:22px}.tracks>div{padding-right:6px}.tracks .big{font-size:26px}
+.done .crowd{order:4;margin-top:26px}.done .title p{display:none}.done .panel{padding-top:22px}#ten{padding:18px 0 4px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(pointer:coarse){.tools button{min-height:46px}.speed span{height:42px}}
+@media(max-width:350px){.top nav .last{display:none}}
+@media(max-width:480px){.top nav .less{display:none}.pick button,#next{font-size:17px;padding:0 8px}.pick button{gap:8px}#ten{gap:14px 8px;font-size:12px}#ten b{font-size:14px}#ten .wide{display:none}.bars:not(.tall) li{grid-template-columns:6.4em minmax(0,1fr) 3.4em}#clock{margin-left:0;width:100%}#talk{min-height:5.3em}.key .more{display:none}.key{gap:4px 16px}.panel{padding-top:12px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 </style>
 </head>
 <body>
-<section class="band play">
-  <h1>Real crowd or one person?</h1>
-  <p>Every dot is a wallet that bought this new coin. These are real trades from pump.fun, coins the radar never learned from. You guess first, then the radar shows its guess.</p>
-  <div class="stage">
-    <canvas id="crowd" role="img" aria-label="The wallets in this coin as dots, with its price below"></canvas>
-    <div class="side">
-      <p id="say" aria-live="polite"></p>
-      <div class="row"><button id="fake" class="main">One person</button><button id="real">Real crowd</button><button id="next" hidden>Next coin</button></div>
-      <div class="nums"><div><span class="big" id="odds">?</span>radar: chance of a crash</div><div><span class="big" id="tally">0 : 0</span>right guesses, you : radar</div></div>
-      <div id="look" hidden><p style="margin:0 0 4px;font-size:14px;font-weight:600">What the radar is looking at</p><ul id="why"></ul></div>
+<header class="field top" id="game">
+  <a class="mark" href="#game"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="var(--red)"/><g fill="currentColor"><circle cx="3.5" cy="6" r="2"/><circle cx="20" cy="4" r="2"/><circle cx="21" cy="17" r="2"/><circle cx="6" cy="20.5" r="2"/></g></svg>Crash radar</a>
+  <nav aria-label="On this page"><a href="#how">How it works</a><a href="#limits" class="less">What it can't do</a><a href="#code" class="last">Developers</a><a href="https://github.com/MexicanHotChocolate/trench-bot" class="less">GitHub</a></nav>
+</header>
+<main>
+<section class="field game" aria-label="The game">
+  <div class="stage" id="stage">
+   <div class="left">
+    <div class="title">
+      <h1>Know if a crowd is real before it crashes.</h1>
+      <p>Every dot is a wallet that buys the same new coin. Sometimes hundreds of them are one person, who then sells them all at once.</p>
     </div>
+    <div class="panel">
+      <div id="talk" aria-live="polite" tabindex="-1"><p class="ask" id="ask">Real crowd or one person?</p><p id="say">This is a real coin in its first seconds.</p></div>
+      <div class="slot">
+        <div class="pick" id="pick">
+          <button id="fake" class="main" disabled><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="currentColor"/></svg>One person</button>
+          <button id="real" class="main" disabled><svg viewBox="0 0 26 26" aria-hidden="true" fill="currentColor"><circle cx="13" cy="13" r="3.4"/><circle cx="4" cy="8" r="2.6"/><circle cx="13" cy="3.6" r="2.2"/><circle cx="22" cy="8" r="3"/><circle cx="21" cy="18.5" r="2.4"/><circle cx="12" cy="22.4" r="2.8"/><circle cx="4" cy="17.5" r="2.4"/></svg>Real crowd</button>
+        </div>
+        <div id="go" hidden><button id="next" class="main">Next coin</button></div>
+        <div id="end" hidden><button id="copy" class="main">Copy my result</button><button id="send" hidden>Send to a friend</button><button id="again">Play again</button></div>
+        <textarea id="plain" rows="5" readonly hidden aria-label="Your result as text"></textarea>
+      </div>
+      <p class="keys" id="keys">Left and right arrow to guess, Enter for the next coin.</p>
+      <div class="hint" id="hint" aria-live="polite" hidden></div>
+      <div class="duel" id="duel">
+        <div>You<span class="big" id="mine">?</span><div class="pips" id="pipsyou" aria-hidden="true"></div><span id="youwon">0 right</span></div>
+        <div>Radar<span class="big" id="its">?</span><div class="pips" id="pipsradar" aria-hidden="true"></div><span id="radarwon">0 right</span></div>
+      </div>
+    </div>
+   </div>
+   <div class="right">
+    <div class="crowd">
+      <div class="hold" id="hold"><canvas id="crowd" tabindex="0" role="slider" aria-label="The wallets in this coin. Use the arrow keys to go through them" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="no wallet picked"></canvas><div id="tip" hidden></div></div>
+      <ul class="key" id="key">
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="currentColor"/></svg><span>holds<span class="more">, bigger = paid more</span></span></li>
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>sold</li>
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.6" fill="currentColor"/><circle cx="8" cy="8" r="6.7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>came back to buy<span id="came" hidden>: <b id="back">0</b></span></span></li>
+      </ul>
+      <ol id="ten" hidden></ol>
+      <ul class="key" id="tenkey" hidden><li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="currentColor"/></svg>guessed right</li><li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>guessed wrong</li></ul>
+    </div>
+    <div class="time" id="line">
+      <div class="tracks"><div>Price</div><div><span class="big" id="odds">?</span>chance of a crash</div><div><span>Trades it looks at</span></div></div>
+      <canvas id="time" role="img" aria-label="The coin's price, and below it the radar's chance of a crash over time"></canvas>
+      <div class="tools"><button id="hold-it">Pause</button>
+        <fieldset class="speed"><legend class="far">Speed</legend><label><input type="radio" name="speed" value="1" checked><span>1x</span></label><label><input type="radio" name="speed" value="2"><span>2x</span></label><label><input type="radio" name="speed" value="4"><span>4x</span></label></fieldset>
+        <span id="clock"></span></div>
+    </div>
+   </div>
+    <span class="far" id="told" aria-live="polite"></span>
   </div>
 </section>
 <!--STORY-->
+</main>
 <script id="data" type="application/json">/*DATA*/</script>
 <script>/*RADAR*/</script>
 <script>
 {
-const $ = id => document.getElementById(id), D = JSON.parse($('data').textContent), model = Radar.load(D.model), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const cv = $('crowd'), g = cv.getContext('2d'), ASK = 15, WAIT = 40, SLOT = .216, AGAIN = 5, price = p => (30 + .85 * p) ** 2; // the SOL in the curve sets the price
-for (const s of D.scenes) { s.ev.forEach(e => e.push(price(e[4]))); if (s.crash) s.after = price(s.after); }
-let S, at, clock, last, guess, radar, over, dots, coin, thought, chance, marked, pull, age, sellers, times, shown = 0, W = 0, H = 0, ink, red; const right = { you: 0, radar: 0 };
-const pct = x => `${(100 * x).toFixed(0)}%`, warns = c => c >= D.alarm, amount = x => x >= .1 ? x.toFixed(2) : x >= .001 ? x.toFixed(3) : '&lt;0.001';
-const colour = name => { const e = document.createElement('i'); e.style.color = `var(${name})`; cv.parentNode.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+const $ = id => document.getElementById(id), D = JSON.parse($('data').textContent), calm = matchMedia('(prefers-reduced-motion: reduce)'), code = document.currentScript?.previousElementSibling?.textContent || '';
+const ASK = 15, WAIT = 60, SLOT = .216, price = p => (30 + .85 * p) ** 2; // from 15 trades on you can guess, after 60 the coin waits for you; the SOL in the curve sets the price
+const COINS = D.scenes.length, CRASH = 30, HOME = 'https://github.com/MexicanHotChocolate/trench-bot';
+const pct = x => `${(100 * x).toFixed(0)}%`, sol = x => x >= .1 ? x.toFixed(2) : x >= .001 ? x.toFixed(3) : 'less than 0.001', secs = x => x < 10 ? x.toFixed(1) : x.toFixed(0), many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
+const clip = x => Math.max(0, Math.min(1, x)), out = x => 1 - (1 - clip(x)) ** 4, inout = x => (x = clip(x)) < .5 ? 4 * x ** 3 : 1 - (2 - 2 * x) ** 3 / 2, over1 = x => 1 + 2.2 * (clip(x) - 1) ** 3 + 1.2 * (clip(x) - 1) ** 2;
 
-const pace = (from, seconds) => { // the trades from here on, spread over so many seconds, with long pauses cut short
-  let t = clock; const gaps = S.ev.slice(from).map(e => Math.min(e[2] * SLOT, 2) + .02), all = gaps.reduce((a, x) => a + x, 0); gaps.forEach((x, i) => { t += x * seconds / all; times[from + i] = t; });
+// ---- the radar reads the coins beside the game, in its own thread if the browser lets it, so the dots never stutter
+function desk(Radar, post, slice) {
+  let D, model, line = [], busy = false; const jobs = new Map(), done = new Set();
+  function* study(ev) { // every trade up to the end of its view, then in steps
+    const coin = Radar.follow(model), dots = new Map(), step = Math.max(5, Math.ceil((ev.length - model.length) / 45)); let age = 0, sellers = 0, thought = 0;
+    for (let i = 0; i < ev.length; i++) { // [wallet, SOL (minus = sold), slots since the last one, share sold, progress, app]
+      const [w, amount, gap, part, progress, app] = ev[i], known = dots.has(w), d = known ? dots.get(w) : { n: dots.size, left: 0, sold: false }; dots.set(w, d);
+      age += gap; if (amount < 0 && !d.sold) { sellers++; d.sold = true; } d.left = amount < 0 ? part : 0;
+      coin.add([amount > 0 ? 1 : 0, Math.abs(amount), gap, w === 0 ? 2 : known ? 1 : 0, amount > 0 ? 0 : part, progress, age, dots.size, sellers, app]);
+      if (i < 2 || i >= model.length && i + 1 - thought < step && i + 1 < ev.length) { yield null; continue; }
+      const r = coin.think(), sum = new Float64Array(dots.size), n = new Float64Array(dots.size), marked = []; thought = i + 1;
+      r.suspect.forEach((s, k) => { const j = dots.get(ev[k][0]).n; sum[j] += s; n[j]++; });
+      const score = Float32Array.from(sum, (s, j) => s / n[j]); if (r.chance >= D.alarm) for (const [who, q] of dots) if (score[q.n] >= D.suspect && !(q.left > .9)) marked.push(who);
+      yield { at: i + 1, chance: r.chance, score, marked, look: r.look };
+    }
+  }
+  const work = () => {
+    if (!line.length) { busy = false; return; }
+    const n = line[0], till = Date.now() + slice, minds = []; let end = false; if (!jobs.has(n)) jobs.set(n, study(D.scenes[n].ev));
+    while (!end && Date.now() < till) { const r = jobs.get(n).next(); if (r.value) minds.push(r.value); end = r.done; }
+    if (end) { done.add(n); jobs.delete(n); line.shift(); } post({ n, minds, end }); setTimeout(work, 0);
+  };
+  return m => { if (m.scenes) { D = m; model = Radar.load(m.model); } else { line = m.line.filter(n => !done.has(n)); if (!busy) { busy = true; work(); } } };
+}
+const minds = D.scenes.map(() => []), ended = new Set(); let tell = null, wanted = [];
+const hear = ({ n, minds: more, end }) => { minds[n].push(...more); if (end) ended.add(n); if (n === shown) wake(); };
+const here = () => { tell = desk(Radar, hear, 8); minds.forEach(m => m.length = 0); ended.clear(); tell(D); tell({ line: wanted }); }; // no second thread: in small slices between the frames
+try {
+  const w = new Worker(URL.createObjectURL(new Blob([code, ';', desk.toString(), ';const hear=desk(Radar,m=>postMessage(m),30);onmessage=e=>hear(e.data)'], { type: 'text/javascript' })));
+  w.onmessage = e => hear(e.data); w.onerror = e => { e.preventDefault?.(); w.terminate(); here(); }; tell = m => w.postMessage(m); tell(D);
+} catch { here(); }
+const read = n => { wanted = [n, n + 1].filter(i => i < COINS); tell({ line: wanted }); }; // this coin, and the next one ahead of time
+
+for (const s of D.scenes) { s.ev.forEach(e => e[6] = price(e[4])); s.end = s.crash ? price(s.after) : null; s.gang = new Set(s.crew);
+  let peak = 0, block = new Set(), before = 0; s.rush = 0; s.ev.forEach((e, i) => { // the most wallets that sold in one block, and how far the price had fallen by then
+    if (e[2] > 0 || !i) { block = new Set(); before = i ? 1 - s.ev[i - 1][6] / peak : 0; } if (e[1] < 0) block.add(e[0]); if (block.size > s.rush) { s.rush = block.size; s.fell = before; } peak = Math.max(peak, e[6]); }); s.lost = 1 - s.ev.at(-1)[6] / peak;
+}
+
+// ---- one round
+let S, shown = -1, phase = 'play', at, clock, slots, guess, verdict, guessed, dots, times, back, back60, marked, mind, alarm, asked, full, revealed, ended_at; // the coin and what is known about it
+let T = 0, last = 0, awake = false, paused = false, seen = true, speed = 1, trick = false, streak = 0, best = 0, log = [];
+let crowd = 30, span = WAIT, top = 1, picked = null, coach = null; // what the drawing eases towards
+const say = (ask, more) => { $('ask').textContent = ask; $('say').textContent = more; };
+const show = id => { for (const x of ['pick', 'go', 'end']) $(x).hidden = x !== id; };
+const pace = (from, to, start, seconds) => { // the trades spread over so many seconds, with long pauses cut short
+  const gaps = S.ev.slice(from, to).map(e => Math.min(e[2] * SLOT, 2) + .02), all = gaps.reduce((a, x) => a + x, 0); let t = start; gaps.forEach((x, i) => { t += x * seconds / all; times[from + i] = t; });
 };
 const begin = n => {
-  shown = n; S = D.scenes[n]; at = 0; clock = 0; last = 0; guess = radar = null; over = false; dots = new Map(); coin = Radar.follow(model); thought = 0; marked = new Set(); chance = null; pull = 0; age = 0; sellers = 0; times = []; pace(0, 1);
-  const first = times[Math.min(WAIT, S.ev.length) - 1]; times = times.map(t => t * 5 / first); // the first forty trades take five seconds
-  $('fake').hidden = $('real').hidden = false; $('fake').disabled = $('real').disabled = true; $('next').hidden = true; $('look').hidden = true; $('odds').textContent = '?'; $('odds').style.color = '';
-  $('say').innerHTML = `Coin ${n + 1} of ${D.scenes.length}. The first trades come in…`;
+  if (n === 0) { log = []; streak = best = 0; }
+  shown = n; S = D.scenes[n]; phase = 'play'; at = 0; clock = 0; slots = 0; guess = verdict = mind = alarm = null; guessed = 0; dots = new Map(); times = []; back = 0; back60 = null; marked = new Set(); asked = full = false; paused = false;
+  crowd = 30; span = WAIT; top = S.ev[0][6] * 1.6; picked = coach = null; $('tip').hidden = true;
+  pace(0, ASK, -.6, 2.4); pace(ASK, WAIT, times[ASK - 1], 5.2); // the first trades are there right away
+  $('stage').classList.remove('done'); for (const x of ['line', 'duel', 'key', 'hold']) $(x).hidden = false; $('ten').hidden = $('tenkey').hidden = $('plain').hidden = $('hint').hidden = true; $('keys').hidden = false; $('hold-it').textContent = 'Pause';
+  show('pick'); $('fake').disabled = $('real').disabled = true; $('fake').classList.remove('mine'); $('real').classList.remove('mine'); $('mine').textContent = '?'; $('its').textContent = 'Thinking'; $('odds').textContent = '?'; $('odds').style.color = ''; $('came').hidden = !trick; tally();
+  say(n ? `Coin ${n + 1} of ${COINS}. Real crowd or one person?` : 'Real crowd or one person?', n ? 'The first trades come in.' : 'This is a real coin in its first seconds. Watch who buys.');
+  read(n); wake();
 };
-const place = i => { const a = i * 2.39996, r = Math.sqrt((i + .5) / Math.max(90, S.wallets)); return [Math.cos(a) * r, Math.sin(a) * r]; };
-const step = () => { // one trade: [wallet, SOL (minus = sold), slots since the last one, share sold, progress, app, price]
-  const [w, sol, gap, part, progress, app] = S.ev[at], known = dots.get(w); age += gap; if (sol < 0 && !known?.sold) sellers++;
-  if (!known) { const [x, y] = place(dots.size); dots.set(w, { x, y, sol: 0, left: 0, born: clock }); } const d = dots.get(w);
-  coin.add([sol > 0 ? 1 : 0, Math.abs(sol), gap, w === 0 ? 2 : known ? 1 : 0, sol > 0 ? 0 : part, progress, age, dots.size, sellers, app]);
-  d.sol += Math.max(0, sol); d.left = sol < 0 ? part : 0; d.sold ||= sol < 0; at++;
+const step = () => {
+  const [w, amount, gap, part] = S.ev[at], d = dots.get(w) || { w, n: dots.size, sol: 0, left: 0, sold: false, back: false, born: T, heat: 0, ring: 0, trades: [], x: 0, y: 0, r: 0 };
+  slots += gap; if (amount > 0 && w && dots.has(w)) { if (!d.back) { d.back = true; back++; } d.ring = T; } dots.set(w, d);
+  d.sol += Math.max(0, amount); d.left = amount < 0 ? part : 0; d.sold ||= amount < 0; d.trades.push([at, slots]); at++; if (at === WAIT) back60 = back;
 };
-const think = () => {
-  if (at > model.length && at < S.ev.length && at - thought < AGAIN) return; // it hardly changes its mind between two trades
-  const r = coin.think(), sum = new Map(); thought = at; chance = r.chance;
-  r.suspect.forEach((s, i) => { const w = S.ev[i][0], q = sum.get(w) || [0, 0]; q[0] += s; q[1]++; sum.set(w, q); });
-  marked = new Set(warns(chance) ? [...sum].filter(([w, [s, n]]) => s / n >= D.suspect && !(dots.get(w).left > .9)).map(([w]) => w) : []); $('odds').textContent = pct(chance); $('odds').style.color = warns(chance) ? 'var(--red)' : '';
-  const top = r.look.sort((a, b) => b[0] - a[0]).slice(0, 4); $('look').hidden = false;
-  $('why').innerHTML = top.map(([v, i]) => { const e = S.ev[i]; return `<li><span>trade ${i + 1}: ${e[0] ? 'wallet ' + e[0] : 'the creator'} ${e[1] > 0 ? 'bought' : 'sold'} ${amount(Math.abs(e[1]))} SOL</span><i style="width:${100 * v / top[0][0]}%"></i></li>`; }).join('');
+const knows = i => ended.has(shown) || (minds[shown].at(-1)?.at ?? 0) >= i;
+const think = () => { // what the radar thinks at this trade
+  const list = minds[shown]; let k = list.length - 1; while (k > 0 && list[k].at > at) k--;
+  if (k < 0 || list[k].at > at) return; mind = list[k]; marked = new Set(mind.marked); if (alarm === null && at >= ASK) { const a = list.find(m => m.at >= ASK && m.at <= at && m.chance >= D.alarm); if (a) alarm = a.at; }
 };
 const answer = fake => {
-  if (guess !== null || at < ASK) return; guess = fake; think(); radar = { fake: warns(chance), at, chance }; $('fake').disabled = $('real').disabled = true; pace(at, Math.min(13, 3 + S.ev.length / 40));
-  $('say').innerHTML = `You say <b>${fake ? 'one person' : 'real crowd'}</b>, the radar says <b>${radar.fake ? 'one person' : 'real crowd'}</b> (${pct(chance)} chance of a crash). ${radar.fake ? 'The red dots are the wallets it suspects. ' : ''}Watch…`;
+  if (phase !== 'play' || guess !== null || at < ASK) return; guess = fake; guessed = at; paused = false; $('hold-it').textContent = 'Pause'; $('fake').disabled = $('real').disabled = true; $(fake ? 'fake' : 'real').classList.add('mine'); $('mine').textContent = fake ? 'One person' : 'Real crowd';
+  if (!knows(at)) say(`You say ${fake ? 'one person' : 'real crowd'}.`, 'The radar is still thinking.'); bring(); wake();
+};
+const reveal = () => {
+  think(); verdict = { fake: mind.chance >= D.alarm, chance: mind.chance }; revealed = T; pace(at, S.ev.length, clock, Math.min(13, 3 + S.ev.length / 40)); $('its').textContent = verdict.fake ? 'One person' : 'Real crowd';
+  say(`You say ${guess ? 'one person' : 'real crowd'}. ${guess === verdict.fake ? 'So does the radar.' : 'The radar disagrees.'}`,
+    verdict.fake ? `It sees a ${pct(verdict.chance)} chance of a crash. The red dots are the wallets it suspects. Watch what happens.` : `It sees a ${pct(verdict.chance)} chance of a crash, and its alarm rings at ${pct(D.alarm)}. Watch what happens.`);
 };
 const finish = () => {
-  over = true; right.you += guess === S.crash; right.radar += radar.fake === S.crash; $('tally').textContent = `${right.you} : ${right.radar}`; $('fake').hidden = $('real').hidden = true; $('next').hidden = false; $('next').focus({ preventScroll: true });
-  const drop = S.crash ? 1 - S.after / S.ev[at - 1][6] : 0, who = guess === S.crash ? radar.fake === S.crash ? 'You were both right.' : 'You were right, the radar was wrong.' : radar.fake === S.crash ? 'The radar was right, you were wrong.' : 'You were both wrong.';
-  const known = S.crew.filter(w => marked.has(w)).length;
-  $('say').innerHTML = S.crash ? `<b>${S.crew.length} wallets just sold in the same fifth of a second</b>, and ${pct(drop)} of the price is gone. That was one person. ${known > 9 ? `The radar had already marked ${known} of them. ` : ''}${who}` : `<b>No crash here.</b> The ${S.wallets} wallets came and went on their own. ${who}`;
+  phase = 'over'; ended_at = T; const you = guess === S.crash, radar = verdict.fake === S.crash, hit = S.crew.filter(w => marked.has(w)).length; log.push({ you, radar }); streak = you ? streak + 1 : 0; best = Math.max(best, streak);
+  const who = you ? radar ? 'You were both right.' : 'You were right, the radar was wrong.' : radar ? 'The radar was right, you were wrong.' : 'You were both wrong.';
+  if (S.crash) {
+    const rang = alarm === null ? 0 : (slots - S.ev.slice(0, alarm).reduce((a, e) => a + e[2], 0)) * SLOT, early = rang < 1 ? '' : verdict.fake ? ` The alarm first rang about ${secs(rang)} seconds before.` : ` The alarm did ring later, about ${secs(rang)} seconds before.`;
+    say(`${S.crew.length} wallets sold at once. That was one person.`, `All in the same fifth of a second, and ${pct(1 - S.end / S.ev[at - 1][6])} of the price is gone.${hit > 9 ? ` The radar had already marked ${hit} of them.` : ''}${early} ${who}`);
+  } else if (S.rush >= CRASH) say('Close, but not a crash by my rule.', `That takes ${CRASH} wallets and 40% of the price in one block. Here ${S.rush} wallets did sell in the same fifth of a second, but the price had already fallen ${pct(S.fell)} by then. So it counts as no crash. ${who}`);
+  else say('No crash here.', `${S.wallets} wallets came and went, and never more than ${S.rush} of them sold in the same fifth of a second.${S.lost > .4 ? ` The price still lost ${pct(S.lost)} from its top, but bit by bit.` : ''} ${who}`);
+  if (!you) { // the one rule that helps most, and whether it would have helped here
+    const fooled = (back60 < 2) !== S.crash && S.rush < CRASH, first = !trick; trick = true; $('came').hidden = $('hint').hidden = false; $('keys').hidden = true;
+    $('hint').innerHTML = `<h3>How to beat it</h3><p>${first ? 'Watch who comes back. In a real crowd people come back to buy again, in a fake one almost nobody does. After 60 trades at least two wallets had come back in 73% of the normal coins, but only in 2% of the crash coins.' : 'Wait for all 60 trades and count the wallets that came back to buy, the dots with a ring.'} Here ${back60 ? many(back60, 'wallet') : 'nobody'} had${fooled ? ', so this coin would have fooled the rule too' : ''}.</p>`;
+  }
+  tally(); $('next').textContent = shown + 1 < COINS ? 'Next coin' : 'See your result'; show('go'); $('next').focus({ preventScroll: true });
 };
-const size = () => { const r = cv.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1); if (r.width !== W || r.height !== H) { W = r.width; H = r.height; cv.width = W * k; cv.height = H * k; g.setTransform(k, 0, 0, k, 0, 0); } ink = colour('--dot'); red = colour('--red'); };
-const text = (t, x, y, font, align = 'left', fill = ink) => { g.font = font; g.textAlign = align; g.fillStyle = fill; g.fillText(t, x, y); };
-const draw = () => {
-  const low = 78, cx = W / 2, cy = (H - low) / 2, R = Math.min(cx, cy) - 8, wide = Math.min((cx - 10) / R, 1.9), crew = over && S.crash ? new Set(S.crew) : null; g.clearRect(0, 0, W, H);
-  for (const [w, d] of dots) {
-    const mine = crew?.has(w), k = mine ? 1 - pull : 1, r = Math.min(13, 2.2 + 3.2 * Math.sqrt(d.sol)) * (mine ? 1 - pull * .5 : 1) * Math.min(1, .3 + (clock - d.born) * 5), gone = d.left > .9 && !mine, hot = mine || !over && guess !== null && marked.has(w);
-    g.beginPath(); g.arc(cx + d.x * R * wide * k, cy + d.y * R * k, Math.max(1.5, r), 0, 7); g.fillStyle = g.strokeStyle = hot ? red : ink; g.lineWidth = 1.5; g.globalAlpha = gone ? .35 : 1; if (gone) g.stroke(); else g.fill();
+const tally = () => {
+  for (const who of ['you', 'radar']) {
+    $('pips' + who).innerHTML = Array.from({ length: COINS }, (_, i) => `<i class="${log[i] ? log[i][who] ? 'yes' : 'no' : ''}"></i>`).join(''); const n = log.filter(l => l[who]).length;
+    $(who + 'won').textContent = `${n} right${log.length ? ` of ${log.length}` : ''}${who === 'you' && streak > 1 ? `, ${streak} in a row` : ''}`;
+  }
+};
+const bring = () => { // on a phone: the dots, the words and the button on one screen
+  if (innerWidth > 860) return; const y = $('hold').getBoundingClientRect().top; if (y > 60 || y < -20) scrollTo({ top: scrollY + y - 8, behavior: calm.matches ? 'auto' : 'smooth' });
+};
+
+// ---- after ten coins
+const words = () => {
+  const row = who => log.map(l => l[who] ? '●' : '○').join(''), link = /^https?:$/.test(location.protocol) && window.top === window && !/^(localhost|127\.|\[)/.test(location.hostname) ? location.href.split('#')[0] : HOME;
+  return `Real crowd or one person? ${COINS} real coins, me against a small AI model.\nMe ${row('you')} ${log.filter(l => l.you).length}\nRadar ${row('radar')} ${log.filter(l => l.radar).length}\nCan you beat it? ${link}`;
+};
+const result = () => {
+  phase = 'end'; const you = log.filter(l => l.you).length, radar = log.filter(l => l.radar).length, crashes = D.scenes.filter(s => s.crash).length, spotted = D.scenes.filter((s, i) => s.crash && log[i].you).length;
+  $('stage').classList.add('done'); for (const x of ['line', 'duel', 'key', 'hold', 'hint', 'keys']) $(x).hidden = true; $('duel').hidden = false; $('mine').textContent = `${you} of ${COINS}`; $('its').textContent = `${radar} of ${COINS}`; $('tip').hidden = true;
+  streak = 0; tally(); $('youwon').textContent = `longest streak: ${best}`; $('radarwon').textContent = 'the same ten coins'; show('end'); $('send').hidden = !(navigator.share && matchMedia('(pointer: coarse)').matches);
+  say(you > radar ? 'You beat the radar.' : you === radar ? 'A draw with the radar.' : 'The radar wins this time.', `You spotted ${spotted} of the ${crashes} crashes. ${trick ? 'The trick is to count who comes back to buy.' : 'The trick, if you wonder: in a real crowd people come back to buy again. In a fake one almost nobody does.'}`);
+  $('ten').hidden = $('tenkey').hidden = false; $('ten').innerHTML = D.scenes.map((s, i) => `<li><canvas aria-hidden="true"></canvas><b>${s.crash ? '1 person' : 'No crash'}</b><span class="wide">${s.crash ? `${s.crew.length} wallets` : many(s.wallets, 'wallet')}</span>${['you', 'radar'].map(w => `<span><i class="${log[i][w] ? 'yes' : 'no'}"></i>${w === 'you' ? 'you' : 'radar'}<span class="far">${log[i][w] ? 'right' : 'wrong'}</span></span>`).join('')}</li>`).join('');
+  minis(); $('copy').focus({ preventScroll: true }); if (innerWidth <= 860) $('game').scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
+};
+const copy = async (text, button, plain) => {
+  let ok = true; try { await navigator.clipboard.writeText(text); } catch {
+    const t = document.createElement('textarea'); t.value = text; t.readOnly = true; t.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.append(t); t.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } t.remove();
+  }
+  const old = button.dataset.name ||= button.textContent; button.textContent = ok ? 'Copied' : 'Copy it by hand'; $('told').textContent = ok ? 'Copied' : 'Copying is blocked here'; if (!ok && plain) { plain.hidden = false; plain.value = text; plain.focus(); plain.select(); } else button.focus({ preventScroll: true });
+  setTimeout(() => { button.textContent = old; $('told').textContent = ''; }, 2200);
+};
+
+// ---- one wallet up close
+const about = d => {
+  const mine = d.trades.map(([i, s]) => { const [, amount, , part] = S.ev[i], when = s * SLOT < .05 ? 'right at the launch' : `after ${secs(s * SLOT)} s`; return amount > 0 ? `Bought ${sol(amount)} SOL ${when}` : `Sold ${part >= .999 ? 'everything' : pct(part)} ${when}`; });
+  const [i] = d.trades[0]; let a = i, b = i; while (a > 0 && S.ev[a][2] === 0) a--; while (b + 1 < at && S.ev[b + 1][2] === 0) b++; // everybody in the same block
+  const lines = mine.slice(-3); if (mine.length > 3) lines.unshift(many(mine.length - 3, 'trade') + ' before'); if (b > a) lines.push(`Came in the same block as ${many(b - a, 'other trade')}`); if (d.w && !d.back && at >= ASK) lines.push('Never came back to buy');
+  let radar = ''; const score = mind?.score[d.n];
+  if (phase === 'over' && S.crash) radar = S.gang.has(d.w) ? 'It belonged to the one person.' : 'It was not part of the crash.';
+  else if (verdict && score !== undefined) radar = mind.chance < D.alarm ? 'The radar expects no crash right now, so it marks nobody.' : marked.has(d.w) ? `The radar suspects it: ${score.toFixed(2)}, and it marks from ${D.suspect} up.` : `The radar does not mark it: ${score.toFixed(2)}, and it marks from ${D.suspect} up.`;
+  return { name: d.w ? `Wallet ${d.w}` : 'The creator of the coin', lines, radar };
+};
+const tip = () => {
+  const box = $('tip'); if (!picked || phase === 'end') { box.hidden = true; return; } let t, { x, y, r } = picked;
+  if (picked.one) t = { name: 'One person', lines: [`${S.crew.length} wallets`, `Paid ${S.crew.reduce((a, w) => a + (dots.get(w)?.sol || 0), 0).toFixed(1)} SOL together`], radar: '' }; else t = about(picked);
+  box.innerHTML = `<b>${t.name}</b><ul>${t.lines.map(l => `<li>${l}</li>`).join('')}</ul>${t.radar ? `<p>${t.radar}</p>` : ''}`; box.hidden = false;
+  const w = box.offsetWidth, h = box.offsetHeight; box.style.left = `${Math.max(0, Math.min(W - w, x + r + 14 + w > W ? x - r - 14 - w : x + r + 14))}px`; box.style.top = `${Math.max(0, Math.min(H - h, y - h / 2))}px`;
+};
+const pick = e => {
+  const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let near = null, far = 1e9;
+  if (phase === 'over' && S.crash && Math.hypot(x - W / 2, y - H / 2) < hub) near = { one: true, x: W / 2, y: H / 2, r: hub * .4 };
+  else for (const d of dots.values()) { if (phase === 'over' && S.gang.has(d.w)) continue; const q = Math.hypot(d.x - x, d.y - y) - d.r; if (q < far && q < 14) { far = q; near = d; } }
+  if (near !== picked) { picked = near; tip(); wake(); }
+};
+
+// ---- drawing
+const cv = $('crowd'), g = cv.getContext('2d'), tv = $('time'), h = tv.getContext('2d'); let W = 0, H = 0, w2 = 0, h2 = 0, hub = 0, ink, red, onred;
+const colours = () => { const e = document.createElement('i'); e.hidden = true; $('stage').append(e); [ink, red, onred] = ['--dot', '--red', '--onred'].map(n => { e.style.color = `var(${n})`; return getComputedStyle(e).color; }); e.remove(); };
+const fit = () => {
+  const k = Math.min(2, devicePixelRatio || 1), set = (c, x) => { const b = c.getBoundingClientRect(); if (c.width !== Math.round(b.width * k) || c.height !== Math.round(b.height * k)) { c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); } x.setTransform(k, 0, 0, k, 0, 0); return [b.width, b.height]; };
+  [W, H] = set(cv, g); [w2, h2] = set(tv, h);
+};
+const disc = (c, x, y, r) => { c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); };
+const angle = n => n * 2.39996, spread = (n, all) => n ? Math.sqrt((n + .4) / all) : 0;
+const weight = (d, u) => Math.max(1.5, Math.min(u * (d.w ? .32 : .46), u * (.13 + .19 * Math.sqrt(d.sol))));
+const draw = dt => {
+  let busy = false; const still = calm.matches, near = (from, to, rate) => { if (still || Math.abs(to - from) < Math.abs(to) * .002 + .001) return to; busy = true; return from + (to - from) * (1 - Math.exp(-dt * rate)); };
+  crowd = near(crowd, Math.max(30, still ? verdict ? S.wallets : Math.max(dots.size, 60) : dots.size), 6);
+  const cx = W / 2, cy = H / 2, rim = 5 + .3 * Math.sqrt(Math.PI * cx * cy / crowd), B0 = cy - rim, A = Math.min(cx - rim, B0 * 1.75), B = Math.min(B0, A * 1.5), u = Math.sqrt(Math.PI * A * B / crowd), crash = phase === 'over' && S.crash, t = phase === 'over' ? still ? 9 : T - ended_at : 0;
+  const pull = inout((t - .4) / .8); hub = crash ? Math.min(A, B) * .6 * (still ? 1 : over1((t - .7) / .55)) : 0; if (phase === 'over' && t < 2) busy = true;
+  const sweep = verdict ? still ? 2 : (T - revealed) / .9 : 0; if (verdict && sweep < 1.2) busy = true;
+  g.clearRect(0, 0, W, H);
+  for (const d of dots.values()) {
+    const a = angle(d.n), q = spread(d.n, crowd), mine = crash && S.gang.has(d.w), grow = still ? 1 : over1((T - d.born) / .4); let x = Math.cos(a) * q * A, y = Math.sin(a) * q * B, r = weight(d, u) * grow; if (grow !== 1 && T - d.born < .4) busy = true;
+    if (mine) { x *= 1 - pull; y *= 1 - pull; r *= 1 + .35 * out(t / .25) * (1 - pull); }
+    else if (crash) { const l = Math.hypot(x, y) || 1, edge = 1 / Math.hypot(x / l / A, y / l / B), k = 1 + ((hub + 14 + Math.min(1, l / edge) * (edge - hub - 20)) / l - 1) * pull; x *= k; y *= k; }
+    else if (phase === 'over' && !still) r *= 1 + .5 * Math.exp(-(((q - t * 1.1) / .13) ** 2)); // nothing happens: one calm wave through the crowd
+    d.heat = near(d.heat, mine || phase === 'play' && verdict && sweep >= q && marked.has(d.w) ? 1 : 0, 14); d.x = cx + x; d.y = cy + y; d.r = r;
+    if (mine && pull === 1) continue;
+    const gone = d.left > .9 && !mine; g.globalAlpha = gone ? .6 : 1;
+    for (const [colour, much] of [[ink, 1], [red, d.heat]]) { if (much < .02 || colour === ink && d.heat > .98) continue; g.globalAlpha = (gone ? .6 : 1) * much; g.fillStyle = g.strokeStyle = colour; if (gone) { g.lineWidth = Math.max(1.25, r * .24); disc(g, d.x, d.y, r - g.lineWidth / 2); g.stroke(); } else { disc(g, d.x, d.y, r); g.fill(); } }
+    if (d.back) { const k = still ? 1 : clip((T - d.ring) / .6), wide = Math.max(2.6, u * .07); if (k < 1) busy = true; g.globalAlpha = 1; g.strokeStyle = ink; g.lineWidth = Math.max(1.4, u * .05); disc(g, d.x, d.y, r + wide + (1 - out(k)) * u * .5); g.stroke(); }
+    if (picked === d) { g.globalAlpha = 1; g.strokeStyle = ink; g.lineWidth = 2; g.strokeRect(d.x - r - 7, d.y - r - 7, 2 * r + 14, 2 * r + 14); }
   }
   g.globalAlpha = 1;
-  if (crew && pull > .3) {
-    const r = R * .56 * Math.min(1, (pull - .3) / .5); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = red; g.fill();
-    if (pull > .8) { const on = colour('--field'); text('1 person', cx, cy + 2, `700 ${Math.round(R * .22)}px "Space Grotesk",Inter,sans-serif`, 'center', on); text(`${S.crew.length} wallets`, cx, cy + R * .2, `600 ${Math.max(13, Math.round(R * .1))}px Inter,sans-serif`, 'center', on); }
+  if (verdict && sweep < 1 && !still) { g.globalAlpha = 1 - sweep; g.strokeStyle = ink; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, A * sweep, B * sweep, 0, 0, 7); g.stroke(); g.globalAlpha = 1; }
+  if (hub > 1) {
+    disc(g, cx, cy, hub); g.fillStyle = red; g.fill(); const word = still ? 1 : clip((t - 1.05) / .2);
+    if (word > 0) { g.globalAlpha = word; g.fillStyle = onred; g.textAlign = 'center'; g.font = `700 ${Math.round(hub * .4)}px "Space Grotesk",Inter,sans-serif`; g.fillText('1 person', cx, cy + hub * .06); g.font = `600 ${Math.max(14, Math.round(hub * .17))}px Inter,sans-serif`; g.fillText(`${S.crew.length} wallets`, cx, cy + hub * .36); g.globalAlpha = 1; }
   }
-  const p = S.ev.slice(0, at).map(e => e[6]); if (over && S.crash) p.push(S.after); if (p.length < 2) return;
-  const top = Math.max(...p), end = times[times.length - 1], x = i => 2 + (W - 8) * times[i] / end, y = v => H - 4 - (low - 18) * v / top;
-  g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i < at; i++) g.lineTo(x(i), y(p[i])); g.strokeStyle = ink; g.lineWidth = 2; g.stroke();
-  if (p.length > at) { g.beginPath(); g.moveTo(x(at - 1), y(p[at - 1])); g.lineTo(x(at - 1) + 1, y(S.after)); g.strokeStyle = red; g.lineWidth = 5; g.stroke(); }
-  text('price', 2, H - low + 6, '600 13px Inter,sans-serif');
-  if (radar) { const X = x(radar.at - 1); g.beginPath(); g.moveTo(X, H - low + 12); g.lineTo(X, H - 2); g.lineWidth = 1.5; g.strokeStyle = ink; g.stroke(); text('you guessed here', Math.max(X, 50), H - low + 6, '13px Inter,sans-serif', X > W - 120 ? 'right' : 'left'); }
+  if (shown === 0 && guess === null && !log.length && dots.size > 18 && dots.size < 40) { // the first round explains one dot
+    coach ||= [...dots.values()].find(d => d.n === 18) || null; if (coach) {
+      const f = Math.min(still ? 1 : clip((T - coach.born) / .6 - .3), clip((40 - dots.size) / 5)), right = W - 4, y = 16, text = `one wallet, paid ${sol(coach.sol)} SOL`; if (f < 1) busy = true; g.globalAlpha = f; g.fillStyle = g.strokeStyle = ink; g.font = '600 14px Inter,sans-serif'; g.textAlign = 'right'; g.fillText(text, right, y);
+      const fx = right - g.measureText(text).width / 2, fy = y + 7, l = Math.hypot(coach.x - fx, coach.y - fy), k = (l - coach.r - 3) / l; g.lineWidth = 1.5; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx + (coach.x - fx) * k, fy + (coach.y - fy) * k); g.stroke(); g.globalAlpha = 1;
+    }
+  }
+  return tracks(near) || busy;
 };
+const P0 = 0, P1 = 48, C0 = 66, C1 = 114, L0 = 132, L1 = 152; // the three rows, as high as the words on their left
+const tracks = near => {
+  const n = S.ev.length, wide = w2 - 10, crash = phase === 'over' && S.crash; let peak = 0; for (let i = 0; i < at; i++) peak = Math.max(peak, S.ev[i][6]);
+  span = near(span, verdict ? n : Math.max(24, Math.min(WAIT, n)), 5); top = near(top, Math.max(peak, S.ev[0][6] * 1.6), 9);
+  const x = i => 2 + wide * i / span, y = v => P1 - 3 - (P1 - P0 - 8) * v / top, z = c => C1 - 2 - (C1 - C0 - 6) * c; h.clearRect(0, 0, w2, h2); h.lineJoin = 'round'; h.strokeStyle = h.fillStyle = ink; h.font = '13px Inter,sans-serif';
+  h.globalAlpha = .3; h.lineWidth = 1; for (const v of [P1 - .5, C1 - .5, L1 - .5]) { h.beginPath(); h.moveTo(0, v); h.lineTo(w2, v); h.stroke(); } h.globalAlpha = 1;
+  h.lineWidth = 2; h.beginPath(); for (let i = 0; i < at; i++) h.lineTo(x(i), y(S.ev[i][6])); h.stroke();
+  if (crash) { const k = calm.matches ? 1 : out((T - ended_at) / .25), from = S.ev[at - 1][6]; h.strokeStyle = red; h.lineWidth = 6; h.beginPath(); h.moveTo(x(at - 1), y(from) - 1); h.lineTo(x(at - 1), y(from + (S.end - from) * k)); h.stroke(); }
+  if (!verdict) { h.textAlign = 'left'; h.fillStyle = ink; h.fillText('hidden until you guess', 2, (C0 + C1) / 2 + 5); return false; }
+  const to = x(at) * (calm.matches ? 1 : out((T - revealed) / .8)), line = z(D.alarm), list = minds[shown];
+  h.strokeStyle = ink; h.setLineDash([3, 4]); h.lineWidth = 1.25; h.beginPath(); h.moveTo(0, line); h.lineTo(w2, line); h.stroke(); h.setLineDash([]); // above this line it rings
+  h.beginPath(); let end = null; for (const m of list) { if (m.at > at) break; h.lineTo(x(m.at - 1), z(m.chance)); end = m; } if (end) h.lineTo(x(at - 1), z(end.chance)); h.lineWidth = 2.5; const path = [[C0 - 3, line, red], [line, C1 + 2, ink]];
+  for (const [a, b, colour] of path) { h.save(); const p = new Path2D(); p.rect(0, a, to, b - a); h.clip(p); h.strokeStyle = colour; h.stroke(); h.restore(); }
+  h.strokeStyle = h.fillStyle = ink; const label = 'alarm level'; h.textAlign = 'right'; if (x(at) < w2 - 90 || end && end.chance < D.alarm * .6) h.fillText(label, w2 - 2, line - 5);
+  if (mind) { const most = Math.max(...mind.look.map(l => l[0])), bar = Math.max(1.5, Math.min(5, wide / span * .7)); h.fillStyle = ink; for (const [v, i] of mind.look) { const q = (L1 - L0) * v / most; if (q > .8) h.fillRect(x(i) - bar / 2, L1 - q, bar, q); } }
+  const gx = x(guessed - 1); h.lineWidth = 1.5; h.beginPath(); h.moveTo(gx, P0 + 2); h.lineTo(gx, P1); h.moveTo(gx, C0 + 1); h.lineTo(gx, C1); h.stroke(); h.textAlign = 'left'; const word = 'you guessed', long = h.measureText(word).width; h.fillText(word, Math.max(0, Math.min(w2 - long - 2, gx - long / 2)), P1 + 14);
+  if (crash) { h.textAlign = 'right'; h.font = '600 13px Inter,sans-serif'; h.fillText('crash', Math.min(w2 - 2, x(at - 1) + 14), P1 + 14); }
+  return (T - revealed) < .9;
+};
+const minis = () => { // the ten crowds side by side
+  colours(); const k = Math.min(2, devicePixelRatio || 1);
+  document.querySelectorAll('#ten canvas').forEach((c, i) => {
+    const s = D.scenes[i], b = c.clientWidth, q = c.getContext('2d'), all = new Map(); c.width = c.height = b * k; q.scale(k, k); for (const [w, amount, , part] of s.ev) { const d = all.get(w) || { w, n: all.size, sol: 0, left: 0 }; all.set(w, d); d.sol += Math.max(0, amount); d.left = amount < 0 ? part : 0; }
+    const R = b / 2 - 2, u = Math.sqrt(Math.PI * R * R / all.size), core = s.crash ? R * .6 : 0;
+    for (const d of all.values()) { if (s.gang.has(d.w)) continue; const l = core ? core + 4 + spread(d.n, all.size) * (R - core - 4) : spread(d.n, all.size) * R, r = Math.max(1, weight(d, u)); q.globalAlpha = d.left > .9 ? .6 : 1; q.fillStyle = q.strokeStyle = ink; disc(q, b / 2 + Math.cos(angle(d.n)) * l, b / 2 + Math.sin(angle(d.n)) * l, d.left > .9 ? Math.max(.7, r - .5) : r); if (d.left > .9) { q.lineWidth = 1; q.stroke(); } else q.fill(); }
+    q.globalAlpha = 1; if (core) { disc(q, b / 2, b / 2, core); q.fillStyle = red; q.fill(); }
+  });
+};
+
+// ---- the clock
+const wake = () => { if (!awake) { awake = true; requestAnimationFrame(frame); } };
 const frame = now => {
-  const dt = Math.min(.1, (now - (last || now)) / 1000); last = now; size(); const stop = guess === null ? Math.min(WAIT, S.ev.length) : S.ev.length;
-  if (!over && at < stop) { clock += dt; const before = at; while (at < stop && times[at] <= clock) step(); if (at > before && guess !== null) think(); }
-  else if (over) { clock += dt; if (S.crash) pull = still ? 1 : Math.min(1, pull + dt * 1.1); } else clock += guess === null ? 0 : dt;
-  if (guess === null && at >= ASK && $('fake').disabled) { $('fake').disabled = $('real').disabled = false; $('say').innerHTML = `Coin ${shown + 1} of ${D.scenes.length}. <b>What do you think?</b> A crowd of real people, or one person with a lot of wallets?`; }
-  if (guess !== null && !over && at >= S.ev.length) finish();
-  draw(); requestAnimationFrame(frame);
+  awake = false; if (phase === 'end') return; const dt = Math.min(.1, (now - (last || now)) / 1000); last = now; T += dt; fit(); let moving = false; const n = S.ev.length;
+  if (phase === 'play' && !paused && seen) {
+    if (guess !== null && !verdict && knows(at)) reveal();
+    const stop = verdict ? ended.has(shown) ? n : Math.min(n, minds[shown].at(-1).at + 5) : guess === null ? Math.min(WAIT, n) : at, before = at; clock += dt * speed;
+    while (at < stop && times[at] <= clock) step(); if (verdict && at < n) clock = Math.min(clock, times[at] + .001); // never ahead of the radar
+    if (guess === null && !asked && at >= ASK) { asked = true; $('fake').disabled = $('real').disabled = false; $('its').textContent = 'Ready'; say($('ask').textContent, shown ? 'Guess now, or watch up to 60 trades first.' : 'Guess whenever you like. The radar keeps its answer until you have yours.'); }
+    if (guess === null && !full && at >= stop) { full = true; say($('ask').textContent, `${at} trades are in. What do you think?`); }
+    if (verdict) { think(); $('odds').textContent = pct(mind.chance); $('odds').style.color = mind.chance >= D.alarm ? 'var(--red)' : ''; if (at >= n) finish(); }
+    if (at !== before) { $('back').textContent = back; $('clock').textContent = `trade ${at}, ${secs(slots * SLOT)} s after the launch`; cv.setAttribute('aria-valuemax', dots.size - 1); if (picked && !picked.one) tip(); } moving = phase === 'play' && (at < stop || verdict !== null);
+  }
+  const busy = draw(dt); if (picked && busy) tip(); if (moving || busy) wake(); else last = 0;
 };
-$('fake').onclick = () => answer(true); $('real').onclick = () => answer(false); $('next').onclick = () => begin((shown + 1) % D.scenes.length);
-begin(0); requestAnimationFrame(frame);
+
+// ---- hands
+$('fake').onclick = () => answer(true); $('real').onclick = () => answer(false); $('next').onclick = () => { if (shown + 1 < COINS) { begin(shown + 1); $('talk').focus({ preventScroll: true }); bring(); } else result(); }; $('again').onclick = () => { begin(0); $('talk').focus({ preventScroll: true }); bring(); };
+$('copy').onclick = () => copy(words(), $('copy'), $('plain')); $('send').onclick = () => navigator.share({ text: words() }).catch(() => {});
+$('hold-it').onclick = () => { paused = !paused; $('hold-it').textContent = paused ? 'Play' : 'Pause'; wake(); };
+document.querySelectorAll('[name=speed]').forEach(r => { r.onchange = () => { speed = +r.value; }; if (r.checked) speed = +r.value; });
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.target.closest?.('input,textarea,select,pre,#crowd') || !seen) return;
+  if (e.key === 'ArrowLeft') answer(true); else if (e.key === 'ArrowRight') answer(false); else if (e.key === 'Enter' && phase === 'over' && !e.target.closest?.('a,button')) $('next').click(); else return; e.preventDefault();
+});
+cv.addEventListener('mousedown', e => e.preventDefault()); cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') pick(e); }); cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && picked) { picked = null; tip(); wake(); } }); cv.addEventListener('click', pick);
+cv.addEventListener('keydown', e => {
+  const all = [...dots.values()], now = picked && !picked.one ? picked.n : -1, to = { ArrowUp: now + 1, ArrowRight: now + 1, ArrowDown: now - 1, ArrowLeft: now - 1, Home: 0, End: all.length - 1, Escape: -2 }[e.key]; if (to === undefined || !all.length) return; e.preventDefault();
+  picked = to === -2 ? null : all[(to + all.length) % all.length]; tip(); wake(); cv.setAttribute('aria-valuenow', picked ? picked.n : 0); if (picked) { const t = about(picked); cv.setAttribute('aria-valuetext', [t.name, ...t.lines, t.radar].filter(Boolean).join('. ')); } else cv.setAttribute('aria-valuetext', 'no wallet picked');
+});
+cv.addEventListener('blur', () => { if (picked) { picked = null; tip(); wake(); } });
+document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy($(b.dataset.copy).textContent.trim(), b));
+new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }).observe($('stage')); // the coin waits while you read
+const repaint = () => { colours(); if (phase === 'end') minis(); else wake(); }; matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint); new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
+let wasWide = 0; new ResizeObserver(() => { if (innerWidth !== wasWide || phase !== 'end') { wasWide = innerWidth; repaint(); } }).observe($('stage')); document.fonts?.ready.then(repaint);
+
+// ---- how strict the alarm is, further down the page
+const strict = $('strict'), LEVELS = [[1, 1, 15, 19], [2, 2, 23, 41], [5, 5, 37, 59], [10, 10, 41, 61], [15, 15, 42, 60], [20, 20, 44, 60]]; // paper/results/promise.json: promise, false alarms in 100, crashes caught of 44, seconds before
+if (strict) {
+  for (const [id, n] of [['caught', 44], ['wrong', 100]]) $(id).innerHTML = '<i></i>'.repeat(n);
+  const set = () => { const [promise, wrong, caught, before] = LEVELS[strict.value]; $('level').textContent = `${promise}%`; strict.setAttribute('aria-valuetext', `${promise} percent: about ${caught} of 44 crashes caught`); $('ncaught').textContent = caught; $('nbefore').textContent = before; $('nwrong').textContent = wrong; for (const [id, n] of [['caught', caught], ['wrong', wrong]]) [...$(id).children].forEach((e, i) => e.classList.toggle('on', i < n)); };
+  strict.oninput = set; set();
+}
+colours(); begin(0);
 }
 </script>
 </body>
