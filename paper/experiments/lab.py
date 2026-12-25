@@ -27,7 +27,7 @@ class Settings:
 
 def guess_trades(net: Transformer, coins: Sequence[Coin], steps: int, rng: np.random.Generator, drop: float = 0.1, fade: float = 0.0, place: bool = True) -> None:
     """Only the next trade, no labels."""
-    opt = Adam(net.p, 3e-3)
+    opt = Adam(net.p)
     for i in range(steps):
         *_, slopes = net.loss(*train.batch([coins[j] for j in rng.integers(0, len(coins), 24)], rng), (0.0, 0.0), drop=drop, rng=rng)
         opt.step(net.p, slopes, 3e-3 * min(1, (i + 1) / 50) * (1 - fade * i / steps))
@@ -48,7 +48,7 @@ def teach(coins: Sequence[Coin], seed: int, s: Settings) -> Transformer:
         net.p["place"][:] = 0
     guess_trades(net, coins, s.guessing, rng, s.drop, place=s.place)
     crashed, fine = [c for c in coins if c["born"] and c["crash"]], [c for c in coins if c["born"] and not c["crash"]]
-    opt = Adam(net.p, 1e-3, train.DECAY)
+    opt = Adam(net.p, train.DECAY)
     for i in range(s.steps):
         picked = [crashed[j] for j in rng.integers(0, len(crashed), 8)] + [fine[j] for j in rng.integers(0, len(fine), 16)]
         *_, slopes = net.loss(*train.batch(picked, rng), (1.0, s.wallet_share), drop=s.drop, rng=rng)

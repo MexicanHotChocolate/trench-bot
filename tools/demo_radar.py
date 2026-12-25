@@ -14,12 +14,12 @@ from typing import Any
 import numpy as np
 
 from radar.board import Board
+from radar.events import SLOT_S
 from radar.train import HERE, SPLIT
 from radar.watch import Watch
 
 SPEED = 3.0  # recorded seconds per real second
 AHEAD_S = 600.0  # this much is played at once at the start, so there is something to see
-SLOT_S = 0.216
 QUIET_S = 90.0  # a coin nobody trades for this long is over
 STEP_S = 2.0
 K, X0 = 32_190.0, 30.0  # the curve, in SOL and millions of tokens

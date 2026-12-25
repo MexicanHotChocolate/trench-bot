@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from radar.predict import Radar
-from radar.train import MOMENTS, SPLIT, examples, facts, load, moment, ranking
+from radar.train import FACTS, MOMENTS, SPLIT, examples, load, ranking
 
 
 def spread(crashed: np.ndarray, score: np.ndarray, rounds: int = 300) -> float:
@@ -29,26 +29,20 @@ def report(coins: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     old, new, radar = [c for c in named if c["start"] < SPLIT], [c for c in named if c["start"] >= SPLIT], Radar.load()
     try:
         from sklearn.ensemble import RandomForestClassifier
+        past = examples(old)  # it learns from all moments together, like the radar's formula
+        forest = RandomForestClassifier(400, min_samples_leaf=4, max_features=0.4, random_state=0, n_jobs=4).fit(np.concatenate([p[2] for p in past]), np.concatenate([p[3] for p in past]))
     except ImportError:
-        RandomForestClassifier = None
+        forest = None
     print(f"\n{len(new)} newer coins, {sum(c['crash'] for c in new)} of them crash. Score: 0.5 = guessing, 1 = perfect\n")
     print(f"{'':22}{'coins':>6}{'crash':>6}   {'radar':<14}{'its nets':<10}{'its totals':<12}{'forest':<9}{'creator SOL':<13}alarm: caught / false")
-    forest = None
-    if RandomForestClassifier is not None:  # it learns from all moments together, like the radar's formula
-        past = examples(old)
-        forest = RandomForestClassifier(400, min_samples_leaf=4, max_features=0.4, random_state=0, n_jobs=4)
-        forest.fit(np.concatenate([p[2] for p in past]), np.concatenate([p[3] for p in past]))
     rows = []
-    for name, trades, progress in MOMENTS:
-        group, at = moment(new, trades, progress)
-        truth = np.array([c["crash"] for c in group])
+    for (name, *_), (group, at, x, truth) in zip(MOMENTS, examples(new), strict=True):
         both = np.array([radar.halves(c["raw"][:n]) for c, n in zip(group, at, strict=True)])
         score = radar.together(both[:, 0], both[:, 1])
-        x = np.array([facts(c, n) for c, n in zip(group, at, strict=True)])
         trees = float("nan") if forest is None else ranking(truth, forest.predict_proba(x)[:, 1])
         alarm = score > radar.alarm
         row = {"moment": name, "coins": len(group), "crash": int(truth.sum()), "radar": ranking(truth, score), "spread": spread(truth, score), "nets": ranking(truth, both[:, 0]),
-               "totals": ranking(truth, both[:, 1]), "forest": trees, "creator": ranking(truth, x[:, 4]), "caught": float(alarm[truth].mean()), "false": float(alarm[~truth].mean())}
+               "totals": ranking(truth, both[:, 1]), "forest": trees, "creator": ranking(truth, x[:, FACTS.index("creator bought")]), "caught": float(alarm[truth].mean()), "false": float(alarm[~truth].mean())}
         rows.append(row)
         print(f"{name:22}{row['coins']:>6}{row['crash']:>6}   {row['radar']:.3f} ±{row['spread']:.3f}  {row['nets']:<10.3f}{row['totals']:<12.3f}{row['forest']:<9.3f}{row['creator']:<13.3f}"
               f"{row['caught']:.0%} / {row['false']:.0%}")

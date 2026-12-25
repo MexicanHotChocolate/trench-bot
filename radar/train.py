@@ -90,23 +90,23 @@ def batch(coins: Sequence[Coin], rng: np.random.Generator) -> tuple[np.ndarray, 
     return ids, real, truth, weight
 
 
-def learn(job: tuple[int, list[Coin], int]) -> dict[str, np.ndarray]:
+def learn(job: tuple[int, list[Coin], int]) -> Transformer:
     """First guess the next trade on every coin, then learn to answer the questions."""
     seed, coins, steps = job
     if VACCINATED:
         coins = coins + vaccine(coins, np.random.default_rng(seed + 1000))
     rng, net = np.random.default_rng(seed), Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH, layers=LAYERS, questions=len(SHARES)), seed)
-    opt = Adam(net.p, 3e-3)
+    opt = Adam(net.p)
     for i in range(PRETRAIN):
         *_, slopes = net.loss(*batch([coins[j] for j in rng.integers(0, len(coins), 24)], rng), (0.0,) * len(SHARES), drop=DROP, rng=rng)
         opt.step(net.p, slopes, 3e-3 * min(1, (i + 1) / 50))
     crashed, fine = [c for c in coins if c["born"] and c["crash"]], [c for c in coins if c["born"] and not c["crash"]]
-    opt = Adam(net.p, 1e-3, DECAY)
+    opt = Adam(net.p, DECAY)
     for i in range(steps):
         picked = [crashed[j] for j in rng.integers(0, len(crashed), 8)] + [fine[j] for j in rng.integers(0, len(fine), 16)]
         *_, slopes = net.loss(*batch(picked, rng), SHARES, drop=DROP, rng=rng)
         opt.step(net.p, slopes, 1e-3 * min(1, (i + 1) / 30) * (1 - i / steps))
-    return net.p
+    return net
 
 
 def scores(nets: Sequence[Transformer], coins: Sequence[Coin], at: Sequence[int], question: int = CRASH) -> np.ndarray:
@@ -202,11 +202,7 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
     say(f"learning on {len(coins)} coins, {len(marks)} of the {len(named)} seen from birth crash")
     jobs = [(b, [c for c in coins if c["block"] != b], steps) for b in range(BLOCKS)]
     with ProcessPoolExecutor(workers) as pool:
-        params = list(pool.map(learn, jobs))
-    nets = []
-    for p in params:
-        nets.append(Transformer(Shape(INPUTS, OUTPUTS, LENGTH, WIDTH, layers=LAYERS, questions=len(SHARES))))
-        nets[-1].p = p
+        nets = list(pool.map(learn, jobs))
 
     groups, deep, wide, truth = examples(named), [], [], []
     for b in range(BLOCKS):
@@ -228,7 +224,7 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
         f"{(chance[truth] >= alarm).mean():.0%} of the crashes, false on {(chance[~truth] >= alarm).mean():.0%} of the others")
     hidden = examples(vaccine(named, np.random.default_rng(BLOCKS), copies=2)) if VACCINATED else []
     half = Linear(*_totals([*groups, *hidden], lambda c: True))
-    meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": 4, "layers": LAYERS, "questions": len(SHARES), "first": FIRST,
+    meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": nets[0].shape.heads, "layers": LAYERS, "questions": len(SHARES), "first": FIRST,
             "deep": float(mix[0]), "wide": float(mix[1]), "shift": float(mix[2]), "alarm": round(alarm, 2), "suspect": SUSPECT, "logs": LOGS.tolist(),
             "mean": half.mean.round(5).tolist(), "size": half.size.round(5).tolist(), "linear": half.w.round(5).tolist(),
             "coins": len(named), "crashes": len(marks), "until": max(c["start"] for c in coins), "held_out": round(held_out["both"], 4)}

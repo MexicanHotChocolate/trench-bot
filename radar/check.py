@@ -20,8 +20,10 @@ from chain.constants import DEFAULT_PUBKEY, bonding_curve_pda
 from chain.pump_state import TradeTick, pump_codec
 from math_engine.bonding_curve import progress_pct
 from net.retry import RetriesExhausted
-from radar.events import app_of
+from radar.board import suspected
+from radar.events import SLOT_S, app_of
 from radar.predict import Radar
+from radar.train import FIRST
 from radar.watch import Watch
 from rpc.budget import BudgetExceeded
 from rpc.helius_client import RpcError
@@ -30,7 +32,6 @@ from streams.crowd import MASS_DUMP_FALL, MASS_DUMP_WALLETS
 PAGE, PAGES = 1000, 8  # signatures come newest first, so the launch is on the last page
 AT = (15, 30, 60, 100)
 BATCH, READ_PER_TRADE = 40, 8  # around a new coin many transactions are no trades at all
-SLOT_S = 0.216  # length of a slot in the recordings
 Call = Callable[..., Awaitable[Any]]
 
 
@@ -110,7 +111,7 @@ def judge(creator: bytes, launched: int, trades: list[tuple[int, TradeTick]], ra
     crash, watch = crash_in(trades), Watch(creator, launched)
     for slot, t in trades[:crash[0]] if crash else trades:
         watch.trade(bytes(t.user), t.is_buy, t.sol_amount / 1e9, t.token_amount, slot, progress_pct(t.after), t.app)
-    raw = np.array(watch.rows).reshape(len(watch.rows), -1)
+    raw = np.array(watch.rows)
     out = Verdict(len(raw), len(watch.tokens), crashed=crash[1] if crash else 0)
     if len(raw) < radar.first:
         return out
@@ -121,9 +122,7 @@ def judge(creator: bytes, launched: int, trades: list[tuple[int, TradeTick]], ra
     out.rang_after = int(at[rang[0]]) if len(rang) else None
     if crash and len(rang):
         out.warned_s = (trades[crash[0]][0] - trades[out.rang_after - 1][0]) * SLOT_S
-    number = {w: i for i, w in enumerate(dict.fromkeys(watch.wallets))}
-    wallet = np.array([number[w] for w in watch.wallets])
-    out.suspected = sum(s >= radar.meta["suspect"] for s in radar.wallets(raw, wallet).values()) if len(rang) else 0
+    out.suspected = len(suspected(radar, watch.rows, watch.wallets)) if len(rang) else 0
     out.came_back = len({w for w, row in zip(watch.wallets, raw, strict=True) if row[0] > 0 and row[3] == 1})
     return out
 
@@ -170,7 +169,7 @@ def main() -> int:
         print("That doesn't look like a coin address.")
         return 2
     try:
-        print(asyncio.run(ask(mint, max(8, options.trades))))
+        print(asyncio.run(ask(mint, max(FIRST, options.trades))))
     except NotFound as sorry:
         print(sorry)
         return 1

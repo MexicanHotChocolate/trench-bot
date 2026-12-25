@@ -12,6 +12,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
+SLOT_S = 0.216  # length of a slot (block) in seconds, measured in the recordings
 RAW = ("buy", "sol", "gap", "who", "part", "progress", "age", "wallets", "sellers", "app")
 SOL_EDGES = np.array([.002, .005, .01, .02, .04, .07, .1, .15, .2, .3, .4, .55, .75, 1., 1.35, 1.8, 2.4, 3.2, 4.5, 6.5, 10., 16., 25.])
 GAP_EDGES = np.array([.5, 1.5, 2.5, 4.5, 8.5, 16.5, 40.5, 120.5, 500.5])
@@ -52,15 +53,14 @@ def tokens(raw: np.ndarray) -> np.ndarray:
                      np.digitize(sellers / np.maximum(1, wallets), SELLER_EDGES), app.astype(int)], -1)
 
 
-def raw_trades(wallet: np.ndarray, sol: np.ndarray, gap: np.ndarray, part: np.ndarray, progress: np.ndarray, app: np.ndarray | None = None,
-               creator: int = 0) -> np.ndarray:
-    """The ten raw numbers of every trade. ``wallet`` is just a count (0 = the first wallet in this coin), ``sol`` is below zero for a sale."""
+def raw_trades(wallet: np.ndarray, sol: np.ndarray, gap: np.ndarray, part: np.ndarray, progress: np.ndarray, app: np.ndarray) -> np.ndarray:
+    """The ten raw numbers of every trade. ``wallet`` is just a number (0 = the coin's creator), ``sol`` is below zero for a sale."""
     rows, seen, sold = [], set(), set()
     for w, s, part_sold in zip(np.asarray(wallet).tolist(), np.asarray(sol).tolist(), np.asarray(part).tolist(), strict=True):
-        who = 2 if w == creator else 1 if w in seen else 0
+        who = 2 if w == 0 else 1 if w in seen else 0
         seen.add(w)
         if s <= 0:
             sold.add(w)
         rows.append((float(s > 0), abs(s), who, 0.0 if s > 0 else part_sold, len(seen), len(sold)))
     buy, size, who, part_sold, wallets, sellers = np.array(rows, np.float64).reshape(-1, 6).T
-    return np.stack([buy, size, gap, who, part_sold, progress, np.cumsum(gap), wallets, sellers, np.zeros(len(buy)) if app is None else app], -1)
+    return np.stack([buy, size, gap, who, part_sold, progress, np.cumsum(gap), wallets, sellers, app], -1)

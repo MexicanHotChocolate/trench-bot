@@ -13,10 +13,10 @@ from typing import Any
 
 import numpy as np
 
+from radar.train import FIRST
 from radar.watch import MOST, Watch
 
 logger = logging.getLogger("trench.radar")
-LEAST = 8  # trades before the end: with fewer there is nothing to learn
 PER_FILE = 150  # coins
 FILE_S = 600.0  # a file is written at least this often, so little is lost when the bot stops
 KEEP_FILES = 2000  # the newest ones: two weeks, about 300 MB
@@ -38,7 +38,7 @@ class Collector:
         watch.settle()
         slots = np.array(watch.slots)
         before = int(np.searchsorted(slots, crash_slot)) if crash_slot else len(slots)
-        if before < LEAST:
+        if before < FIRST:
             return False
         watch.kept = True  # every coin once, whatever happens to it later
         end = int(np.searchsorted(slots, crash_slot, "right")) if crash_slot else len(slots)

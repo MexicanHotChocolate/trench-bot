@@ -173,22 +173,6 @@ class Transformer:
         d_ask = ((chance - truth) * weight / total * np.asarray(share)).astype(answers.dtype)
         return guess, wrong, self.backward(ids, d_next, d_ask, memo)
 
-    # ------------------------------------------------------------------ files
-
-    def save(self, path: Any, **more: Any) -> None:
-        np.savez_compressed(path, **{f"p_{k}": v.astype(np.float16) for k, v in self.p.items()},
-                            shape=np.array([len(self.shape.inputs), *self.shape.inputs, *self.shape.outputs]),
-                            sizes=np.array([self.shape.length, self.shape.width, self.shape.heads, self.shape.layers, self.shape.questions]), **more)
-
-    @classmethod
-    def load(cls, path: Any) -> Transformer:
-        with np.load(path) as z:
-            n, *values = (int(v) for v in z["shape"])
-            length, width, heads, layers, questions = (int(v) for v in z["sizes"])
-            model = cls(Shape(tuple(values[:n]), tuple(values[n:]), length, width, heads, layers, questions))
-            model.p = {k[2:]: z[k].astype(np.float32) for k in z.files if k.startswith("p_")}
-        return model
-
 
 def _norm(x: Array, gain: Array) -> tuple[Array, tuple[Array, Array]]:
     """Every trade's row gets the same size, so that no layer can drown out another."""
@@ -206,16 +190,15 @@ def _norm_back(d: Array, memo: tuple[Array, Array], gain: Array) -> tuple[Array,
 class Adam:
     """Each parameter takes steps of its own size, and big jumps are cut."""
 
-    def __init__(self, params: Mapping[str, Array], lr: float = 3e-3, decay: float = 0.01) -> None:
-        self.lr, self.decay, self.t = lr, decay, 0
+    def __init__(self, params: Mapping[str, Array], decay: float = 0.01) -> None:
+        self.decay, self.t = decay, 0
         self.m = {k: np.zeros_like(v) for k, v in params.items()}
         self.v = {k: np.zeros_like(v) for k, v in params.items()}
 
-    def step(self, params: dict[str, Array], grads: Mapping[str, Array], lr: float | None = None, clip: float = 1.0) -> None:
+    def step(self, params: dict[str, Array], grads: Mapping[str, Array], lr: float) -> None:
         self.t += 1
-        lr = self.lr if lr is None else lr
         length = float(np.sqrt(sum(float((g * g).sum()) for g in grads.values())))
-        cut = min(1.0, clip / (length + 1e-9))
+        cut = min(1.0, 1.0 / (length + 1e-9))
         for k, g in grads.items():
             g = g * cut
             self.m[k] = 0.9 * self.m[k] + 0.1 * g

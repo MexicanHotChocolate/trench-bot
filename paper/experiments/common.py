@@ -9,10 +9,10 @@ from typing import Any
 
 import numpy as np
 
+from radar.events import SLOT_S  # noqa: F401 (the experiments get it from here)
 from radar.train import BLOCKS, SPLIT, Coin, examples, facts, load
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
-SLOT_S = 0.216  # length of a slot in seconds, measured in the recordings
 
 
 def coins() -> tuple[list[Coin], list[Coin]]:
