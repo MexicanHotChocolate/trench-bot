@@ -50,7 +50,7 @@ There are only 43 crashes to learn from, so it's easy to fool yourself. The olde
 
 **The alarm level is a promise.** Take normal coins the model never learned from, write down the highest chance each one ever reached, and put the level above all but 5% of them. Then on average at most 5% of coins like these ever set it off, no matter how often the radar looks and how good the model is (split conformal prediction, `guarantee.py`).
 
-**The bot trains it by itself.** It saves every coin it watched to `data/radar` (on your PC, no addresses). After 40 new crashes it trains a new model and lets both judge the newest coins, which neither has seen. The new one has to win clearly, and then its alarm level is set again.
+**The bot trains it by itself.** It saves every coin it watched to `data/radar` (on your PC, no addresses). After 40 new crashes it trains a new model and lets both judge the newest coins, which neither has seen. Both alarms are set again on those coins, with the same promise. The new one only takes over if it sorts the coins clearly better and also warns of at least as many crashes.
 
 ## How good it is
 

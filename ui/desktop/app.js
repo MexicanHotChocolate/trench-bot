@@ -1357,7 +1357,8 @@ function radarRounds() {
   $("#drawer-title").textContent = "How the radar learns";
   const k = r.learned;
   const score = (v) => (isNum(v) ? num(v, 3) : DASH);
-  return `<p class="muted">Every coin the bot watched to its end becomes an example. After ${num(k.needed)} new crashes it trains a new model, and both judge the newest crashes, which neither has seen. The new one takes over only if it clearly wins.</p>
+  const warns = (x, n) => (x.caught ? `<span class="sub">warns of ${pct(100 * x.caught[n], { signed: false, digits: 0 })}</span>` : "");
+  return `<p class="muted">Every coin the bot watched to its end becomes an example. After ${num(k.needed)} new crashes it trains a new model, and both judge the newest crashes, which neither has seen. The new one takes over only if it clearly wins and also warns of at least as many crashes.</p>
     <h3 class="section-title">The model in use</h3>${kv([
       ["Where it is from", k.own ? "Trained by the bot on this PC" : "Came with the bot"],
       ["Learned from", `${num(k.coins)} coins<span class="faint"> · ${num(k.crashes)} of them crashed</span>`],
@@ -1368,8 +1369,8 @@ function radarRounds() {
     <h3 class="section-title">Rounds of training</h3>${k.last.length ? `${table("rounds", [
       { key: "ts", label: "When", render: (x) => esc(clock(x.ts * 1000)) },
       { key: "crashes", label: "Learned from", num: true, render: (x) => `${num(x.crashes)}<span class="sub">crashes</span>` },
-      { key: "old", label: "Old", num: true, render: (x) => score(x.old) },
-      { key: "new", label: "New", num: true, render: (x) => score(x.new) },
+      { key: "old", label: "Old", num: true, render: (x) => `${score(x.old)}${warns(x, 0)}` },
+      { key: "new", label: "New", num: true, render: (x) => `${score(x.new)}${warns(x, 1)}` },
       { key: "used", label: "Result", render: (x) => (x.used ? `<span class="badge ok">Took over</span>` : `<span class="badge off">Old one stays</span>`) },
     ], k.last, { sortable: false, compact: true })}<p class="faint" style="margin-top:8px">${num(k.rounds)} round${k.rounds === 1 ? "" : "s"} so far, the new model won ${num(k.won)}. Score: 0.5 is guessing, 1 is perfect.</p>`
     : emptyNote("Not trained here yet", `The first round starts by itself after ${num(k.needed)} new crashes.`)}`;

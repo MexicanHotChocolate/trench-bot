@@ -26,7 +26,7 @@ I kept 871 newer coins away from it, and 44 of them crashed. 43 of those came wi
 - **It warns in time.** The alarm rang in 37 of the 44 crashes, typically 59 seconds before. A rule in one line, "the creator bought 16 to 25 SOL", also catches 37, but it's wrong on 11% of the normal coins. The alarm is set so that on average at most 5% of normal coins like the recorded ones ever set it off
 - **That promise only holds while the market stays the same.** Set on a quiet evening and used on a busy morning, 5% became 16%. So the bot sets it again every time it learns
 - **It knows recipes better than people.** The 44 crashes come from groups of wallets that aren't in the training (99% of the wallets are new), but only 7 followed a new recipe (how much, how fast), and of those it caught 2
-- **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one wins on the newest coins. Played through with my recordings, one round took it from 0.917 to 0.935
+- **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one sorts the newest coins clearly better and also warns of at least as many crashes. Played through with my recordings, the new one was better at the first (0.95 against 0.93) but warned of 15 crashes instead of 16, so the old one stayed
 - **It doesn't make money.** Over all coins, leaving at the alarm or staying both lost 7%. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
 
 **What I found out about these crashes** (121 in less than four hours):
@@ -156,7 +156,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-320 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+321 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 

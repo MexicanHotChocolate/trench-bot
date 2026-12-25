@@ -82,6 +82,16 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         (home / "coins_2099.npz").rename(home / "from_the_future.npz")
         check("crash radar: a wrong clock can neither stop it from learning nor make it learn all the time", after_round == crashes and after_coins == crashes)
 
+        real_life, lives = Radar.life, {}
+
+        def quick_life(self: Radar, raw: np.ndarray, every: int = 3) -> tuple[np.ndarray, np.ndarray]:
+            """All models here have the same nets, so each coin is only looked at once, and not after every third trade."""
+            coin = raw.tobytes()
+            if coin not in lives:
+                lives[coin] = real_life(self, raw, 60)
+            return lives[coin]
+
+        Radar.life = quick_life
         real_fit, real_choose = grow.fit, grow.choose
         grow.fit = lambda coins, say, workers, steps: (model.meta, model.nets)  # a new model that is no better
         try:
@@ -90,6 +100,14 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
             grow.fit, grow.choose = real_fit, real_choose
         renewed = Radar.load(home / "weights.npz")
         in_use = Radar.newest(home)
+        (home / grow.HISTORY).unlink()
+        real_duel, real_caught, answers = grow.duel, grow.caught, iter((0.8, 0.7))
+        grow.fit, grow.duel, grow.caught = lambda coins, say, workers, steps: (model.meta, model.nets), lambda *a: (0.90, 0.95, 1.0), lambda *a: next(answers)
+        try:
+            quieter = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)
+        finally:
+            grow.fit, grow.duel, grow.caught = real_fit, real_duel, real_caught
+        check("crash radar: a new model that sorts coins better but warns less often does not take over", quieter["caught"] == [0.8, 0.7] and not quieter["used"] and not Radar.newest(home).own)
         real_stamp, predict.shipped_stamp = predict.shipped_stamp, lambda: "a better model came with an update"
         updated = Radar.newest(home)
         grow.fit, grow.shipped_stamp = lambda coins, say, workers, steps: (model.meta, model.nets), predict.shipped_stamp
@@ -98,6 +116,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
             grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)  # the better model wins its first round here
         finally:
             grow.fit = real_fit
+        Radar.life = real_life
         still_shipped = not Radar.newest(home).own
         predict.shipped_stamp = grow.shipped_stamp = real_stamp
         check("crash radar: that stays so after a round of training that changes nothing", still_shipped)

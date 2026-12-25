@@ -1,7 +1,7 @@
 """The crash radar keeps learning from the coins the bot has watched.  python -m radar.grow
 
 A new model has to earn its place. The newest crashes are kept away from it, then the old and the new one are both judged on exactly those coins. Only a
-clear winner is used, so a bad round rarely makes the radar worse (a new model that is just as good still wins about one time in four). The bot starts this by itself when it has collected enough (trainer/tournament.py).
+clear winner that also warns at least as often is used, so a bad round rarely makes the radar worse (a new model that is just as good still wins about one time in four). The bot starts this by itself when it has collected enough (trainer/tournament.py).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from typing import Any
 import numpy as np
 
 from radar.collect import read
-from radar.guarantee import set_alarm
+from radar.guarantee import rings, set_alarm
 from radar.predict import OWN_WEIGHTS, Radar, shipped_stamp
 from radar.train import BLOCKS, STEPS, Coin, examples, fit, load, ranking, save, unpack
 
@@ -126,6 +126,11 @@ def duel(old: Radar, new: Radar, coins: list[Coin]) -> tuple[float, float, float
     return float(np.mean([ranking(t, a) for t, a, _ in tests])), float(np.mean([ranking(t, b) for t, _, b in tests])), ahead / rounds
 
 
+def caught(radar: Radar, coins: list[Coin]) -> float:
+    """In which share of the crashes its alarm rings before they happen."""
+    return float(rings([radar.life(c["raw"])[1].max(initial=0.0) for c in coins if c["born"] and c["crash"]], radar.alarm).mean())
+
+
 def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, steps: int | None = None, say: Callable[[str], None] = print) -> dict[str, Any] | None:
     """One round. None when there is not enough to learn from yet."""
     fresh = new_crashes(folder)
@@ -143,23 +148,25 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     many = sum(c["crash"] for c in learn_on)
     meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))))
     path = folder / OWN_WEIGHTS
-    old, trial = _load(folder), folder / "trial.npz"
+    in_use, trial = _load(folder), folder / "trial.npz"
     save(trial, meta, nets)
-    new = Radar.load(trial)
+    # Whoever wins, the promise about false alarms is renewed with the newest coins. With the same promise both can be asked who warns more often: a model
+    # can sort coins better and still ring less, and then it must not take over
+    old, new = (Radar(dict(set_alarm(r, judge_on)), r.nets) for r in (in_use, Radar.load(trial)))
     before, after, sure = duel(old, new, judge_on)
-    won = after > before and sure >= SURE
+    warned = [round(caught(r, judge_on), 3) for r in (old, new)]
+    won = after > before and sure >= SURE and warned[1] >= warned[0]
     winner = new if won else old
-    settings = dict(set_alarm(winner, judge_on))  # whoever wins, the promise about false alarms is renewed with the newest coins
-    if not won and not old.own:
-        settings["copied"] = shipped_stamp()
-    save(trial, settings, winner.nets)
+    if not won and not in_use.own:
+        winner.meta["copied"] = shipped_stamp()
+    save(trial, winner.meta, winner.nets)
     won = _swap(trial, path) and won
-    entry = {"ts": int(time.time()), "coins": len(learn_on), "crashes": many, "tested_on": test, "old": round(before, 4), "new": round(after, 4), "sure": round(sure, 2), "used": won,
+    entry = {"ts": int(time.time()), "coins": len(learn_on), "crashes": many, "tested_on": test, "old": round(before, 4), "new": round(after, 4), "sure": round(sure, 2), "caught": warned, "used": won,
              "until": min(int(began), max(c["start"] for c in coins)), "took_s": round(time.time() - began)}
     part = folder / (HISTORY + ".part")
     part.write_text(json.dumps([*history(folder), entry][-500:]), encoding="utf-8")
     part.replace(folder / HISTORY)
-    say(f"On the newest {test} crashes: old {before:.3f}, new {after:.3f}. " + ("The new model takes over." if won else "The old model stays."))
+    say(f"On the newest {test} crashes: old {before:.3f}, new {after:.3f}; the alarm catches {warned[0]:.0%} and {warned[1]:.0%}. " + ("The new model takes over." if won else "The old model stays."))
     return entry
 
 

@@ -1465,7 +1465,7 @@ class TrainerService:
                 logger.exception("Crash radar training failed")
 
     async def _tell_radar(self, r: dict[str, Any]) -> None:
-        title = f"The crash radar {'learned something new' if r['used'] else 'trained, but the old model stays'}: {r['old']:.3f} to {r['new']:.3f} on the newest {r['tested_on']} crashes"
+        title = f"The crash radar {'learned something new' if r['used'] else 'trained, but the old model stays'}: {r['old']:.3f} to {r['new']:.3f} on the newest {r['tested_on']} crashes, and it warns of {r['caught'][1]:.0%} of them instead of {r['caught'][0]:.0%}"
         logger.info("%s", title)
         self.status["radar"] = r
         await self.conn.execute("INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
