@@ -1,5 +1,13 @@
 # Trench Bot
 
+![218 wallets buy a brand new coin. 192 of them turn out to be one person and sell in the same moment](radar/crash.svg)
+
+That's a real coin. 192 of its 218 wallets sold in the same fifth of a second. **A tiny model in this repo gave it a 74% chance of a crash after 40 trades**, and it had never seen that coin.
+
+You can play against it: download [`radar/index.html`](radar/index.html), open it in your browser and guess which crowds are real. The model runs right in the page.
+
+## What this is
+
 A bot that paper trades brand new Solana memecoins and teaches itself which rules work. **It only does fake trades.** There's no code in here that can send a real one.
 
 It watches pump.fun coins live, and 20 bots with different rules decide when to buy and sell. Every night the worst bots get replaced by mixes of the best ones.
@@ -65,6 +73,25 @@ What the bot does now:
 
 So the amount is like a fingerprint. The bot now writes down what every launch would have made, by the exact amount, and one bot only rides amounts that paid in their last launches. On my recording that would have been 12 rides at +139% on average, half of them won. But that's one person on one morning. Since I wrote the 17+ SOL rule down, 7 new launches fit it and 6 of them lost, about -20% on average. **So right now it looks more like luck than like a real edge.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
 
+## The crash radar
+
+People trade with bots here, so I wanted to know if a crowd is real before it's too late. A language model learns to guess the next word. This one learns to guess the next trade, and then which coins one person is about to crash. It's four very small transformers plus one simple formula, 92,308 numbers together. It's written in plain NumPy, no PyTorch, and trains in about a minute and a half on a laptop without a graphics card.
+
+I kept 871 newer coins away from it, and 44 of them crashed:
+
+| After a coin's first 15 trades | Score (0.5 is guessing, 1 is perfect) |
+|---|---|
+| **The radar** | **0.95** |
+| How much the creator bought, nothing else | 0.91 |
+| Random forest on the same coins | 0.90 |
+
+- 39 of the 44 crashes got an alarm, typically 48 seconds before they happened. 46 of 606 other coins got a false one
+- With the same number of false alarms it spots 93% of the crashes after 15 trades. The bot's list of known crash wallets spots 52%, because it only helps when somebody uses the same wallets twice
+- **It doesn't make money.** Someone who was in and left at the alarm made 6% on the crash coins instead of losing 41%, but over all coins it's about the same (-8% and -7%). The coins it warns about even did better for the bot, because whoever crashes a coin pushes it up first. So in the bot it only informs, and `python -m tools.radar_report` shows what its warnings were worth
+- It learned from one morning and was tested on the next hour and one evening. These people change their tricks, so it has to learn again from time to time
+
+How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
+
 ## Try it without any keys
 
 ```
@@ -106,6 +133,7 @@ filters/       rug checks
 execution/     the fake trades
 trainer/       evolution, replays and learning
 brain/         hype scores with a local or cloud AI
+radar/         the crash radar: model, training, data and the game
 ui/            the desktop app
 ```
 
@@ -117,7 +145,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-268 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+277 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
