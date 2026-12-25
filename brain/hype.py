@@ -37,6 +37,7 @@ from ipc.status_file import write_status
 logger = logging.getLogger("trench.brain")
 ROLE = "brain"
 SCORED_TIERS = ("FOCUS", "HOT", "WARM")
+COIN_MEMORY_S = 2 * 3600.0  # coins that never got anywhere are forgotten after this long
 RUGCHECK_URL = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
 
 
@@ -46,6 +47,7 @@ class CoinView:
     symbol: str = ""
     name: str = ""
     tier: str = ""
+    added: float = field(default_factory=time.time)
     dex: dict[str, Any] = field(default_factory=dict)
     last_scored: float = 0.0
     last_score: float | None = None
@@ -134,6 +136,8 @@ class BrainService:
                     coin.symbol = str(body.get("symbol") or coin.symbol)
                     coin.name = str(body.get("name") or coin.name)
                     coin.tier = str(body.get("tier") or coin.tier)
+                    if coin.tier == "DEAD":
+                        del self.coins[mint]
                 elif kind == MsgKind.DEX_SNAPSHOT and mint in self.coins:
                     self.coins[mint].dex = body
                 elif kind == MsgKind.MIGRATION and mint in self.coins:
@@ -204,6 +208,7 @@ class BrainService:
             await asyncio.sleep(10)
             now = time.time()
             self.store.prune()
+            self.coins = {m: c for m, c in self.coins.items() if c.tier in SCORED_TIERS or now - c.added < COIN_MEMORY_S}
             social_on = self.telegram is not None or bool(self.store.by_mint)
             due = [c for c in self.coins.values() if c.tier in SCORED_TIERS and now - c.last_scored >= (30 if c.tier == "FOCUS" else 90)]
             due.sort(key=lambda c: SCORED_TIERS.index(c.tier))

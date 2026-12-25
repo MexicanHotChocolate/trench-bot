@@ -122,7 +122,8 @@ class UniverseConfig:
     max_warm: int = 200
     migrated_track_s: float = 3 * 3600
     dead_after_s: float = 24 * 3600
-    registry_retention_s: float = 48 * 3600
+    dead_retention_s: float = 3600.0  # a dead coin is forgotten after this...
+    registry_retention_s: float = 48 * 3600  # ...and only its address is kept this long, so it is not taken for a new one
     scanner_max_targets: int = 3000
     track_mayhem: bool = False
     dex_publish_interval_s: float = 30.0
@@ -223,6 +224,7 @@ class MarketService:
         self.rpc = rpc
         self.cfg = config or UniverseConfig()
         self.records: dict[Pubkey, TokenRecord] = {}
+        self.forgotten: dict[Pubkey, float] = {}  # dead coins: address -> when it was forgotten
         self.creator_launches: dict[Pubkey, deque[float]] = defaultdict(deque)
         self.tracked_wallets: set[Pubkey] = set()
         self.image_owners: dict[str, set[str]] = defaultdict(set)
@@ -597,6 +599,8 @@ class MarketService:
         """Exact state from the public-RPC band stream; registers coins we had never seen (born before the bot started)."""
         rec = self.records.get(mint)
         if rec is None:
+            if mint in self.forgotten:
+                return
             now = time.time()
             rec = TokenRecord(mint=mint, curve=curve, created_ts=now, creator=decoded.creator, tier_since=now)
             self.records[mint] = rec
@@ -870,15 +874,21 @@ class MarketService:
                         self._event(MsgKind.TIER, {**rec.identity(), "tier": rec.tier.name, "from": rec.tier.name, "progress": round(rec.best_progress(now), 3), "refresh": True})
             if now - last_prune >= 600:
                 last_prune = now
-                cutoff = now - self.cfg.registry_retention_s
-                for mint in [m for m, r in self.records.items() if r.tier == Tier.DEAD and r.created_ts < cutoff and not r.sticky]:
-                    del self.records[mint]
+                self._forget_dead_coins(now)
                 for creator in [c for c, launches in self.creator_launches.items() if not launches or now - launches[-1] > 72 * 3600]:
                     del self.creator_launches[creator]
             self._tier_wake.clear()
             await asyncio.sleep(0.2)  # a coin that cannot be promoted (every place taken) must not keep this loop spinning
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._tier_wake.wait(), timeout=0.8)
+
+    def _forget_dead_coins(self, now: float) -> None:
+        """Some 60,000 coins are launched a day and nearly all of them die at once. This process walks through every coin it remembers several
+        times a second, so it must not remember those."""
+        for mint in [m for m, r in self.records.items() if r.tier == Tier.DEAD and now - r.tier_since > self.cfg.dead_retention_s and not r.sticky]:
+            del self.records[mint]
+            self.forgotten[mint] = now
+        self.forgotten = {m: t for m, t in self.forgotten.items() if now - t < self.cfg.registry_retention_s}
 
     # ------------------------------------------------------------------ commands & audits
 

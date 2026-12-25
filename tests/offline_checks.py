@@ -1308,6 +1308,26 @@ def main() -> int:
           old_ticks == [] and old_events == [] and round(old_svc.records[coin].progress) == 61 and old_svc._woken and old_svc.records[coin].state_exact and old_svc.records[coin].crowd is None)
 
 
+    async def _after_an_hour() -> tuple[set, dict, bool]:
+        """A coin that died two hours ago, one that died just now, a dead one a bot still holds and a living one: who is remembered, and whether the
+        forgotten one comes back as a new coin when its curve moves again."""
+        svc, now = object.__new__(_Market), __import__("time").time()
+        svc.cfg, svc.forgotten, svc.curve_to_mint = _uni.UniverseConfig(), {}, {}
+        names = {n: Pubkey.new_unique() for n in ("old", "fresh", "held", "alive")}
+        svc.records = {k: _uni.TokenRecord(mint=k, curve=k, created_ts=now - 9000, tier=_uni.Tier.COLD if n == "alive" else _uni.Tier.DEAD,
+                                           tier_since=now - (60 if n == "fresh" else 7200), sticky={"pos:x"} if n == "held" else set()) for n, k in names.items()}
+        svc._forget_dead_coins(now)
+        await svc._on_curve_band(names["old"], names["old"], 1, None)  # its curve account moved
+        return {n for n, k in names.items() if k in svc.records}, {n for n, k in names.items() if k in svc.forgotten}, names["old"] in svc.records
+
+    check("long runs: dead coins are forgotten after an hour, except one a bot still holds, and are not taken for new ones later",
+          _aio_guard.run(_after_an_hour()) == ({"fresh", "held", "alive"}, {"old"}, False))
+    from math_engine.worker import MathWorker as _Worker
+
+    helper = object.__new__(_Worker)
+    helper.tokens = {}
+    check("long runs: a coin the bot only heard of by name is forgotten too", __import__("time").time() - helper._token(bytes(32)).last_seen < 5)
+
     def _curve_at(v_sol: float) -> CurveState:
         """A normal coin's curve holding ``v_sol`` virtual SOL."""
         vs, vt = int(v_sol * 1e9), int(32_190_000_000 * 10**15 // int(v_sol * 1e9))

@@ -178,7 +178,7 @@ class MathWorker:
     def _token(self, mint: bytes) -> TokenInfo:
         info = self.tokens.get(mint)
         if info is None:
-            info = TokenInfo(mint=str(Pubkey.from_bytes(mint)))
+            info = TokenInfo(mint=str(Pubkey.from_bytes(mint)), last_seen=time.time())  # without a time it would never be forgotten
             self.tokens[mint] = info
         return info
 
