@@ -40,6 +40,7 @@ class TokenContext:
     created_ts: float = 0.0  # when the coin launched (or was first seen, for coins found late); 0 = unknown
     crowd: Mapping[str, Any] | None = None  # who is behind the coin (streams/crowd.py), None when nobody counted
     launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself
+    operator: Mapping[str, Any] | None = None  # how earlier launches with exactly that amount did (streams/operators.py), None for a new one
 
 
 @dataclass(frozen=True, slots=True)

@@ -454,11 +454,11 @@ class TrainerService:
         await self.conn.commit()
         self._announce_genomes("real-crowd trial")
 
-    LAUNCH_RIDERS = ({"hold_s": 30}, {"hold_s": 40})
+    # one takes every launch with a big creator buy, the other only the creators whose earlier launches paid (streams/operators.py)
+    LAUNCH_RIDERS = ({}, {"min_creator_buy_sol": 5.0, "min_operator_rides": 3})
 
     async def _launch_riders(self) -> None:
-        """The two wallet copiers that traded least get a new job (strategies/launch_ride.py). Only one of them takes each launch, picked at random,
-        so their results compare the two holding times."""
+        """The two wallet copiers that traded least get a new job (strategies/launch_ride.py), each with its own idea of which launches to ride."""
         if await self._kv_get("launch_riders_v1"):
             return
         from strategies.params import default_params
@@ -477,7 +477,7 @@ class TrainerService:
             await self.conn.execute(
                 "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
                 (now * 1000, bot_id, "trial:launch_ride", None, params_json, orjson.dumps(new).decode(),
-                 orjson.dumps({"verdict": f"was {strategy} and hardly ever traded; now rides launches with a big creator buy for {new['hold_s']} s"}).decode()))
+                 orjson.dumps({"verdict": f"was {strategy} and hardly ever traded; now rides launches for {new['hold_s']} s"}).decode()))
             reset_bot_portion(bot_id, "launch rides: fresh portion")
             changed.append(bot_id)
         await self._kv_set("launch_riders_v1", str(now))
@@ -485,8 +485,9 @@ class TrainerService:
             await self.conn.execute(
                 "INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
                 (now * 1000, "trainer", "action", None, None,
-                 f"{' and '.join(changed)} hardly ever found a trade as wallet copiers. They now ride launches: when a creator buys 17+ SOL of the new coin at once, "
-                 "they buy within seconds and sell half a minute later, before the crew behind it dumps.", orjson.dumps({"bots": changed}).decode()))
+                 f"{' and '.join(changed)} hardly ever found a trade as wallet copiers. They now ride launches: they buy within seconds and sell half a minute "
+                 "later, before the crew behind the coin dumps. One rides every launch whose creator buys 17+ SOL at once, the other only creators who always put in "
+                 "the same amount and whose last launches paid.", orjson.dumps({"bots": changed}).decode()))
         await self.conn.commit()
         self._announce_genomes("launch riders")
 
@@ -1107,6 +1108,8 @@ class TrainerService:
         elif kind == MsgKind.MASS_DUMP:
             await self.conn.execute("INSERT OR IGNORE INTO mass_dumps (mint, part, ts, slot, progress, wallets) VALUES (?,?,?,?,?,?)",
                                     (b["mint"], int(b["part"]), b["ts"], b.get("slot"), b.get("progress"), b["wallets"]))
+        elif kind == MsgKind.LAUNCH_RIDE:
+            await self.conn.execute("INSERT OR IGNORE INTO launch_rides (mint, ts, sol, pct) VALUES (?,?,?,?)", (b["mint"], b["ts"], b["sol"], b["pct"]))
         elif kind == MsgKind.DEX_SNAPSHOT and b.get("tier") == "MIGRATED":
             # the price path after graduation: the data for "when to bow out" (BOOST buys, early-buyer dumps)
             await self.conn.execute(
@@ -1412,7 +1415,7 @@ class TrainerService:
                 try:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
-                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9)):
+                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9), ("launch_rides", 30)):
                         await self.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (int(time.time()) - days * 86_400,))
                     await self.refit_rug_model()
                     await self.backup_db()

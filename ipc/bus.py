@@ -43,6 +43,7 @@ class MsgKind(IntEnum):
     TESTED_SALE = 9  # somebody tried out a big sale without sending it (yet)
     MASS_DUMP = 12  # many wallets sold one coin in one block: a crash crew's wallets, in pieces (streams/crowd.py)
     CROWD = 11  # who is behind a coin: how many of its wallets ever sold, its biggest holder (streams/crowd.py)
+    LAUNCH_RIDE = 13  # what riding a launch would have made, by the amount its creator put in (streams/operators.py)
     # math -> *
     SIGNAL = 10
     # commands

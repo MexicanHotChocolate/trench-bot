@@ -43,7 +43,7 @@ CHECK_LABELS = {
     "migrated": "Still on the bonding curve", "mayhem": "Not a Mayhem coin", "progress": "Curve progress (%)",
     "observed": "Watched long enough (s)", "dev_sold": "Creator sold (% of supply)", "in30": "Net buying, last 30 s (SOL)",
     "bs30": "Buy/sell ratio, 30 s", "u60": "Unique buyers, 60 s", "ur60": "Unique-buyer ratio, 60 s", "vel": "Curve speed (%/s)",
-    "crowd": "Real crowd (% of wallets that ever sold)", "crew": "Known crash crew (% of its wallets)", "creator_buy": "Creator's buy in the launch (SOL)", "launch_age": "Seconds since launch", "gate": "Rug filter (risk)", "ai": "AI hype score", "wallets": "Tracked smart wallets buying", "mcap": "Market cap (SOL)", "mentions": "Social posts (Telegram / DEX Screener)", "voices": "Different authors", "source": "Track record of who posted it",
+    "crowd": "Real crowd (% of wallets that ever sold)", "crew": "Known crash crew (% of its wallets)", "creator_buy": "Creator's buy in the launch (SOL)", "launch_age": "Seconds since launch", "operator": "Earlier launches by the same creator amount", "gate": "Rug filter (risk)", "ai": "AI hype score", "wallets": "Tracked smart wallets buying", "mcap": "Market cap (SOL)", "mentions": "Social posts (Telegram / DEX Screener)", "voices": "Different authors", "source": "Track record of who posted it",
     "venue": "Venue supported", "in30_max": "No spike chasing (SOL in 30 s)", "u60_max": "Not too crowded (buyers in 60 s)",
     "observed_max": "Not a stale coin (s watched)", "vel_max": "Not parabolic (%/s)", "p_win": "Learned win odds", "hype": "Hype score (0-10)", "p_dump": "Dump risk (learned)", "market": "Market, last 2 h (avg result %)", "quiet": "Quiet hours (UTC)", "dev_record": "Dev's record (worst devs)", "age": "Coin age (s since launch)", "creator": "Creator's earlier launches",
 }
@@ -1292,7 +1292,8 @@ class DesktopApi:
                 return (f"Buys coins with {p['min_mentions']}+ social posts from {p['min_voices']}+ voices at {p['entry_progress_min']:.0f}–"
                         f"{p['entry_progress_max']:.0f}% of the curve when buying is real; stop {p['stop_loss_pct']:.0f}%")
             if strategy == "launch_ride":
-                return f"Rides launches whose creator buys {p['min_creator_buy_sol']:.0f}+ SOL at once: in within {p['max_launch_age_s']:.0f} s, out {p['hold_s']:.0f} s later"
+                who = f" and the same amount paid in {p['min_operator_rides']:.0f}+ earlier launches" if p.get("min_operator_rides") else ""
+                return f"Rides launches whose creator buys {p['min_creator_buy_sol']:.0f}+ SOL at once{who}: in within {p['max_launch_age_s']:.0f} s, out {p['hold_s']:.0f} s later"
             if strategy == "second_leg":
                 return f"Buys {p['pullback_min_pct']:.0f}–{p['pullback_max_pct']:.0f}% pullbacks after graduation; stop {p['stop_loss_pct']:.0f}%"
             if strategy == "cex_momentum":

@@ -57,7 +57,12 @@ What the bot does now:
 - **Its practice runs are as hard as real life.** The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
 - **Selling works.** Sales used to fail because the bot compared them to an old price
 
-**The one thing that looked good: launch rides.** Sometimes the creator buys 17+ SOL of their own coin in the launch itself. In my recording the price of those coins ran for about half a minute before it crashed. Buying in the first second and selling 30 seconds later made 15% a ride on average (170 launches, 36% won). But that's on the launches I found it on, most of the profit came from one creator who always puts in 20 SOL, and on Christmas Eve there wasn't a single launch like that. So I don't know if it's real. Two bots try it with small bets, and "bets small until it has proof" decides.
+**The one thing that looked good: launch rides.** Sometimes a creator buys a lot of their own coin in the launch itself. The price runs for about half a minute, then it crashes. I tested buying about a second after the launch and selling 30 seconds later:
+
+- When the creator put in 17+ SOL, that made 15% a ride on average (170 launches, 36% won)
+- But nearly all of it came from one person who put in exactly 19.98 SOL every time. 7 of their 13 coins went up more than 4x in half a minute. People who always used 9.00 or 14.81 SOL lost every time
+
+So the amount is like a fingerprint. The bot now writes down what every launch would have made, by the exact amount, and one bot only rides amounts that paid in their last launches. On my recording that would have been 12 rides at +139% on average, half of them won. It's still one person on one morning, and on Christmas Eve they weren't there. **I don't know if it's real.** Two bots try it with small bets, and `python -m tools.ride_report` shows how it goes.
 
 ## Try it without any keys
 
@@ -111,7 +116,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-247 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+252 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 

@@ -85,6 +85,7 @@ class TokenInfo:
     creator: str = ""
     is_mayhem: bool = False
     launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself
+    operator: dict[str, Any] | None = None  # how earlier launches with that amount did
     tier: str = ""
     audit: dict[str, Any] | None = None
     crowd: dict[str, Any] | None = None  # who is behind it (streams/crowd.py)
@@ -259,7 +260,7 @@ class MathWorker:
                 info.is_mayhem = info.is_mayhem or bool(body.get("mayhem"))
                 info.tier = str(body.get("tier", info.tier or "COLD"))
                 if kind == MsgKind.NEW_TOKEN and float(body.get("launch_sol") or 0.0) > 0.0:
-                    info.launch_sol = float(body["launch_sol"])
+                    info.launch_sol, info.operator = float(body["launch_sol"]), body.get("operator")
                     info.dirty = self._hurry = True  # a launch ride has seconds: do not wait for the next round
                 if info.creator and not info.features.creator:
                     info.features.creator = bytes(Pubkey.from_string(info.creator))
@@ -388,6 +389,7 @@ class MathWorker:
             created_ts=float(info.created_ts or 0.0),
             crowd=info.crowd,
             launch_sol=info.launch_sol,
+            operator=info.operator,
             ai_score=info.ai_score,
             social=info.social,
             is_mayhem=info.is_mayhem,

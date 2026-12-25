@@ -62,6 +62,7 @@ from streams.crowd import CREW_MEMORY_S, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
 from streams.helius_processed_ws import HeliusStream, SparedStream
+from streams.operators import MEMORY_S as RIDES_MEMORY_S, Operators
 from streams.pumpportal_ws import PumpPortalStream
 
 logger = logging.getLogger("trench.universe")
@@ -163,6 +164,7 @@ class TokenRecord:
     uri: str = ""
     dev_initial_tokens: int = 0
     launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself (only known from the chain)
+    operator: dict[str, Any] | None = None  # how earlier launches with that amount did (streams/operators.py)
     token_program: str = ""
     is_mayhem: bool = False
     sol_paired: bool = True
@@ -253,6 +255,7 @@ class MarketService:
         self._seen_sigs: OrderedDict[str, None] = OrderedDict()
         self._followed: set[Pubkey] = set()
         self.crews = Crews()
+        self.operators = Operators()
         self._dump_times: deque[float] = deque(maxlen=200)
         self._watching_since = time.time()
         self._tier_wake = asyncio.Event()  # a coin just took off: do not wait for the next round of tiers
@@ -285,10 +288,13 @@ class MarketService:
             ).fetchall()
             crews = conn.execute("SELECT wallets, part, ts FROM mass_dumps WHERE ts >= ? ORDER BY ts", (now - CREW_MEMORY_S,)).fetchall() if conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'mass_dumps'").fetchone() else []
+            rides = conn.execute("SELECT sol, pct, ts FROM launch_rides WHERE ts >= ? ORDER BY ts", (now - RIDES_MEMORY_S,)).fetchall() if conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE name = 'launch_rides'").fetchone() else []
         finally:
             conn.close()
         logger.info("Remembered %d wallets from earlier mass dumps", self.crews.restore(r[0] for r in crews))
         self._dump_times.extend(float(r[2]) for r in crews if r[1] == 0)
+        logger.info("Remembered what %d earlier launches made", self.operators.restore((r[0], r[1], r[2]) for r in rides))
         restored = 0
         for row in rows:
             try:
@@ -364,13 +370,12 @@ class MarketService:
         ticks = [t for t in ticks if t.mint == mint]
         owner = body.get("creator") or creator  # a launch paid by somebody else says nothing about its creator
         paid = sum(t.sol_amount for t in ticks if t.is_buy and t.is_sol_paired and t.user == owner) / 1e9
-        rec = self.records.get(mint)
+        rec, now = self.records.get(mint), time.time()
         if rec is None:
-            now = time.time()
             mayhem, sol_paired = bool(body.get("is_mayhem_mode")), body.get("quote_mint", DEFAULT_PUBKEY) == DEFAULT_PUBKEY
             rec = TokenRecord(mint=mint, curve=body["bonding_curve"], created_ts=now, creator=creator, name=str(body.get("name", "")), symbol=str(body.get("symbol", "")),
                               uri=str(body.get("uri", "")), dev_initial_tokens=sum(t.token_amount for t in ticks if t.is_buy and t.user == creator),
-                              launch_sol=paid, token_program=str(body.get("token_program") or ""), is_mayhem=mayhem, sol_paired=sol_paired, tier_since=now, born_sig=signature)
+                              launch_sol=paid, operator=self.operators.record(paid, now), token_program=str(body.get("token_program") or ""), is_mayhem=mayhem, sol_paired=sol_paired, tier_since=now, born_sig=signature)
             supply, tokens = int(body["token_total_supply"]), int(body["virtual_token_reserves"])
             state = ticks[-1].after if ticks else CurveState(tokens, int(body["virtual_sol_reserves"]), int(body["real_token_reserves"]), 0, supply, False, mayhem)
             await self._register(rec, state, signature, slot=slot, source=SRC_HELIUS_LOGS, announced=0)
@@ -378,12 +383,16 @@ class MarketService:
             return  # the other connection was faster, or nobody follows it
         else:  # PumpPortal was faster: its word about the creator's buy makes way for the trade itself
             rec.born_sig, rec.launch_sol, rec.token_program = signature, paid, str(body.get("token_program") or "")
+            rec.operator = self.operators.record(paid, now)
             rec.crowd.complete_birth()
             if paid > 0:
-                self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90]})
+                self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90], "operator": rec.operator})
         if rec.following:
             rec.crowd.born_slot = slot
             if ticks:
+                after = ticks[-1].after
+                if not after.complete:
+                    self.operators.launched(mint, paid, slot, after.virtual_sol_reserves / max(1, after.virtual_token_reserves), now)
                 await self._on_trades(ticks, slot, signature, "")
 
     async def _register(self, rec: TokenRecord, state: CurveState | None, signature: str, *, slot: int, source: int, announced: int) -> None:
@@ -399,7 +408,7 @@ class MarketService:
             launches.append(rec.created_ts)
             while launches and rec.created_ts - launches[0] > 72 * 3600:
                 launches.popleft()
-        self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90],
+        self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90], "operator": rec.operator,
                                         "creator_launches_72h": len(self.creator_launches[rec.creator]) if rec.creator else 0})
         if rec.tier != Tier.DEAD and rec.sol_paired:
             await self._follow(rec, announced)
@@ -523,6 +532,9 @@ class MarketService:
             self._event(MsgKind.MASS_DUMP, {"mint": str(rec.mint), "part": n, "ts": round(time.time(), 3), "slot": block,
                                             "progress": round(rec.progress, 2), "wallets": part})
         logger.info("MASS DUMP %s: %d wallets sold in one block; %d such wallets known now", str(rec.mint)[:8], len(wallets), len(self.crews))
+
+    def _ride_over(self, mint: Pubkey, sol: float, pct: float) -> None:
+        self._event(MsgKind.LAUNCH_RIDE, {"mint": str(mint), "ts": round(time.time(), 1), "sol": round(sol, 2), "pct": pct})
 
     def _send_crowd(self, rec: TokenRecord, now: float) -> None:
         if rec.crowd is None or not rec.crowd_changed or rec.progress < self.cfg.crowd_from_pct or now - rec.crowd_sent < self.cfg.crowd_every_s:
@@ -658,6 +670,11 @@ class MarketService:
                 rec.progress = progress_pct(tick.after)
             rec.last_trade_ts = time.time()
             self.slot = max(self.slot, slot)
+            if tick.mint in self.operators.open and signature != rec.born_sig:
+                made = self.operators.traded(tick.mint, slot, tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), rec.last_trade_ts,
+                                             complete=tick.after.complete)
+                if made is not None:
+                    self._ride_over(tick.mint, rec.launch_sol, made)
             if rec.crowd is not None:
                 launch = signature == rec.born_sig != ""
                 rec.first_sig = rec.first_sig or ("" if launch else signature)
@@ -857,6 +874,8 @@ class MarketService:
             for mint, tier in desired.items():
                 await self._set_tier(self.records[mint], tier)
             await self._drop_dead_coins(now)
+            for mint, sol, pct in self.operators.due(now):
+                self._ride_over(mint, sol, pct)
             for mint in self._followed:
                 rec = self.records[mint]
                 if rec.crowd is not None and rec.crowd.block_sellers and self.slot > rec.crowd.block + 8:  # nobody traded after the dump

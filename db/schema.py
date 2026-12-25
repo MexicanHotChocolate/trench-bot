@@ -487,8 +487,18 @@ CREATE TABLE IF NOT EXISTS mass_dumps (
 CREATE INDEX IF NOT EXISTS ix_mass_dumps_ts ON mass_dumps (ts);
 """
 
+SCHEMA_V14 = """
+CREATE TABLE IF NOT EXISTS launch_rides (          -- what riding each launch would have made (streams/operators.py)
+    mint      TEXT PRIMARY KEY,
+    ts        REAL NOT NULL,
+    sol       REAL NOT NULL,                     -- the creator's buy in the launch, to the cent: the operator's fingerprint
+    pct       REAL NOT NULL                      -- result in %, fees paid
+);
+CREATE INDEX IF NOT EXISTS ix_launch_rides_ts ON launch_rides (ts);
+"""
+
 MIGRATIONS: dict[int, str] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8, 9: SCHEMA_V9,
-                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12, 13: SCHEMA_V13}
+                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12, 13: SCHEMA_V13, 14: SCHEMA_V14}
 LATEST_VERSION = max(MIGRATIONS)
 
 

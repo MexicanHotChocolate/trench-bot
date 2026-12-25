@@ -189,7 +189,9 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
     # Found on every normal launch of 2026-12-23 (strategies/launch_ride.py). The average ride keeps rising for 30-45 s; a stop under -30% only
     # throws winners away, so by default there is none.
     "launch_ride": (
-        _p("min_creator_buy_sol", 17.0, 10.0, 60.0),  # the creator's own buy in the launch transaction
+        _p("min_creator_buy_sol", 17.0, 5.0, 60.0),  # the creator's own buy in the launch transaction
+        _p("min_operator_rides", 0, 0, 10, "int", sigma=0.0),  # the same amount must have been seen in this many earlier launches (0 = not checked)...
+        _p("min_operator_mean_pct", 20.0, 0.0, 200.0),  # ...and riding the last ten of them must have made this much on average
         _p("max_launch_age_s", 4.0, 1.0, 10.0, sigma=0.0),  # too late is too late
         _p("hold_s", 30, 15, 60, "int"),
         _p("stop_loss_pct", 95.0, 30.0, 95.0),

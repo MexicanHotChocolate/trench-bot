@@ -74,7 +74,8 @@ def describe_rules(strategy: str, p: dict[str, Any]) -> str:
             return (f"buys when {int(p['min_wallets'])}+ tracked smart wallets buy within {int(p['window_s'])} s and the chart agrees; "
                     f"take profit +{float(p['tp1_pct']):.0f}%, stop {float(p['stop_loss_pct']):.0f}%")
         if strategy == "launch_ride":
-            return (f"buys within {float(p['max_launch_age_s']):.0f} s of a launch whose creator bought {float(p['min_creator_buy_sol']):.0f}+ SOL in it, "
+            who = f" and whose amount paid in {int(p['min_operator_rides'])}+ earlier launches" if int(p.get("min_operator_rides", 0) or 0) > 0 else ""
+            return (f"buys within {float(p['max_launch_age_s']):.0f} s of a launch whose creator bought {float(p['min_creator_buy_sol']):.0f}+ SOL in it{who}, "
                     f"sells {int(p['hold_s'])} s later, before the crew behind it does")
         if strategy == "social_scout":
             return (f"buys coins posted {int(p['min_mentions'])}+ times on Telegram / DEX Screener at {float(p['entry_progress_min']):.0f}-"

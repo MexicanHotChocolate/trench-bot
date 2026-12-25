@@ -220,6 +220,7 @@ def main() -> int:
     from strategies.launch_ride import LaunchRide
 
     ride, ride_params = LaunchRide(), default_params("launch_ride")
+    picky_params = {**ride_params, "min_creator_buy_sol": 5.0, "min_operator_rides": 3}
     scout = SocialScout()
     scout_params = {**default_params("social_scout"), "min_hype": 3.0, "max_p_dump": 0.3}
     bad_gate = dc_replace(good, passed=False, reasons=("unaudited",))
@@ -239,12 +240,18 @@ def main() -> int:
         mismatches += (summarize(explain_entry("final_stretch", c3, params))[2] is None) != (fs.entry(c3, params) is not None)
         c4 = dc_replace(c2, launch_sol=rng_parity.choice([0.0, 5.0, 16.9, 17.0, 40.0]), created_ts=rng_parity.choice([0.0, c2.now - rng_parity.uniform(0, 9)]))
         mismatches += (summarize(explain_entry("launch_ride", c4, ride_params))[2] is None) != (ride.entry(c4, ride_params) is not None)
+        c5 = dc_replace(c4, operator=rng_parity.choice([None, {"rides": rng_parity.randint(1, 6), "mean": rng_parity.uniform(-40, 80), "won": 1}]))
+        mismatches += (summarize(explain_entry("launch_ride", c5, picky_params))[2] is None) != (ride.entry(c5, picky_params) is not None)
     check("Thinking-view explanations match the real entry rules (6000 random cases)", mismatches == 0)
     born = dc_replace(ctx, launch_sol=18.0, created_ts=ctx.now - 1.5, gate=bad_gate, audit=None)
     check("launch ride: buys seconds after a launch whose creator bought 17+ SOL, without waiting for any rug check",
           ride.entry(born, ride_params) is not None and ride.entry(dc_replace(born, launch_sol=16.0), ride_params) is None
           and ride.entry(dc_replace(born, created_ts=ctx.now - 6.0), ride_params) is None and ride.entry(dc_replace(born, is_mayhem=True), ride_params) is None
           and ride.entry(dc_replace(born, launch_sol=85.0, snap=dc_replace(hot, progress=100.0)), ride_params) is None)
+    small = dc_replace(born, launch_sol=9.88)
+    check("launch ride: the picky rider only follows amounts whose last launches paid",
+          [ride.entry(dc_replace(small, operator=o), picky_params) is not None for o in (None, {"rides": 2, "mean": 90.0}, {"rides": 3, "mean": 19.0}, {"rides": 3, "mean": 25.0})]
+          == [False, False, False, True])
     riding = PositionView("Bot_14", "m", "launch_ride", ctx.now - 29.0, 40.0, 100_000_000, 10**12, 10**12, 0, 60_000_000, 130_000_000, 0)
     check("launch ride: it leaves on the clock, up or down, and right away when the coin graduates",
           ride.exit(riding, born, ride_params) is None and ride.exit(dc_replace(riding, opened_ts=ctx.now - 30.0), born, ride_params).reason == "ride_over"
@@ -507,7 +514,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp_trial:
         ride_rules, ride_portions, ride_changes, _notes = _aio_trial.run(_run_trial(Path(tmp_trial) / "t.sqlite3", riders=True))
     check("launch ride: an idle wallet copier gets the job, once, with rules it can really use",
-          ride_rules["Bot_07"]["hold_s"] == 30 and ride_rules["Bot_07"]["min_creator_buy_sol"] == 17.0 and "stop_loss_pct" in ride_rules["Bot_07"]
+          ride_rules["Bot_07"]["hold_s"] == 30 and ride_rules["Bot_07"]["min_creator_buy_sol"] == 17.0 and ride_rules["Bot_07"]["min_operator_rides"] == 0 and "stop_loss_pct" in ride_rules["Bot_07"]
           and ride_portions == ["Bot_02", "Bot_04", "Bot_06", "Bot_07"] and ride_changes == 4 and "hold_s" not in ride_rules["Bot_01"])
     from trainer import dump_model as _crowd_dm
 
@@ -1186,13 +1193,14 @@ def main() -> int:
     from chain.pump_state import TradeTick as _TradeTick
     from streams import universe as _uni
     from streams.helius_processed_ws import SparedStream as _Spared
+    from streams.operators import Operators as _Operators
 
     def _follow_coin(trades: list[tuple[int, bool, float]], *, announce: bool = True, found_late: bool = False) -> tuple[object, list, list[tuple[object, dict]]]:
         """A coin's life through the market process: announced, then (wallet, buys?, SOL) trades. (service, ticks sent on, events)"""
         ticks, events = [], []
         svc = object.__new__(_Market)
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
-        svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
+        svc.crews, svc._dump_times, svc._watching_since, svc.operators = _Crews(), __import__("collections").deque(), 0.0, _Operators()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc.jobs = _NS(start=lambda job: job.close())
@@ -1254,7 +1262,7 @@ def main() -> int:
         news, jobs = [], []
         svc = object.__new__(_Market)
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
-        svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
+        svc.crews, svc._dump_times, svc._watching_since, svc.operators = _Crews(), __import__("collections").deque(), 0.0, _Operators()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus, svc._event = _NS(ticks=_NS(publish=lambda _t: None)), lambda kind, body: news.append(body) if kind == _Kind.NEW_TOKEN else None
         svc.jobs = _NS(start=lambda job: (jobs.append(job.__name__), job.close()))
@@ -1378,7 +1386,7 @@ def main() -> int:
 
         svc, said = object.__new__(_Market), []
         svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
-        svc._dump_times, svc._watching_since = __import__("collections").deque(), 0.0
+        svc._dump_times, svc._watching_since, svc.operators = __import__("collections").deque(), 0.0, _Operators()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
         svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
         svc.jobs, svc.public_logs = _NS(start=lambda job: job.close()), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
@@ -1397,7 +1405,7 @@ def main() -> int:
             await conn.close()
         fresh = object.__new__(_Market)
         fresh.settings, fresh.cfg, fresh.crews, fresh.records, fresh.creator_launches = _NS(db_path=path), _uni.UniverseConfig(), _Crews(), {}, _defaultdict(list)
-        fresh._dump_times = __import__("collections").deque()
+        fresh._dump_times, fresh.operators = __import__("collections").deque(), _Operators()
         fresh.restore_registry()
         return dumps, len(fresh.crews), svc.records[coin].crowd.read()["crew_pct"]
 
@@ -1474,6 +1482,31 @@ def main() -> int:
     left -= 30_000_000 * 10**6
     holed.on_trade(_wallet(50), True, 5_000_000 * 10**6, left, slot=60)
     check("whole market: a small hole is forgiven, a big one is not", holed.read()["missed_pct"] == 3.5 and holed.read()["born"] is False)
+
+    def _timed(prices: list[tuple[int, float, float]], *, complete: bool = False) -> tuple[float | None, dict | None]:
+        """A launch at block 100 for 19.984 SOL at price 1.0, then (block, seconds after the launch, price) trades: (the ride's result, the record)."""
+        ops, made, one = _Operators(), None, Pubkey.new_unique()
+        ops.launched(one, 19.984, 100, 1.0, 0.0)
+        for n, (block, at, price) in enumerate(prices):
+            made = ops.traded(one, block, price, at, complete=complete and n == len(prices) - 1) if made is None else made
+        for _coin, _sol, pct in ops.due(100.0) + ops.due(200.0):
+            made = pct
+        return made, ops.record(19.98, 200.0)
+
+    timed_run, timed_quiet, timed_full = _timed([(103, 0.5, 1.2), (109, 2.0, 1.5), (180, 20.0, 5.0), (260, 33.0, 0.4)]), _timed([(103, 0.5, 1.2)]), _timed([(103, 0.5, 1.0), (109, 2.0, 1.5), (150, 9.0, 10.0)], complete=True)
+    check("fingerprints: a ride is in at the price after the first blocks and out at the last price before its half minute is over, fees paid",
+          timed_run[0] == round(100 * (5.0 / 1.2 * 0.9875**2 - 1), 1) and timed_run[1] == {"rides": 1, "mean": timed_run[0], "won": 1})
+    check("fingerprints: a launch nobody trades costs the fees, and one that graduates pays what the exchange gives",
+          timed_quiet[0] == -2.5 and timed_full[0] == round(100 * (10.0 * 0.92 * 0.9875**2 - 1), 1) and _timed([(102, 0.3, 9.0)], complete=True) == (None, None))
+    ledger_of_rides = _Operators()
+    ledger_of_rides.restore([(9.0, -40.0, 1000.0), (19.98, 300.0, 1000.0)] + [(19.98, -10.0, 2000.0 + n) for n in range(10)])
+    check("fingerprints: amounts are told apart to the cent, only the last ten rides count, and nothing older than a week",
+          ledger_of_rides.record(19.98, 3000.0) == {"rides": 10, "mean": -10.0, "won": 0} and ledger_of_rides.record(9.0, 3000.0)["rides"] == 1
+          and ledger_of_rides.record(9.01, 3000.0) is None and ledger_of_rides.record(9.0, 1000.0 + 8 * 86_400) is None)
+    from tools.ride_report import by_amount as _by_amount
+
+    check("ride report: amounts are sorted by what they paid, and rare ones left out",
+          [(s, len(r)) for s, r, _t in _by_amount([(1.0, 9.0, -40.0), (2.0, 19.98, 300.0), (3.0, 9.0, -40.0), (4.0, 19.98, -60.0), (5.0, 7.0, 900.0)], 2)] == [(19.98, 2), (9.0, 2)])
 
     from filters.anti_rug_ml import GateThresholds as _Limits
     from strategies.params import clamp_params as _clamped
