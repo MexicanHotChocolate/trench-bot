@@ -1213,6 +1213,20 @@ def main() -> int:
 
     _aio_guard.run(_feed_messages(None))
     check("live feed: a sale somebody only tested (never sent) is not taken for a real one", _DRY_RUN == "1" * 64 and heard == [("RealSale", 30 * 10**12)])
+    apps_heard: list[int] = []
+
+    async def _which_app() -> None:
+        async def _note(ticks, _slot, _signature, _key) -> None:
+            apps_heard.extend(t.app for t in ticks)
+
+        stream = _Stream("wss://unused", None, name="test", on_curve=None, on_trades=_note)
+        for program in ("GMgnVFR8Jb39LoXsEVzb3DvBy3ywCmdmJquHUy1Lrkqb", None):
+            message = _trade_message("RealSale", (whale, 30 * 10**12))
+            message["value"]["logs"] = ([f"Program {program} invoke [1]"] if program else []) + [line for line in message["value"]["logs"] if line.startswith("Program data")]
+            await stream._handle_logs("logs:x", message)
+
+    _aio_guard.run(_which_app())
+    check("live feed: every trade says which trading program it went through", apps_heard == [4, 0])
     market_stub = _NS(records={coin: _NS(progress=80.0)}, _event=lambda kind, body: warned.append((kind, body)))
     _aio_guard.run(_feed_messages(lambda *message: _Market._on_tested_trades(market_stub, *message)))
     check("tested sales: a big one is passed on as a warning; a buy-and-sell check, a tiny one and a real sale are not",

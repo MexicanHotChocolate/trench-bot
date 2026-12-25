@@ -18,8 +18,8 @@ from radar.watch import MOST, Watch
 logger = logging.getLogger("trench.radar")
 LEAST = 8  # trades before the end: with fewer there is nothing to learn
 PER_FILE = 150  # coins
-FILE_S = 1800.0  # a file is written at least this often, so little is lost when the bot stops
-KEEP_FILES = 600  # the newest ones, about 100 MB
+FILE_S = 600.0  # a file is written at least this often, so little is lost when the bot stops
+KEEP_FILES = 2000  # the newest ones: two weeks, about 300 MB
 
 
 class Collector:
