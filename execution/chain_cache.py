@@ -100,13 +100,21 @@ class ChainCache:
             if path.exists() and sidecar.exists() and time.time() - path.stat().st_mtime < 6 * 3600:
                 self.elfs[program_id] = path.read_bytes()
                 continue
-            _, program = await self._rpc.get_account(program_id, subsystem="misc", commitment="confirmed")
-            if program is None:
-                raise RuntimeError(f"program {program_id} not found")
-            _, programdata = await self._rpc.get_account(programdata_address(program.data), subsystem="misc", commitment="confirmed")
-            if programdata is None:
-                raise RuntimeError(f"programdata for {program_id} not found")
-            elf = elf_from_programdata(programdata.data)
+            try:
+                _, program = await self._rpc.get_account(program_id, subsystem="misc", commitment="confirmed")
+                if program is None:
+                    raise RuntimeError(f"program {program_id} not found")
+                _, programdata = await self._rpc.get_account(programdata_address(program.data), subsystem="misc", commitment="confirmed")
+                if programdata is None:
+                    raise RuntimeError(f"programdata for {program_id} not found")
+                elf = elf_from_programdata(programdata.data)
+            except Exception as exc:
+                if not (path.exists() and sidecar.exists()):
+                    raise
+                # ten minutes later check_program_upgrades compares it with the chain anyway
+                logger.warning("Program %s could not be fetched (%s): using the copy from last time.", program_id, type(exc).__name__)
+                self.elfs[program_id] = path.read_bytes()
+                continue
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(elf)
             sidecar.write_text(str(int.from_bytes(programdata.data[4:12], "little")), encoding="utf-8")

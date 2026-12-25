@@ -112,6 +112,7 @@ TIER_RANK = {"star": 0, "normal": 1, "weak": 2, "drainer": 3}
 PUMP_SUPPLY = 1_000_000_000 * 10**6
 HOLDER_ALARM_EVERY_S = 90.0  # how often an open position's coin is re-checked while it is on the curve
 HOLDER_POLL_FLOOR = 1500.0  # holder checks stop when fewer poll credits than this are left today (the curve poller comes first)
+START_RETRY_S = 5.0  # the first wait when the chain cannot be reached at the start
 HOLDER_REFUSED_AFTER = 2  # holder reads refused in a row before the engine stops asking...
 HOLDER_REFUSED_S = 600.0  # ...for this long: the free public server never answers this request, and asking cost up to 2 s before every buy
 
@@ -218,9 +219,7 @@ class TradingEngine:
 
     async def start(self) -> None:
         self.bus.counters.claim(ROLE)
-        await self.cache.refresh_static(force=True)
-        elfs = await self.cache.load_programs()
-        fork = CurveForkSimulator(elfs)
+        fork = CurveForkSimulator(await self._first_contact())
         self.paper = SimulatedBackend(self.settings, self.rpc, self.wallet, self.cache, self.blockhash, fork, self.landing)
         self._load_bots()
         self._restore_positions()
@@ -237,6 +236,27 @@ class TradingEngine:
         logger.info("Engine ready: %d bots, %d open positions restored, paper buys via %s, burner %s",
                     len(self.bots), len(self.positions),
                     "signed mainnet simulation" if self.paper.mainnet_buys else "LiteSVM fork (no SOL needed)", self.wallet.pubkey())
+
+    async def _first_contact(self) -> dict[Pubkey, bytes]:
+        """Fees and program code from the chain, some 40 MB on the very first start. Without internet, or with a very slow one, this used to crash the
+        engine again and again until the supervisor gave up on it for half an hour. Now it waits and says so."""
+        async def alive() -> None:
+            while True:  # a slow download is not a hung process
+                self.bus.counters.heartbeat(ROLE)
+                await asyncio.sleep(5.0)
+
+        beating, wait = asyncio.create_task(alive()), START_RETRY_S
+        try:
+            while True:
+                try:
+                    await self.cache.refresh_static(force=True)
+                    return await self.cache.load_programs()
+                except Exception as exc:
+                    logger.warning("The Solana server does not answer (%s). No trades until it does; trying again in %.0f s.", type(exc).__name__, wait)
+                    await asyncio.sleep(wait)
+                    wait = min(60.0, wait * 2)
+        finally:
+            beating.cancel()
 
     def _db_rows(self, sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
         if not self.settings.db_path.exists():

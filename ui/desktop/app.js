@@ -676,7 +676,7 @@ function renderThinking() {
     { key: "detail", label: "What's in the way", cls: "reason", render: (e) => `<span title="${esc(e.detail)}">${esc(e.detail || DASH)}</span>` },
   ], r.closest, { sortable: false, rowAttrs: (e) => rowOpen("decision", e.id) })
     : emptyNote(running ? "Nothing close yet" : "The bot is not running",
-      running ? "Coins show up here once they pass 50% of their bonding curve. The band stream finds them within seconds; checks repeat every 30 seconds while they stay interesting."
+      running ? "Coins show up here once they pass 50% of their bonding curve. The bot hears every trade, so that takes seconds; checks repeat every 30 seconds while they stay interesting."
         : "Start it from the sidebar. Every coin that gets near a trade will be checked here against all twenty bots."));
   const events = r.events || [];
   put($("#thinking-feed"), events.length ? events.slice(0, 200).map((e) => {
@@ -1242,11 +1242,12 @@ function renderHealth() {
   const conn = (ok, stalls) => (running ? `${ok ? "Connected" : `<span class="warn">Reconnecting</span>`}${stalls ? `<span class="faint"> · ${num(stalls)} stall${stalls > 1 ? "s" : ""} recovered</span>` : ""}` : DASH);
   const feeds = kv([
     ["PumpPortal stream", conn(m.pumpportal_connected, m.pumpportal_stalls)],
-    ["Helius stream", conn(m.helius_connected, m.helius_stalls)],
-    ["Curve band stream", running ? `${m.band_connected ? "Connected" : `<span class="warn">Reconnecting</span>`}<span class="faint"> · ${num(m.band_discovered || 0)} coins found, free public RPC</span>` : DASH],
+    ["All of pump.fun", running ? `${conn(m.public_logs_connected, m.public_logs_stalls)}<span class="faint"> · free, ${num((m.public_logs_mb || 0) / 1000, 2)} GB so far</span>` : DASH],
+    ["Behind the chain", running && isNum(m.behind_s) ? `${num(m.behind_s, 1)} s${m.behind_s >= 5 ? `<span class="warn"> · no new trades until it catches up</span>` : ""}${m.market_rests ? `<span class="warn"> · your internet is too slow, the big feed rests</span>` : ""}` : DASH],
+    ["Helius stream", running && m.has_key === false ? `<span class="faint">Not used, no key</span>` : conn(m.helius_connected, m.helius_stalls)],
     ["RPC failovers", running ? `${num((m.rpc_failovers || 0) + (e.rpc_failovers || 0))}<span class="faint"> to the public RPC</span>` : DASH],
     ["Curve poll interval", isNum(m.poll_interval_s) ? `${m.poll_interval_s}s` : DASH],
-    ["Coins followed from birth", isNum(m.followed) ? `${num(m.followed)}<span class="faint"> · free, two connections</span>` : DASH],
+    ["Coins followed from birth", isNum(m.followed) ? `${num(m.followed)}${m.discovered ? `<span class="faint"> · ${num(m.discovered)} older ones found</span>` : ""}` : DASH],
     ["Known crash wallets", isNum(m.crew_wallets) ? `${num(m.crew_wallets)}${m.crews_known === false ? `<span class="warn"> · still learning, no buys yet</span>` : ""}` : DASH],
     ["Audit queue", isNum(m.audit_queue) ? num(m.audit_queue) : DASH],
     ["Latest slot", isNum(m.slot) ? num(m.slot) : DASH],
@@ -1733,6 +1734,7 @@ function renderCompete() {
 
 const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
+  ["Internet", ["whole_market"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
   ["Rug guard", ["fake_crowd_guard", "crash_crew_guard", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
   ["Team rules", ["prove_first", "one_bot_per_signal", "stars_first", "bench_enabled"]],

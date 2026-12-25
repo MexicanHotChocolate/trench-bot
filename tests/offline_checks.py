@@ -625,6 +625,55 @@ def main() -> int:
     check("training: a bot that just finished any session is not sent straight back because the engine's status is a moment old",
           _aio_train.run(_after_session("idle", 3)) == [] and _aio_train.run(_after_session("bot", 3)) == [] and _aio_train.run(_after_session("idle", 500)) == ["bot Bot_07"])
 
+    async def _start_offline(failures: int) -> tuple[dict, int, int]:
+        """The engine's first contact with a chain that only answers after ``failures`` tries: (program code, tries, heartbeats)."""
+        from execution import parity_executor as _pe
+
+        tries, beats = [], []
+
+        class _Chain:
+            async def refresh_static(self, *, force):
+                tries.append(force)
+                if len(tries) <= failures:
+                    raise RuntimeError("no internet")
+
+            async def load_programs(self):
+                return {"pump": b"code"}
+
+        eng = object.__new__(_pe.TradingEngine)
+        eng.cache, eng.bus = _Chain(), _TrainNS(counters=_TrainNS(heartbeat=beats.append))
+        real_wait, _pe.START_RETRY_S = _pe.START_RETRY_S, 0.001
+        try:
+            return await eng._first_contact(), len(tries), len(beats)
+        finally:
+            _pe.START_RETRY_S = real_wait
+
+    began = _aio_train.run(_start_offline(3))
+    check("no internet: the engine waits for the chain instead of crashing, and shows that it is alive", began[0] == {"pump": b"code"} and began[1] == 4 and began[2] >= 1)
+
+    async def _old_programs(cached: bool) -> str:
+        """The program code is a day old and the chain does not answer."""
+        from chain.constants import PUMP_AMM_PROGRAM_ID as _AMM, PUMP_FEES_PROGRAM_ID as _FEES, PUMP_PROGRAM_ID as _PUMP
+        from execution.chain_cache import ChainCache as _Cache
+
+        async def _nobody(*_a, **_kw):
+            raise RuntimeError("no internet")
+
+        with tempfile.TemporaryDirectory() as tmp_programs:
+            cache = object.__new__(_Cache)
+            cache._programs_dir, cache._rpc, cache.elfs = Path(tmp_programs), _TrainNS(get_account=_nobody), {}
+            for key in (_PUMP, _FEES, _AMM) if cached else ():
+                for name, text in ((f"{key}.so", "code"), (f"{key}.slot", "1")):
+                    (Path(tmp_programs) / name).write_text(text)
+                    __import__("os").utime(Path(tmp_programs) / name, (1.0, 1.0))
+            try:
+                return ",".join(v.decode() for v in (await cache.load_programs()).values())
+            except RuntimeError as exc:
+                return str(exc)
+
+    check("no internet: yesterday's copy of the pump.fun program is good enough to start with",
+          _aio_train.run(_old_programs(True)) == "code,code,code" and _aio_train.run(_old_programs(False)) == "no internet")
+
     async def _records() -> dict[str, list[tuple[float, float]]]:
         """Bot_01: an old trade before its rules changed, then a normal bet and a small one; Bot_02: a failed order."""
         from db.schema import open_writer as _open_records
@@ -1193,6 +1242,7 @@ def main() -> int:
     from chain.pump_state import TradeTick as _TradeTick
     from streams import universe as _uni
     from streams.helius_processed_ws import SparedStream as _Spared
+    from streams.feed_lag import FeedLag as _FeedLag
     from streams.operators import Operators as _Operators
 
     def _follow_coin(trades: list[tuple[int, bool, float]], *, announce: bool = True, found_late: bool = False) -> tuple[object, list, list[tuple[object, dict]]]:
@@ -1200,7 +1250,8 @@ def main() -> int:
         ticks, events = [], []
         svc = object.__new__(_Market)
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
-        svc.crews, svc._dump_times, svc._watching_since, svc.operators = _Crews(), __import__("collections").deque(), 0.0, _Operators()
+        svc.forgotten, svc.discovered = {}, 0
+        svc.crews, svc._dump_times, svc._watching_since, svc.operators, svc.lag = _Crews(), __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc.jobs = _NS(start=lambda job: job.close())
@@ -1262,7 +1313,8 @@ def main() -> int:
         news, jobs = [], []
         svc = object.__new__(_Market)
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
-        svc.crews, svc._dump_times, svc._watching_since, svc.operators = _Crews(), __import__("collections").deque(), 0.0, _Operators()
+        svc.forgotten, svc.discovered = {}, 0
+        svc.crews, svc._dump_times, svc._watching_since, svc.operators, svc.lag = _Crews(), __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus, svc._event = _NS(ticks=_NS(publish=lambda _t: None)), lambda kind, body: news.append(body) if kind == _Kind.NEW_TOKEN else None
         svc.jobs = _NS(start=lambda job: (jobs.append(job.__name__), job.close()))
@@ -1309,31 +1361,49 @@ def main() -> int:
     check("coins from birth: a coin that went nowhere is dropped; a young one, one still trading, a big one and one a bot holds are kept",
           _dead(5, 600, 400) and _dead(12, 3700, 1) and not _dead(5, 100, 100) and not _dead(12, 600, 5) and not _dead(40, 3000, 900) and _dead(40, 3000, 2000)
           and not _dead(5, 600, 400, sticky={"pos:x"}) and _dead(99, 60, 1, tier=_uni.Tier.MIGRATED))
-    late_svc, _late_ticks, late_events = _follow_coin(rising, announce=False)
-    check("coins from birth: trades of a coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
+    late_svc, _late_ticks, late_events = _follow_coin(rising[:4], announce=False)
+    check("coins from birth: trades of a tiny coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
     old_svc, old_ticks, old_events = _follow_coin(rising, announce=False, found_late=True)
     check("whole market: trades of a coin nobody follows keep its price right without bothering the bots, and wake them when it gets far",
           old_ticks == [] and old_events == [] and round(old_svc.records[coin].progress) == 61 and old_svc._woken and old_svc.records[coin].state_exact and old_svc.records[coin].crowd is None)
 
 
-    async def _after_an_hour() -> tuple[set, dict, bool]:
+    def _after_an_hour() -> tuple[set, set, bool, bool]:
         """A coin that died two hours ago, one that died just now, a dead one a bot still holds and a living one: who is remembered, and whether the
-        forgotten one comes back as a new coin when its curve moves again."""
+        forgotten one comes back as a new coin when somebody trades it again, as one the bot has never heard of does."""
         svc, now = object.__new__(_Market), __import__("time").time()
-        svc.cfg, svc.forgotten, svc.curve_to_mint = _uni.UniverseConfig(), {}, {}
+        svc.cfg, svc.forgotten, svc.discovered, svc._watching_since = _uni.UniverseConfig(), {}, 0, now - 600
         names = {n: Pubkey.new_unique() for n in ("old", "fresh", "held", "alive")}
         svc.records = {k: _uni.TokenRecord(mint=k, curve=k, created_ts=now - 9000, tier=_uni.Tier.COLD if n == "alive" else _uni.Tier.DEAD,
                                            tier_since=now - (60 if n == "fresh" else 7200), sticky={"pos:x"} if n == "held" else set()) for n, k in names.items()}
         svc._forget_dead_coins(now)
-        await svc._on_curve_band(names["old"], names["old"], 1, None)  # its curve account moved
-        return {n for n, k in names.items() if k in svc.records}, {n for n, k in names.items() if k in svc.forgotten}, names["old"] in svc.records
+        after = CurveState(400_000_000 * 10**6, 80_475_000_000, 120_100_000 * 10**6, 50_475_000_000, 10**15)
+        trade = lambda mint, state=after: _TradeTick(mint, mint, True, 10**9, 10**12, 0, state, 0, 0, 95, 30, "", Pubkey.default(), False)  # noqa: E731
+        stranger, tiny = Pubkey.new_unique(), CurveState(10**15, 32_190_000_000, 720 * 10**12, 2_190_000_000, 10**15)
+        found, back = svc._discover(trade(stranger)), svc._discover(trade(names["old"]))
+        known = found is not None and svc.records[stranger].created_ts < now - 3600 and svc.discovered == 1 and svc._discover(trade(Pubkey.new_unique(), tiny)) is None
+        return {n for n, k in names.items() if k in svc.records}, {n for n, k in names.items() if k in svc.forgotten}, back is not None, known
 
     check("long runs: dead coins are forgotten after an hour, except one a bot still holds, and are not taken for new ones later",
-          _aio_guard.run(_after_an_hour()) == ({"fresh", "held", "alive"}, {"old"}, False))
+          _after_an_hour()[:3] == ({"fresh", "held", "alive"}, {"old"}, False))
+    check("whole market: a coin from before the start is found by its trades once it is far enough, and never taken for a newborn", _after_an_hour()[3])
     from math_engine.worker import MathWorker as _Worker
 
     helper = object.__new__(_Worker)
     helper.tokens = {}
+    from math_engine import worker as _wk
+
+    def _buys_when(slow: bool, age_s: float) -> bool:
+        """Does a worker still look for buys when the market process said this about its feed?"""
+        w, real_status = object.__new__(_Worker), _wk.read_status
+        w._slow, w._slow_checked = False, 0.0
+        _wk.read_status = lambda _name: {"slow": slow, "ts": __import__("time").time() - age_s}
+        try:
+            return not w._feed_is_slow(1000.0)
+        finally:
+            _wk.read_status = real_status
+
+    check("slow internet: no new trades while the feed is behind", _buys_when(False, 1) and not _buys_when(True, 1) and _buys_when(True, 600))
     check("long runs: a coin the bot only heard of by name is forgotten too", __import__("time").time() - helper._token(bytes(32)).last_seen < 5)
 
     def _curve_at(v_sol: float) -> CurveState:
@@ -1386,7 +1456,7 @@ def main() -> int:
 
         svc, said = object.__new__(_Market), []
         svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
-        svc._dump_times, svc._watching_since, svc.operators = __import__("collections").deque(), 0.0, _Operators()
+        svc._dump_times, svc._watching_since, svc.operators, svc.lag = __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
         svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
         svc.jobs, svc.public_logs = _NS(start=lambda job: job.close()), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
@@ -1482,6 +1552,50 @@ def main() -> int:
     left -= 30_000_000 * 10**6
     holed.on_trade(_wallet(50), True, 5_000_000 * 10**6, left, slot=60)
     check("whole market: a small hole is forgiven, a big one is not", holed.read()["missed_pct"] == 3.5 and holed.read()["born"] is False)
+
+    def _line(delays: list[float], *, clock: float = 0.0) -> tuple[list[float], list[int], _FeedLag]:
+        """One value per second: how late trades arrive. (what the bot thinks, the seconds at which it lets the feed rest)"""
+        lag, thinks, rests = _FeedLag(), [], []
+        for second, late in enumerate(delays):
+            for _ in range(20):
+                if late >= 0:
+                    lag.heard(second - late, second + clock)
+            thinks.append(round(lag.behind(second + clock), 1))
+            if lag.should_rest(second + clock):
+                rests.append(second)
+        return thinks, rests, lag
+
+    fine, jammed, wrong_clock, dead_line = _line([0.5] * 120), _line([0.5] * 60 + [25.0] * 60), _line([0.5] * 60 + [25.0] * 60, clock=7.0), _line([0.5] * 30 + [-1.0] * 60)
+    check("slow internet: a healthy line is left alone, a jammed one is noticed at once and gets a rest after half a minute, even with a wrong PC clock",
+          fine[1] == [] and max(fine[0]) == 0.0 and jammed[0][65] == 24.5 and len(jammed[1]) == 1 and 91 <= jammed[1][0] <= 95 and wrong_clock[1] == jammed[1])
+    check("slow internet: silence is trouble too", dead_line[0][45] == 16.0 and len(dead_line[1]) == 1)
+    again = jammed[2]
+    first_rest = again.rest_until
+    for second in range(int(first_rest) + 1, int(first_rest) + 80):
+        for _ in range(20):
+            again.heard(second - 30.0, second)
+        again.should_rest(second)
+    check("slow internet: when it jams again the next rest is twice as long", again.rests == 2 and 1150 < again.rest_until - first_rest < 1280)
+
+    async def _mind(whole: bool, resting: bool) -> list[str]:
+        """What the two connections listen to, for this switch and this state of the line, starting with the market on and one coin that matters."""
+        svc = object.__new__(_Market)
+        svc.lag, svc.public_logs = _FeedLag(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
+        await svc.public_logs.watch_market()
+        await svc.public_logs.watch_coin(coin, coin)
+        svc.lag.rest_until = 100.0 if resting else 0.0
+        real_load, _qs3.load = _qs3.load, lambda *_a, **_kw: {**_qs3.defaults(), "whole_market": whole}
+        try:
+            await svc._mind_the_line(50.0)
+            jobs = ["+".join(sorted(k.split(":")[0] for k in s._desired)) for s in svc.public_logs.streams]
+            _qs3.load = lambda *_a, **_kw: _qs3.defaults()
+            await svc._mind_the_line(150.0)  # switched on again, the rest is over
+        finally:
+            _qs3.load = real_load
+        return [*jobs, *("+".join(sorted(k.split(":")[0] for k in s._desired)) for s in svc.public_logs.streams)]
+
+    check("slow internet: resting or switched off, only the coins that matter are heard, and afterwards everything again",
+          _aio_guard.run(_mind(True, False)) == ["market", "logs"] * 2 and _aio_guard.run(_mind(True, True)) == ["", "logs", "market", "logs"] == _aio_guard.run(_mind(False, False)))
 
     def _timed(prices: list[tuple[int, float, float]], *, complete: bool = False) -> tuple[float | None, dict | None]:
         """A launch at block 100 for 19.984 SOL at price 1.0, then (block, seconds after the launch, price) trades: (the ride's result, the record)."""

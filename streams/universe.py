@@ -38,6 +38,7 @@ from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from config import Settings
 from db.schema import open_reader
 from filters.token_audit import AUDIT_RPC_POLICY, AuditResult, TokenAuditor
+from ipc import quick_settings as quick
 from ipc.status_file import write_status
 from ipc.bus import Bus, MsgKind, MultiCursor, publish
 from ipc.records import tick_record
@@ -57,11 +58,11 @@ from ipc.shm_ring import (
 )
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
-from streams.curve_band_ws import PUBLIC_WS, CurveBandStream
 from streams.crowd import CREW_MEMORY_S, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
-from streams.helius_processed_ws import HeliusStream, SparedStream
+from streams.feed_lag import SLOW_S, FeedLag
+from streams.helius_processed_ws import PUBLIC_WS, HeliusStream, SparedStream
 from streams.operators import MEMORY_S as RIDES_MEMORY_S, Operators
 from streams.pumpportal_ws import PumpPortalStream
 
@@ -247,7 +248,6 @@ class MarketService:
                                     on_tested=self._on_tested_trades)
         self.poller = CurvePoller(rpc, on_curve=self._on_curve_polled, on_missing=self._on_missing)
         self.scanner = DexScreenerScanner(on_snapshot=self._on_snapshot)
-        self.curve_to_mint: dict[Pubkey, Pubkey] = {}
         # Every trade of every coin from the public RPC, free (with a key, Helius keeps the top FOCUS coins as a second, faster
         # source). Trades seen on both feeds are dropped by signature.
         self.public_logs = SparedStream(PUBLIC_WS, _FreeBudget(), name="public-logs", on_curve=self._on_curve_ws, on_trades=self._on_trades,
@@ -256,10 +256,11 @@ class MarketService:
         self._followed: set[Pubkey] = set()
         self.crews = Crews()
         self.operators = Operators()
+        self.lag = FeedLag()
         self._dump_times: deque[float] = deque(maxlen=200)
         self._watching_since = time.time()
         self._tier_wake = asyncio.Event()  # a coin just took off: do not wait for the next round of tiers
-        self.band = CurveBandStream(self._on_curve_band, known_mint=self._mint_for_curve)  # free: public RPC, 55-100% curves
+        self.discovered = 0  # coins from before the bot started, found by their trades
         self.auditor = TokenAuditor(rpc)
         self._audit_queue: asyncio.Queue[Pubkey] = asyncio.Queue()
         self._commands = MultiCursor(bus.commands.values())
@@ -323,17 +324,16 @@ class MarketService:
     async def run(self) -> None:
         self.bus.counters.claim(ROLE)
         self.restore_registry()
-        await self.helius.watch_slots()
+        await self.helius.watch_slots()  # only runs with a key: the free server allows few connections, and the whole market feed needs two
         await self.public_logs.watch_slots()  # keeps the public socket's stall detector fed
         await self.public_logs.watch_launches()
         await self.public_logs.watch_market()
         await asyncio.gather(
             self.public_logs.run(),
             self.pumpportal.run(),
-            self.helius.run(),
+            *([self.helius.run()] if self.settings.has_helius else []),
             self.poller.run(),
             self.scanner.run(),
-            self.band.run(),
             self._tier_loop(),
             self._command_loop(),
             self._audit_loop(),
@@ -602,26 +602,6 @@ class MarketService:
     async def _on_curve_polled(self, mint: Pubkey, slot: int, decoded: BondingCurveAccount, _raw: bytes, _lamports: int) -> None:
         await self._update_curve(mint, slot, decoded, SRC_POLLER)
 
-    def _mint_for_curve(self, curve: Pubkey) -> Pubkey | None:
-        mint = self.curve_to_mint.get(curve)
-        if mint is None and len(self.curve_to_mint) != len(self.records):
-            self.curve_to_mint = {rec.curve: m for m, rec in self.records.items()}
-            mint = self.curve_to_mint.get(curve)
-        return mint
-
-    async def _on_curve_band(self, mint: Pubkey, curve: Pubkey, slot: int, decoded: BondingCurveAccount) -> None:
-        """Exact state from the public-RPC band stream; registers coins we had never seen (born before the bot started)."""
-        rec = self.records.get(mint)
-        if rec is None:
-            if mint in self.forgotten:
-                return
-            now = time.time()
-            rec = TokenRecord(mint=mint, curve=curve, created_ts=now, creator=decoded.creator, tier_since=now)
-            self.records[mint] = rec
-            self.curve_to_mint[curve] = mint
-            logger.info("Discovered %s already at %.1f%% of its curve (band stream)", mint, progress_pct(decoded.curve))
-        await self._update_curve(mint, slot, decoded, SRC_POLLER)
-
     async def _update_curve(self, mint: Pubkey, slot: int, decoded: BondingCurveAccount, source: int) -> None:
         rec = self.records.get(mint)
         if rec is None or slot < rec.state_slot:
@@ -642,6 +622,16 @@ class MarketService:
             if rec.last_trade_ts and rec.migrated_ts - rec.last_trade_ts < 90.0:
                 self._start_grad_sampler(mint, rec.migrated_ts)
 
+    def _discover(self, tick: TradeTick) -> TokenRecord | None:
+        """A trade of a coin we never saw being launched: it is from before the bot started. Worth knowing once it is far enough for the bots."""
+        if tick.after.is_mayhem_mode or tick.after.complete or tick.mint in self.forgotten or progress_pct(tick.after) < self.cfg.hot_promote_pct:
+            return None
+        rec = TokenRecord(mint=tick.mint, curve=bonding_curve_pda(tick.mint), created_ts=self._watching_since - 3600.0, tier_since=time.time())  # at least that old
+        self.records[tick.mint] = rec
+        self.discovered += 1
+        logger.info("Discovered %s already at %.1f%% of its curve", tick.mint, progress_pct(tick.after))
+        return rec
+
     async def _on_missing(self, mint: Pubkey) -> None:
         rec = self.records.get(mint)
         if rec is not None and not rec.sticky:
@@ -654,10 +644,12 @@ class MarketService:
             self._seen_sigs[signature] = None
             while len(self._seen_sigs) > 50_000:
                 self._seen_sigs.popitem(last=False)
+        if ticks:
+            self.lag.heard(ticks[0].timestamp, time.time())
         for tick in ticks:
             if not tick.is_sol_paired:
                 continue
-            rec = self.records.get(tick.mint)
+            rec = self.records.get(tick.mint) or self._discover(tick)
             if rec is None or (rec.tier == Tier.DEAD and not rec.sticky):
                 continue
             flags = TICK_IS_BUY if tick.is_buy else 0
@@ -750,7 +742,7 @@ class MarketService:
         if rec is None:
             return
         now = time.time()
-        if not rec.symbol and snap.symbol:  # coins found by the band stream arrive without a name
+        if not rec.symbol and snap.symbol:  # coins found by their trades arrive without a name
             rec.symbol, rec.name = snap.symbol, snap.name
             self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri, "named_late": True})
         rec.dex, rec.dex_ts = snap.as_message(), now
@@ -829,9 +821,10 @@ class MarketService:
         streamed = (Tier.HOT, Tier.FOCUS)
         if tier in streamed and old not in streamed:
             rec.crowd = rec.crowd or Crowd(from_birth=False)  # its biggest holder is still worth knowing; the rest cannot be judged
-            await self.helius.watch_account(rec.mint, rec.curve)
             await self.public_logs.watch_coin(rec.mint, rec.curve)
-        if tier == Tier.FOCUS and old != Tier.FOCUS and self.settings.has_helius:  # a second, faster source; on the free server it would be mostly noise
+            if self.settings.has_helius:  # a second, faster source
+                await self.helius.watch_account(rec.mint, rec.curve)
+        if tier == Tier.FOCUS and old != Tier.FOCUS and self.settings.has_helius:
             await self.helius.watch_logs(rec.mint, rec.curve)
         if old == Tier.FOCUS and tier != Tier.FOCUS:
             await self.helius.unwatch_logs(rec.mint)
@@ -883,9 +876,10 @@ class MarketService:
                     if dump:
                         self._mass_dump(rec, dump, rec.crowd.block)
                 self._send_crowd(rec, now)  # the last trade before a pause must not stay unsaid
-            heard = self.public_logs.is_connected  # then every trade tells the exact state, and only coins without one need to be read
+            await self._mind_the_line(now)
+            heard = self.public_logs.hears_market  # then every trade tells the exact state, and only coins without one need to be read
             warm = {r.mint: r.curve for r in self.records.values() if r.tier == Tier.WARM and not (heard and r.state_exact)}
-            if not self.helius.connected.is_set():
+            if not (heard or self.helius.connected.is_set()):
                 warm.update({r.mint: r.curve for r in self.records.values() if r.tier in (Tier.HOT, Tier.FOCUS)})
             self.poller.set_targets(warm)
             cold = sorted((r for r in self.records.values() if r.tier == Tier.COLD), key=lambda r: r.created_ts, reverse=True)
@@ -906,6 +900,18 @@ class MarketService:
             await asyncio.sleep(0.2)  # a coin that cannot be promoted (every place taken) must not keep this loop spinning
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._tier_wake.wait(), timeout=0.8)
+
+    async def _mind_the_line(self, now: float) -> None:
+        """Listen to the whole market only while it is wanted and the internet connection can take it."""
+        listening = any(s.has_market for s in self.public_logs.streams)
+        if self.lag.should_rest(now, listening):
+            logger.warning("Your internet cannot keep up (%d times now). The big feed rests for %.0f minutes; the coins that matter go on.",
+                           self.lag.rests, (self.lag.rest_until - now) / 60)
+        wanted = quick.load()["whole_market"] and not self.lag.resting(now)
+        if wanted and not listening:
+            await self.public_logs.watch_market()
+        elif listening and not wanted:
+            await self.public_logs.rest_market()
 
     def _forget_dead_coins(self, now: float) -> None:
         """Some 60,000 coins are launched a day and nearly all of them die at once. This process walks through every coin it remembers several
@@ -1018,12 +1024,13 @@ class MarketService:
                 last_status = now
                 write_status("market", {
                     "tiers": self.tier_counts(), "tracked_wallets": len(self.tracked_wallets),
-                    "helius_connected": self.helius.connected.is_set(), "helius_stalls": self.helius.stalls, "slot": self.slot,
+                    "has_key": self.settings.has_helius, "helius_connected": self.helius.connected.is_set(), "helius_stalls": self.helius.stalls, "slot": self.slot,
                     "pumpportal_connected": self.pumpportal.connected.is_set(), "pumpportal_stalls": self.pumpportal.stalls,
                     "pumpportal_messages": self.pumpportal.messages, "dex_requests": self.scanner.requests, "sol_usd": self.scanner.sol_usd,
                     "poll_interval_s": round(self.poller.current_interval_s, 1), "audit_queue": self._audit_queue.qsize(),
                     "rpc_failovers": self.rpc.failovers, "caps": dict(zip(("focus", "hot"), self.effective_caps(now), strict=True)),
-                    **self.band.status(),
+                    "discovered": self.discovered, "behind_s": round(behind := self.lag.behind(now, self.public_logs.hears_market), 1), "slow": behind >= SLOW_S,
+                    "market_rests": self.lag.resting(now),
                     "followed": len(self._followed), "crew_wallets": len(self.crews), "crews_known": self._crews_known(now), "public_logs_connected": self.public_logs.is_connected, "public_logs_mb": round(self.public_logs.wire_bytes / 1e6, 2),
                     "public_logs_stalls": self.public_logs.stalls,
                 })

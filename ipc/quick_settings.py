@@ -52,6 +52,10 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                             "Some wallet apps and bots try a sale out before they send it, and the free public server shows that. On: when a wallet "
                             "tries one that would make a bot panic-sell, the bot sells at once and does not buy that coin for a minute. Off: they are "
                             "only recorded, and tools/holder_report.py works out if reacting would have paid."),
+    "whole_market": ("bool", True, None, None, "Listen to all of pump.fun",
+                     "The bot hears every trade of every coin, which takes 0.5 to 1 GB of internet an hour. That is how it knows who is behind a coin. When your "
+                     "connection cannot keep up it stops buying and rests this feed for a while on its own. Off: it only listens to launches and to the "
+                     "coins it holds or watches closely, and skips most coins because it cannot judge them."),
     "prove_first": ("bool", True, None, None, "Prove it first",
                     "A bot bets a fifth of the normal size until its trades with its current rules show a profit that is very unlikely to be luck (at "
                     "least 50 trades). On the 1,847 published trades no bot ever got that far: betting this way they would have lost 1.27 SOL instead of 6.33."),

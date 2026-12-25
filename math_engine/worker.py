@@ -171,6 +171,7 @@ class MathWorker:
         self._signals = bus.signals[index]
         self._last_reload = 0.0
         self._hurry = False
+        self._slow, self._slow_checked = False, 0.0
         self.stats: dict[str, int] = defaultdict(int)
 
     def owns(self, mint: bytes) -> bool:
@@ -371,6 +372,13 @@ class MathWorker:
             self._market_cache = cached
         return cached[1]
 
+    def _feed_is_slow(self, now: float) -> bool:
+        """The market process says what it hears is seconds old (streams/feed_lag.py): prices to buy at do not exist any more."""
+        if now - self._slow_checked > 2.0:
+            self._slow_checked, status = now, read_status("market") or {}
+            self._slow = bool(status.get("slow")) and time.time() - float(status.get("ts") or 0.0) < 60.0
+        return self._slow
+
     def _context(self, info: TokenInfo, snap: FeatureSnapshot, now: float, genome: Genome) -> TokenContext:
         qs, limits = quick.load(), genome.thresholds
         if not (qs["fake_crowd_guard"] and qs["crash_crew_guard"]):
@@ -410,7 +418,7 @@ class MathWorker:
                 continue
             info.dirty = False
             snap = info.features.snapshot(now)
-            fired = self._signals_for(mint, info, snap, now) if not self.paused and self.genomes else 0
+            fired = self._signals_for(mint, info, snap, now) if not self.paused and self.genomes and not self._feed_is_slow(now) else 0
             self._write_state(mint, info, snap, fired > 0)
             self._maybe_snapshot(mint, info, snap, now)
             if self.genomes and (fired or (snap.progress >= _EXPLAIN_MIN_PROGRESS and info.migrated_ts is None and not info.is_mayhem)):

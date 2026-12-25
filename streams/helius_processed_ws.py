@@ -36,6 +36,8 @@ from rpc.budget import CreditBudget
 
 logger = logging.getLogger("trench.helius_ws")
 
+PUBLIC_WS = "wss://api.mainnet-beta.solana.com"  # free, no key; allows about five connections per home
+
 # A node also sends log subscribers the trades somebody only tested (simulated transactions, which have an all-zero signature). They
 # never reach the chain: on a live recording not one of them moved the price.
 DRY_RUN_SIGNATURE = str(Signature.default())
@@ -372,9 +374,23 @@ class SparedStream:
     def stalls(self) -> int:
         return sum(s.stalls for s in self.streams)
 
+    @property
+    def hears_market(self) -> bool:
+        return any(s.has_market and s.connected.is_set() for s in self.streams)
+
     async def watch_market(self) -> None:
-        if not any(s.has_market for s in self.streams):
-            await self.streams[0].watch_market()
+        """Start (again) with the whole market on the first connection and the coins that matter on the second."""
+        if any(s.has_market for s in self.streams):
+            return
+        await self.streams[0].watch_market()
+        for mint, curve in list(self.coins.items()):
+            await self.streams[1].watch_logs(mint, curve)
+            await self.streams[0].unwatch_logs(mint)
+
+    async def rest_market(self) -> None:
+        """Only the coins that matter and the launches from now on."""
+        for stream in self.streams:
+            await stream.unwatch_market()
 
     def _second(self) -> HeliusStream:
         """The connection that does not carry the market right now."""

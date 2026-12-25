@@ -1206,7 +1206,7 @@ class DesktopApi:
         return {"watching": watching[:8], "checks_hour": counts.get("check", 0) + counts.get("signal", 0), "signals_hour": counts.get("signal", 0),
                 "skips_hour": counts.get("skip", 0), "last_signal_ts": last_signal[0]["t"] if last_signal else None,
                 "last_entry_ts": last_entry[0]["t"] if last_entry else None, "tiers": market.get("tiers") or {},
-                "band_discovered": market.get("band_discovered")}
+                "discovered": market.get("discovered")}
 
     def _bot_series(self) -> dict[str, list[list[float]]]:
         rows = self._q(
@@ -1596,8 +1596,9 @@ class DesktopApi:
         market, engine, trainer = health.get("market") or {}, health.get("engine") or {}, health.get("trainer") or {}
         lines += [
             f"- Processes: {', '.join(f'{p['role']} ({'ok' if p['ok'] else 'NOT RESPONDING'}, {p['restarts']} restarts)' for p in health.get('processes', [])) or 'not running'}",
-            f"- Feeds: PumpPortal {'up' if market.get('pumpportal_connected') else 'down'}, Helius {'up' if market.get('helius_connected') else 'down'}, "
-            f"curve band {'up' if market.get('band_connected') else 'down'} ({market.get('band_discovered', 0)} coins discovered), "
+            f"- Feeds: PumpPortal {'up' if market.get('pumpportal_connected') else 'down'}, "
+            f"Helius {'not used (no key)' if market.get('has_key') is False else 'up' if market.get('helius_connected') else 'down'}, "
+            f"all of pump.fun {'up' if market.get('public_logs_connected') else 'down'} ({market.get('discovered', 0)} older coins discovered), "
             f"new coins followed from birth {market.get('followed', 0)}",
             f"- Tiers: {market.get('tiers', {})}",
             f"- Engine counters: {engine.get('stats', {})}",
