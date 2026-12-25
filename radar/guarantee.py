@@ -3,9 +3,10 @@
 A usual alarm level is only right for one look. The radar looks after every trade, and a coin that is checked 300 times has 300 chances for a false alarm.
 So the level is set on whole lives: take normal coins the model never learned from, note the highest chance each of them ever reached, and put the level
 just above all but a few of them (split conformal prediction). If the next coin is like those, the promise holds exactly, whatever the model is worth. A
-bad model only means that more crashes slip through.
+bad model only means that more crashes slip through. It is an average: with one given set of coins the real rate can be somewhat higher or lower.
 
-"Like those" is the catch: when the market changes, the promise is as old as the coins it was made with. That is why the bot sets the level again every
+"Like those" is the catch: when the market changes, the promise is as old as the coins it was made with. Set on a quiet evening and used on a busy morning,
+5% became 16% on the recordings (paper/experiments/promise.py). That is why the bot sets the level again every
 time it learns (radar/grow.py).
 """
 
@@ -25,7 +26,7 @@ LEAST = 15  # coins with fewer trades than this do not count, neither here nor i
 
 
 def alarm_level(highest: np.ndarray, false_alarms: float) -> float:
-    """The level that at most ``false_alarms`` of the normal coins like these will ever reach. ``highest``: each one's highest chance in its life."""
+    """The level that on average at most ``false_alarms`` of the normal coins like these will ever reach. ``highest``: each one's highest chance in its life."""
     ordered = np.sort(np.asarray(highest, float))
     place = math.ceil((len(ordered) + 1) * (1.0 - false_alarms))
     return float("inf") if place > len(ordered) else float(ordered[place - 1])  # too few coins for such a strict promise: no alarm at all
@@ -37,7 +38,7 @@ def set_alarm(radar: Radar, coins: Sequence[dict[str, Any]], promise: float = PR
     level = alarm_level(highest, promise)
     if not math.isfinite(level):
         return radar.meta
-    return {**radar.meta, "alarm": round(level, 4), "promise": promise, "promised_on": len(highest)}
+    return {**radar.meta, "alarm": math.ceil(level * 10_000) / 10_000, "promise": promise, "promised_on": len(highest)}
 
 
 def rings(highest: np.ndarray, level: float) -> np.ndarray:

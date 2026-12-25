@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 import random
 import subprocess
 import sys
@@ -1437,12 +1438,12 @@ class TrainerService:
             try:
                 if self.arena.active or not quick.load()["radar_learns"] or await asyncio.to_thread(new_crashes, RADAR_HOME) < MIN_NEW:
                     continue
-                before = len(history(RADAR_HOME))
-                job = await asyncio.create_subprocess_exec(sys.executable, "-m", "radar.grow", cwd=str(PROJECT_ROOT), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                before = history(RADAR_HOME)[-1:]
+                job = await asyncio.create_subprocess_exec(sys.executable, "-m", "radar.grow", "--parent", str(os.getpid()), cwd=str(PROJECT_ROOT), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
                                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 code = await job.wait()
                 rounds = history(RADAR_HOME)
-                if code or len(rounds) <= before:
+                if code or rounds[-1:] == before:  # (not by counting: the history keeps only the last 500)
                     logger.warning("Crash radar: training ended without a result (code %s)", code)
                     continue
                 await self._tell_radar(rounds[-1])

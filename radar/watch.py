@@ -36,7 +36,7 @@ def radar() -> Radar | None:
             try:
                 _radar = Radar.load(path) if path else Radar.load()
                 break
-            except (OSError, ValueError, KeyError) as exc:
+            except Exception as exc:  # a file cut off by a power failure raises almost anything
                 logger.warning("crash radar: %s could not be read: %s", path or "its weights", exc)
     _loaded = (written, now)
     return _radar
@@ -45,7 +45,7 @@ def radar() -> Radar | None:
 class Watch:
     """The trades of one coin since its launch."""
 
-    __slots__ = ("asked", "creator", "highest", "kept", "last", "last_slot", "rows", "slots", "sold", "started", "tokens", "wallets", "whole")
+    __slots__ = ("asked", "born", "creator", "heard", "highest", "kept", "last", "last_slot", "late", "rows", "slots", "sold", "started", "tokens", "wallets", "whole")
 
     def __init__(self, creator: bytes, born_slot: int = 0) -> None:
         self.creator, self.last_slot = creator, born_slot
@@ -57,6 +57,8 @@ class Watch:
         self.started = time.time()
         self.whole = False  # no trades were missed when it was last checked
         self.kept = False  # already an example
+        self.heard: list[tuple[bytes, bool, float, int, int, float, int]] = []  # the trades as they came in
+        self.born, self.late = 0, False  # late: one came in after a trade of a newer block
         self.asked = 0  # trades at the last opinion
         self.last: float | None = None
         self.highest = 0.0
@@ -64,6 +66,10 @@ class Watch:
     def trade(self, wallet: bytes, is_buy: bool, sol: float, tokens: int, slot: int, progress: float, app: int = 0) -> None:
         if len(self.rows) >= MOST:
             return
+        if not self.heard:
+            self.born = self.last_slot
+        self.heard.append((wallet, is_buy, sol, tokens, slot, progress, app))
+        self.late |= slot < self.last_slot
         before, known = self.tokens.get(wallet, 0), wallet in self.tokens
         self.tokens[wallet] = before + (tokens if is_buy else -tokens)
         if not is_buy:
@@ -77,8 +83,18 @@ class Watch:
         self.slots.append(self.last_slot)
         self.rows.append((float(is_buy), sol, gap, who, part, progress, age, len(self.tokens), len(self.sold), app))
 
+    def settle(self) -> None:
+        """Two servers are heard at once, and one can be some blocks behind. The model learned from trades in the order of the chain, so put them back."""
+        if not self.late:
+            return
+        heard, self.heard, self.late = sorted(self.heard, key=lambda t: t[4]), [], False
+        self.tokens, self.sold, self.rows, self.wallets, self.slots, self.last_slot = {}, set(), [], [], [], self.born
+        for trade in heard:
+            self.trade(*trade)
+
     def chance(self) -> float | None:
         """The chance that this coin ends in a crash, or None with too few trades to say."""
+        self.settle()
         model = radar()
         if model is not None and len(self.rows) >= self.asked + (AGAIN if self.asked else 1):
             self.asked = len(self.rows)

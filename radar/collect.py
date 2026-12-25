@@ -32,9 +32,11 @@ class Collector:
         """The coin is finished. ``crash_slot``: the block in which one person sold everything, 0 when it just ended."""
         if watch is None or watch.kept or not watch.whole or len(watch.rows) >= MOST:
             return False
+        watch.settle()
         slots = np.array(watch.slots)
         before = int(np.searchsorted(slots, crash_slot)) if crash_slot else len(slots)
         if before < LEAST:
+            watch.kept = bool(crash_slot)  # it crashed too early to learn from, but it must not come back as a normal coin
             return False
         watch.kept = True  # every coin once, whatever happens to it later
         end = int(np.searchsorted(slots, crash_slot, "right")) if crash_slot else len(slots)
@@ -83,6 +85,6 @@ def read(paths: list[Path]) -> dict[str, np.ndarray]:
         try:
             with np.load(path) as z:
                 found.append({k: z[k] for k in z.files})
-        except (OSError, ValueError, KeyError) as exc:
+        except Exception as exc:  # a file cut off by a power failure raises almost anything
             logger.warning("crash radar: %s cannot be read: %s", path.name, exc)
     return {k: np.concatenate([f[k] for f in found]) for k in found[0]} if found else {}

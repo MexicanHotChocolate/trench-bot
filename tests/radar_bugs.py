@@ -1,0 +1,82 @@
+"""Bugs that were found by trying to break the crash radar, so they can't come back. Called by tests/offline_checks.py."""
+
+from __future__ import annotations
+
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from radar import grow, watch
+from radar.collect import Collector, pack, read
+from radar.disguise import disguise, pools, restyle
+from radar.predict import Radar
+from radar.train import SPLIT, load
+
+
+def check_old_bugs(check: Callable[[str, bool], None]) -> None:
+    rng = np.random.default_rng(5)
+    story = [(bytes([int(rng.integers(1, 40))]) * 32, True, 0.1 + n / 50, 1000 + n, 500 + n // 2, 20 + n / 9, n % 9) for n in range(60)]
+    told, mixed = watch.Watch(b"c" * 32, 498), watch.Watch(b"c" * 32, 498)
+    for t in story:
+        told.trade(*t)
+    for t in [*story[:20], *story[30:44], *story[20:30], *story[44:]]:  # one server was some blocks behind for a while
+        mixed.trade(*t)
+    wrong = mixed.rows != told.rows
+    mixed.settle()
+    check("crash radar: trades that arrive late are put back into the order of the chain", wrong and mixed.rows == told.rows and mixed.slots == told.slots and mixed.wallets == told.wallets)
+
+    early = watch.Watch(b"c" * 32, 499)
+    for t in story[:20]:
+        early.trade(*t)
+    early.whole = True
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        shelf = Collector(home)
+        check("crash radar: a crash that came too early to learn from is not saved as a normal coin later", not shelf.over(early, 502) and not shelf.over(early) and not shelf.coins)
+
+        everything = load()
+        with np.load(Path(watch.__file__).with_name("coins.npz")) as z:
+            d = {k: z[k] for k in z.files}
+        stops, late = np.cumsum(d["trades"]), np.flatnonzero(d["start"] >= SPLIT)
+        examples = [{**{k: d[k][stops[i] - d["trades"][i]:stops[i]] for k in ("wallet", "sol", "gap", "part", "progress", "app")}, **{k: d[k][i] for k in ("trades", "before", "crash", "from_birth", "crew", "start")}}
+                    for i in late if d["crash"][i] or d["trades"][i] > 25 and i % 6 == 0]
+        for n in range(3):
+            np.savez_compressed(home / f"coins_2026_{n}.npz", **pack(examples[n::3]))
+        whole = (home / "coins_2026_0.npz").read_bytes()
+        (home / "coins_2026_8.npz").write_bytes(whole[:len(whole) // 2])  # a power cut
+        (home / "coins_2026_9.npz").write_bytes(b"")
+        crashes = sum(bool(e["crash"]) for e in examples)
+        check("crash radar: files cut off by a power failure are skipped, everywhere", grow.new_crashes(home) == crashes and len(read(sorted(home.glob("coins_*.npz")))["trades"]) == len(examples))
+
+        model, old_home, old_state = Radar.load(), watch.HOME, (watch._radar, watch._loaded)
+        (home / "weights.npz").write_bytes(whole[:5000])
+        watch.HOME, watch._radar, watch._loaded = home, None, (-1.0, 0.0)
+        fallback = watch.radar()
+        watch.HOME, (watch._radar, watch._loaded) = old_home, old_state
+        check("crash radar: with damaged weights of its own the bot goes on with the model it came with", fallback is not None and fallback.meta["alarm"] == model.meta["alarm"])
+
+        (home / grow.HISTORY).write_text('[{"until": %d}]' % (time.time() + 9e6), encoding="utf-8")  # the clock was ahead once
+        ahead = grow.new_crashes(home)
+        (home / grow.HISTORY).unlink()
+        check("crash radar: a wrong clock can't stop it from learning until that date", ahead == 0 and 0 < len(grow._crash_times(home / "coins_2026_1.npz")))
+
+        real_fit, real_choose = grow.fit, grow.choose
+        grow.fit = lambda coins, say, workers, steps: (model.meta, model.nets)  # a new model that is no better
+        try:
+            result = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)
+        finally:
+            grow.fit, grow.choose = real_fit, real_choose
+        renewed = Radar.load(home / "weights.npz")
+        check("crash radar: when the old model stays, its promise about false alarms is still renewed with the newest coins",
+              result is not None and not result["used"] and renewed.meta["promised_on"] != model.meta["promised_on"] and result["until"] <= time.time())
+
+    crash = next(c for c in everything if c["crash"] and c["born"] and len(c["raw"]) > 60)
+    normal = pools([c for c in everything if c["born"] and not c["crash"]][:200])
+    hidden = [disguise(crash, normal, 1.0, np.random.default_rng(s)) for s in range(12)]
+    changed = [restyle(crash, np.random.default_rng(s)) for s in range(12)]
+    check("crash radar: a disguised crash has no pause before its launch, and a made-up recipe keeps the number of trades and stays on the curve",
+          all(h["raw"][0, 2] == crash["raw"][0, 2] for h in hidden) and all(len(c["raw"]) == len(crash["raw"]) and 0 <= c["raw"][:, 5].min() and c["raw"][:, 5].max() <= 99 for c in changed)
+          and len({round(float(c["raw"][0, 1]), 3) for c in changed}) > 8)

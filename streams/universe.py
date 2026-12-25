@@ -58,6 +58,7 @@ from ipc.shm_ring import (
 )
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
+from radar.board import Board
 from radar.collect import Collector
 from radar.watch import HOME as RADAR_HOME
 from radar.watch import Watch
@@ -91,6 +92,7 @@ def token_amount(account: object | None) -> int | None:
 _STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
 _VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
 RADAR_LOOKS = frozenset((8, 15, 30, 60, 120, 240, 480, 960))  # trades after which the crash radar looks at every coin
+RADAR_SCREEN_S = 2.0  # how often its screen in the app gets fresh numbers
 
 
 class _FreeBudget:
@@ -226,6 +228,8 @@ class TokenRecord:
 
 
 class MarketService:
+    board = Board()  # the crash radar's screen in the app (there is one market process, so one board)
+
     def __init__(self, settings: Settings, bus: Bus, rpc: SolanaRpc, *, config: UniverseConfig | None = None) -> None:
         self.jobs = Jobs(logger)
         self.settings = settings
@@ -346,6 +350,7 @@ class MarketService:
             self._command_loop(),
             self._audit_loop(),
             self._heartbeat_loop(),
+            self._radar_loop(),
         )
 
     async def aclose(self) -> None:
@@ -397,6 +402,8 @@ class MarketService:
                 self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90], "operator": rec.operator})
         if rec.following:
             rec.crowd.born_slot = slot
+            if rec.radar is not None:
+                rec.radar.creator = bytes(owner)  # the radar learned with the creator named in the coin, not with whoever paid for the launch
             if ticks:
                 after = ticks[-1].after
                 if not after.complete:
@@ -459,7 +466,9 @@ class MarketService:
         self._followed.add(rec.mint)
 
     async def _unfollow(self, rec: TokenRecord) -> None:
+        self.board.gone(rec)
         if rec.born_sig:
+            self._last_look(rec)
             self.collector.over(rec.radar)
         rec.following, rec.backlog, rec.crowd, rec.radar = False, None, None, None
         self._followed.discard(rec.mint)
@@ -539,7 +548,9 @@ class MarketService:
         """One person just crashed a coin with these wallets. Remember them: the next coin they buy is known within seconds."""
         self.crews.dumped(wallets)
         if rec.born_sig:
+            self._last_look(rec)
             self.collector.over(rec.radar, block)
+        self.board.crashed(rec, wallets, block)
         self._dump_times.append(time.time())
         parts = self.crews.pack(wallets)
         for n, part in enumerate(parts):
@@ -549,6 +560,12 @@ class MarketService:
 
     def _ride_over(self, mint: Pubkey, sol: float, pct: float) -> None:
         self._event(MsgKind.LAUNCH_RIDE, {"mint": str(mint), "ts": round(time.time(), 1), "sol": round(sol, 2), "pct": pct})
+
+    @staticmethod
+    def _last_look(rec: TokenRecord) -> None:
+        """Were all trades heard, up to now? A coin with a hole is no example to learn from."""
+        if rec.radar is not None and rec.crowd is not None:
+            rec.radar.whole = rec.crowd.missed_pct() <= MISSED_MAX_PCT
 
     @staticmethod
     def _show_radar(radar: Watch, crowd: Crowd, tick: TradeTick, slot: int) -> None:
@@ -728,6 +745,7 @@ class MarketService:
                 rec.birth_asked = True  # we never heard the launch itself, so the start is missing
                 self.jobs.start(self._complete_birth(rec))
             self._send_crowd(rec, rec.last_trade_ts)
+            self.board.look(rec, slot)
             if rec.tier < Tier.HOT and rec.progress >= self.cfg.hot_promote_pct:
                 self._tier_wake.set()
 
@@ -858,6 +876,8 @@ class MarketService:
         if tier == old:
             return
         rec.tier, rec.tier_since, rec.below_since = tier, time.time(), None
+        if tier == Tier.MIGRATED:
+            self.board.graduated(rec)
         streamed = (Tier.HOT, Tier.FOCUS)
         if tier in streamed and old not in streamed:
             rec.crowd = rec.crowd or Crowd(from_birth=False)  # its biggest holder is still worth knowing; the rest cannot be judged
@@ -916,6 +936,7 @@ class MarketService:
                     if dump:
                         self._mass_dump(rec, dump, rec.crowd.block)
                 self._send_crowd(rec, now)  # the last trade before a pause must not stay unsaid
+                self.board.look(rec)
             await self._mind_the_line(now)
             heard = self.public_logs.hears_market  # then every trade tells the exact state, and only coins without one need to be read
             warm = {r.mint: r.curve for r in self.records.values() if r.tier == Tier.WARM and not (heard and r.state_exact)}
@@ -1081,6 +1102,18 @@ class MarketService:
                     "public_logs_stalls": self.public_logs.stalls,
                 })
             await asyncio.sleep(1.0)
+
+    async def _radar_loop(self) -> None:
+        """Keeps the radar's screen in the app fresh. It is only a window: if something goes wrong here, the feeds must go on."""
+        while True:
+            wait = RADAR_SCREEN_S
+            try:
+                await self.board.think()
+                await asyncio.to_thread(write_status, "radar", self.board.status())
+            except Exception:
+                logger.exception("crash radar: its screen could not be updated")
+                wait = 60.0
+            await asyncio.sleep(wait)
 
     # ------------------------------------------------------------------ introspection (dashboard/tests)
 

@@ -2415,6 +2415,14 @@ def main() -> int:
     check("crash radar: the report says what its warnings were worth, and says so when it is too early",
           "clearly better" in _rreport.verdict(warned_better, 22.0) and "Too early" in _rreport.verdict({"a": (80.0, [1.0]), "b": (1.0, [2.0])}, 22.0))
 
+    from tests.radar_board import check_board
+    from tests.radar_bugs import check_old_bugs
+    from tests.radar_check import check_any_coin
+
+    check_board(check)
+    check_old_bugs(check)
+    check_any_coin(check, LAUNCH_LOGS)
+
     section("quick settings")
     from ipc import quick_settings as _qs
 

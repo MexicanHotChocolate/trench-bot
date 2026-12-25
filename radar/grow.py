@@ -11,8 +11,10 @@ import os
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import argparse
+import functools
 import json
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -41,16 +43,20 @@ def history(folder: Path) -> list[dict[str, Any]]:
     return rounds if isinstance(rounds, list) else []
 
 
+@functools.lru_cache(maxsize=4096)
+def _crash_times(path: Path) -> tuple[int, ...]:
+    """When the crashed coins in this file were launched. A finished file never changes, so each one is opened only once."""
+    try:
+        with np.load(path) as z:
+            return tuple(z["start"][z["crash"]].tolist())
+    except Exception:  # a file cut off by a power failure raises almost anything
+        return ()
+
+
 def new_crashes(folder: Path) -> int:
-    """Crashes collected since the last round. Reads only the small columns, so the bot can ask often."""
-    since, count = max((r.get("until", 0) for r in history(folder)), default=0), 0
-    for path in folder.glob("coins_*.npz"):
-        try:
-            with np.load(path) as z:
-                count += int((z["crash"] & (z["start"] > since)).sum())
-        except (OSError, ValueError, KeyError):
-            continue
-    return count
+    """Crashes collected since the last round."""
+    since = min(time.time(), max((r.get("until", 0) for r in history(folder)), default=0))
+    return sum(t > since for path in folder.glob("coins_*.npz") for t in _crash_times(path))
 
 
 def choose(coins: list[Coin]) -> list[Coin]:
@@ -60,6 +66,39 @@ def choose(coins: list[Coin]) -> list[Coin]:
     if len(normal) > NORMAL_PER_CRASH * len(crashed):
         normal = [normal[i] for i in np.random.default_rng(0).choice(len(normal), NORMAL_PER_CRASH * len(crashed), replace=False)]
     return sorted(crashed + normal, key=lambda c: c["start"])
+
+
+def collected(folder: Path) -> list[Coin]:
+    """What the bot has saved, newest files first and only as much as a round can use: all of two weeks would not fit into the memory of a laptop."""
+    coins, crashes, rng = [], 0, np.random.default_rng(0)
+    for path in sorted(folder.glob("coins_*.npz"), reverse=True):
+        stored = read([path])
+        part = unpack(stored) if stored else []
+        crashed, normal = [c for c in part if c["crash"]], [c for c in part if not c["crash"]]
+        some = rng.choice(len(normal), min(len(normal), NORMAL_PER_CRASH * max(1, len(crashed))), replace=False)
+        coins += crashed + [normal[i] for i in some]
+        crashes += len(crashed)
+        if crashes >= MOST_CRASHES:
+            break
+    return coins
+
+
+def _load(path: Path) -> Radar:
+    try:
+        return Radar.load(path) if path.exists() else Radar.load()
+    except Exception:  # its own weights are damaged: the ones it came with are always there
+        return Radar.load()
+
+
+def _swap(new: Path, old: Path) -> bool:
+    """Windows refuses while somebody has the old file open. The bot only reads it for a moment."""
+    for _ in range(20):
+        try:
+            new.replace(old)
+            return True
+        except PermissionError:
+            time.sleep(0.5)
+    return False
 
 
 def duel(old: Radar, new: Radar, coins: list[Coin]) -> tuple[float, float, float]:
@@ -88,7 +127,7 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
         say(f"Not enough yet: {fresh} new crashes, it takes {MIN_NEW}.")
         return None
     began = time.time()
-    coins = choose((load() if base is None else base) + unpack(read(sorted(folder.glob("coins_*.npz")))))
+    coins = choose((load() if base is None else base) + collected(folder))
     marks = [c["start"] for c in coins if c["crash"] and c["born"]]
     test = max(MIN_TEST, int(len(marks) * TEST_SHARE))
     if len(marks) - test < 2 * BLOCKS:
@@ -98,16 +137,16 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     many = sum(c["crash"] for c in learn_on)
     meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))))
     path = folder / OWN_WEIGHTS
-    old = Radar.load(path) if path.exists() else Radar.load()
+    old = _load(path)
     trial = folder / "trial.npz"
     save(trial, meta, nets)
     before, after, sure = duel(old, Radar.load(trial), judge_on)
-    save(trial, set_alarm(Radar.load(trial), judge_on), nets)  # the promise about false alarms is renewed with the newest coins
     won = after > before and sure >= SURE
-    if won:
-        trial.replace(path)
+    winner = Radar.load(trial) if won else old
+    save(trial, set_alarm(winner, judge_on), winner.nets)  # whoever wins, the promise about false alarms is renewed with the newest coins
+    won = _swap(trial, path) and won
     entry = {"ts": int(time.time()), "coins": len(learn_on), "crashes": many, "tested_on": test, "old": round(before, 4), "new": round(after, 4), "sure": round(sure, 2), "used": won,
-             "until": max(c["start"] for c in coins), "took_s": round(time.time() - began)}
+             "until": min(int(began), max(c["start"] for c in coins)), "took_s": round(time.time() - began)}
     part = folder / (HISTORY + ".part")
     part.write_text(json.dumps([*history(folder), entry][-500:]), encoding="utf-8")
     part.replace(folder / HISTORY)
@@ -115,15 +154,29 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     return entry
 
 
+def _end_with(parent: int) -> None:
+    """Training must not run on when the bot has been closed."""
+    import psutil
+
+    while psutil.pid_exists(parent):
+        time.sleep(3)
+    for child in psutil.Process().children(recursive=True):
+        child.kill()
+    os._exit(1)
+
+
 def main() -> int:
     from radar.watch import HOME
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--workers", type=int, default=2)
-    workers = parser.parse_args().workers
+    parser.add_argument("--parent", type=int, help="stop when this process ends")
+    options = parser.parse_args()
+    if options.parent:
+        threading.Thread(target=_end_with, args=(options.parent,), daemon=True).start()
     import psutil
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)  # never slow down the bot
-    grow(HOME, workers=workers)
+    grow(HOME, workers=options.workers)
     print(f"Moments it is judged at: {', '.join(m[0] for m in MOMENTS)}.")
     return 0
 

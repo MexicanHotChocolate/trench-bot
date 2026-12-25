@@ -13,6 +13,7 @@
   <symbol id="i-bots" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></symbol>
   <symbol id="i-trades" viewBox="0 0 16 16"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8"/><path d="M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></symbol>
   <symbol id="i-coins" viewBox="0 0 16 16"><ellipse cx="8" cy="4.5" rx="5" ry="2"/><path d="M3 4.5v3.5c0 1.1 2.2 2 5 2s5-.9 5-2V4.5"/><path d="M3 8v3.5c0 1.1 2.2 2 5 2s5-.9 5-2V8"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 16 16"><path d="M13.7 6.2A6 6 0 1 1 9.8 2.3"/><path d="M10.8 7A3 3 0 1 1 9 5.2"/><path d="M8 8l4.6-4.6"/></symbol>
   <symbol id="i-health" viewBox="0 0 16 16"><path d="M1.5 8.5h3l1.5-4 3 8 1.5-4h4"/></symbol>
   <symbol id="i-costs" viewBox="0 0 16 16"><path d="M3.5 1.5h9v13l-2-1.2-2.5 1.2-2.5-1.2-2 1.2z"/><path d="M6 5.5h4M6 8.5h4"/></symbol>
   <symbol id="i-pause" viewBox="0 0 16 16"><path d="M6 3.5v9M10 3.5v9"/></symbol>
@@ -56,6 +57,7 @@
       <a href="#bots" data-view="bots"><svg><use href="#i-bots"/></svg><span>Bots</span><em data-count="bots"></em></a>
       <a href="#trades" data-view="trades"><svg><use href="#i-trades"/></svg><span>Trades</span><em data-count="trades"></em></a>
       <a href="#coins" data-view="coins"><svg><use href="#i-coins"/></svg><span>Coins</span><em data-count="coins"></em></a>
+      <a href="#radar" data-view="radar"><svg><use href="#i-radar"/></svg><span>Radar</span><em data-count="radar"></em></a>
       <a href="#health" data-view="health"><svg><use href="#i-health"/></svg><span>Health</span><em data-count="health"></em></a>
       <a href="#costs" data-view="costs"><svg><use href="#i-costs"/></svg><span>Costs</span><em data-count="costs"></em></a>
       <a href="#settings" data-view="settings"><svg><use href="#i-settings"/></svg><span>Settings</span><em data-count="settings"></em></a>
@@ -212,6 +214,20 @@
       <header class="view-head"><h1>Coins</h1><span class="view-meta" id="coins-meta"></span></header>
       <p class="lede">Live bonding curves the bot is watching, furthest along first. Holder and bundle figures come from the on-chain audit; inflow and buyers from the trade stream.</p>
       <div class="table-wrap" id="coins-table"></div>
+    </section>
+
+    <section class="view" id="view-radar" data-view="radar" hidden>
+      <header class="view-head"><h1>Radar</h1><span class="view-meta" id="radar-meta"></span></header>
+      <p class="lede">One person with a hundred wallets can crash a coin within a second. The bot's own small AI model reads every trade of every new coin and says how likely that is. It only informs: no bot buys or sells because of it.</p>
+      <div id="radar-note"></div>
+      <dl class="stats" id="radar-stats"></dl>
+      <dl class="stats" id="radar-learned"></dl>
+      <div class="tabs radar-tabs" role="tablist" aria-label="Order the coins">
+        <button role="tab" data-radar="danger" aria-selected="true">Most dangerous</button>
+        <button role="tab" data-radar="newest">Newest</button>
+        <button role="tab" data-radar="ended">How it ended</button>
+      </div>
+      <div class="table-wrap" id="radar-table"></div>
     </section>
 
     <section class="view" id="view-health" data-view="health" hidden>

@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import orjson
 import psutil
 from solders.pubkey import Pubkey
@@ -37,6 +38,7 @@ from trainer.genetic_optimizer import GateConfig
 
 LAMPORTS = 1_000_000_000
 GATE = GateConfig()
+RADAR_OLD_S = 20.0  # the radar's screen is written every two seconds: older than this, something is wrong
 USER_STOPPED_FLAG = PROJECT_ROOT / "data" / "stopped_by_user.flag"  # opening the app does not restart a bot you stopped
 EXPORT_DIR = PROJECT_ROOT / "exports"
 CHECK_LABELS = {
@@ -212,6 +214,8 @@ class DesktopApi:
         self._conn: sqlite3.Connection | None = None
         self._bus: Bus | None = None
         self._bus_key: tuple[int, float] | None = None
+        self._radar_files: list[Any] = []  # the crash radar's files when they were last read...
+        self._radar_facts: dict[str, Any] = {}  # ...and what they said
 
     # ------------------------------------------------------------------ plumbing
 
@@ -286,6 +290,7 @@ class DesktopApi:
         alerts = self._q("SELECT COUNT(*) AS n FROM alerts WHERE ts_ms > ?", (int((time.time() - 86400) * 1000),))
         bots = self._q("SELECT COUNT(*) AS n FROM bot_genomes WHERE is_alive = 1")
         coins = sum(1 for _ in bus.table.iter_live()) if bus is not None else 0
+        radar = self._this_run("radar", runtime)
         processes_ok = 0
         processes_total = 0
         if bus is not None:
@@ -312,6 +317,7 @@ class DesktopApi:
                 "bots": bots[0]["n"] if bots else 0,
                 "trades": open_count[0]["n"] if open_count else 0,
                 "coins": coins,
+                "radar": radar.get("ringing", 0) if radar.get("age_s", 0) < RADAR_OLD_S else 0,
                 "alerts": alerts[0]["n"] if alerts else 0,
             },
         }
@@ -1660,6 +1666,56 @@ class DesktopApi:
                 "audited": bool(flags & STATE_AUDITED), "trade_data": bool(flags & STATE_TRADE_DATA), "migrated": bool(flags & STATE_MIGRATED),
             })
         return {"running": True, "coins": coins, "market": read_status("market") or {}}
+
+    # ------------------------------------------------------------------ crash radar
+
+    @staticmethod
+    def _this_run(name: str, runtime: dict[str, Any] | None) -> dict[str, Any]:
+        """A status file, with its age. Empty when the bot is off or has not written it since it started."""
+        status = (read_status(name) or {}) if runtime else {}
+        written = float(status.get("ts") or 0)
+        return {**status, "age_s": round(max(0.0, time.time() - written), 1)} if runtime and written >= float(runtime["started"]) else {}
+
+    def _radar_learned(self) -> dict[str, Any]:
+        """What the model in use has learned from, its last rounds of training, and how many new crashes wait. Read again only when a file changed."""
+        threads = os.environ.get("OPENBLAS_NUM_THREADS")
+        from radar.grow import HISTORY, MIN_NEW, history, new_crashes
+        from radar.predict import OWN_WEIGHTS
+        from radar.watch import HOME
+
+        if threads is None:
+            os.environ.pop("OPENBLAS_NUM_THREADS", None)  # meant for training only, a bot started from this window would inherit it
+        own = HOME / OWN_WEIGHTS
+        weights = own if own.exists() else PROJECT_ROOT / "radar" / "weights.npz"
+        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (weights, HOME / HISTORY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
+        if files != self._radar_files:
+            with np.load(weights) as z:
+                meta = orjson.loads(str(z["meta"]))
+            rounds = history(HOME)
+            self._radar_facts = {"own": weights == own, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
+                                 "promise": round(100 * meta.get("promise", 0), 1), "promised_on": meta.get("promised_on"), "waiting": self._radar_facts.get("waiting"), "needed": MIN_NEW,
+                                 "rounds": len(rounds), "won": sum(bool(r.get("used")) for r in rounds), "last": rounds[-6:][::-1]}
+            self._radar_files = files
+            # Two weeks of collected coins take half a minute to count, so the page does not wait for it
+            threading.Thread(target=lambda facts=self._radar_facts: facts.update(waiting=new_crashes(HOME)), daemon=True).start()
+        return self._radar_facts
+
+    @_safe
+    def radar(self) -> dict[str, Any]:
+        """The Radar view: what the crash radar hears right now (written by radar/board.py) and what it has learned so far."""
+        from ipc import quick_settings as quick
+
+        runtime = self._runtime()
+        screen, market, settings = self._this_run("radar", runtime), self._this_run("market", runtime), quick.load()
+        for coin in screen.get("coins", []):
+            coin["symbol"] = coin.get("symbol") or _short(coin["mint"])
+        try:
+            learned = self._radar_learned()
+        except Exception as exc:  # a file is damaged or just being replaced: the live part still works
+            learned = {"error": str(exc)}
+        return {"running": runtime is not None, "up_s": round(time.time() - float(runtime["started"])) if runtime else 0, "screen": screen, "old": screen.get("age_s", 0) > RADAR_OLD_S,
+                "learned": learned, "learns": settings["radar_learns"], "whole_market": settings["whole_market"], "behind_s": market.get("behind_s"),
+                "slow": bool(market.get("slow")), "resting": bool(market.get("market_rests")), "connected": market.get("public_logs_connected")}
 
     # ------------------------------------------------------------------ health & costs
 
