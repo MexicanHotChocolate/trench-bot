@@ -8,10 +8,9 @@ half the coin. Before that they look like a natural crowd, buying small random a
 * That person uses the same wallets again. After half an hour of watching, 85-99% of the wallets in a crash had already been in an earlier
   one. Seconds after a coin's birth, such a crew made up half the buyers (median) of coins that crashed later, and none of the others'.
 
-So the bot follows each new coin from birth (one free log subscription per coin, dropped as soon as the coin dies) and keeps this
-ledger. The trades in the coin's very first block, often half the supply, are over before anybody can subscribe. They show up as
-``early_pct``, the share that was already gone at the first trade the bot saw, and are fetched by name once the coin gets somewhere
-(``complete_birth``).
+So the bot listens to every trade of pump.fun (one free subscription) and keeps this ledger for each new coin. ``early_pct`` is the share
+that was gone after the first blocks, often half the supply. Only when the bot missed the launch itself are the trades of the first block
+fetched afterwards (``complete_birth``).
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ CURVE_TOKENS = 793_100_000 * 10**6  # what a normal coin's curve has to sell
 DUST = SUPPLY // 100_000  # a wallet left with less than 0.001% of the supply holds nothing
 MASS_DUMP_WALLETS = 30  # this many wallets selling one coin in one block...
 MASS_DUMP_FALL = 0.40  # ...while its price falls this much is one person at work
+FIRST_BLOCKS = 2  # who bought in these blocks after the launch was ready before it: insiders and snipers
 CREW_SHARE = 0.5  # a wallet is crew when at least half of the coins it traded ended with it in a mass dump (others just sold in that second)
 CREW_MEMORY_S = 2 * 86_400.0  # crews move on to new wallets within a day or so: older crashes say nothing about the next coin
 CREW_RECORD = 34  # bytes per wallet in a stored mass dump: its key, and how many coins it had traded by then
@@ -114,7 +114,8 @@ class Crowd:
 
     from_birth: bool  # followed since it was created: only then does the reading say anything
     creator: bytes = b""
-    early_tokens: int | None = None  # out of the curve before the first trade we saw
+    early_tokens: int | None = None  # out of the curve after its first blocks, or before the first trade we saw when we came late
+    born_slot: int = 0  # the block it was launched in, when we know it
     announced: int = 0  # the creator's first buy as announced, until the real trade is known
     net: dict[bytes, int] = field(default_factory=dict)  # wallet -> tokens bought minus sold
     sellers: set[bytes] = field(default_factory=set)
@@ -148,7 +149,9 @@ class Crowd:
         if slot > self.block:
             dump = self.close_block()
             self.block, self.block_open = slot, self.price or price
-        if self.early_tokens is None and not launch:
+        if self.born_slot and slot <= self.born_slot + FIRST_BLOCKS:
+            self.early_tokens = max(self.early_tokens or 0, CURVE_TOKENS - real_tokens_after)
+        elif self.early_tokens is None and not launch:
             before = real_tokens_after + tokens if is_buy else real_tokens_after - tokens
             self.early_tokens = max(0, CURVE_TOKENS - before)
         self._book(wallet, is_buy, tokens, crews)

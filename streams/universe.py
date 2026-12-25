@@ -1,6 +1,7 @@
 """Market process: the token universe and every data feed, published onto the bus.
 
-Every normal coin is followed from its first second on the free public server, until it has clearly gone nowhere. That is how the bot
+Every trade and launch of pump.fun arrives over the free public server, and the ledger of each normal coin is kept from its first second
+until the coin has clearly gone nowhere. That is how the bot
 knows who is behind it (streams/crowd.py) and why its features and recordings start at birth.
 
 Tiers decide how much (paid) attention a token gets:
@@ -125,14 +126,13 @@ class UniverseConfig:
     scanner_max_targets: int = 3000
     track_mayhem: bool = False
     dex_publish_interval_s: float = 30.0
-    # When to stop listening to a new coin. On 638 coins recorded from birth this kept all 35 that reached 50% of the curve, with about
-    # 9 coins followed at a time (a good coin gets there in half a minute).
-    follow_grace_s: float = 30.0  # every coin gets this long
+    # When to stop keeping the ledger of a new coin. The trades arrive anyway, this only saves memory, so it is generous.
+    follow_grace_s: float = 120.0  # every coin gets this long
     follow_floor_pct: float = 20.0  # after that, one under this progress is dropped...
-    follow_quiet_s: float = 30.0  # ...when nobody has traded it for this long...
-    follow_slow_after_s: float = 600.0  # ...or when it is still there after this long
+    follow_quiet_s: float = 300.0  # ...when nobody has traded it for this long...
+    follow_slow_after_s: float = 3600.0  # ...or when it is still there after this long
     follow_asleep_s: float = 1800.0  # wherever it stands, a coin nobody has traded for this long is over
-    max_followed: int = 60
+    max_followed: int = 1500
     history_from_pct: float = 25.0  # a young coin's trades stay in this process until it gets here, then go out in one piece
     crowd_from_pct: float = 35.0  # readings about who is behind a coin start here
     crowd_every_s: float = 0.5
@@ -183,8 +183,7 @@ class TokenRecord:
     audited: bool = False
     migrated_ts: float | None = None
     last_trade_ts: float = 0.0
-    following: bool = False  # listened to since birth
-    spared: bool = False  # ...on both connections
+    following: bool = False  # its ledger is kept since birth
     born_sig: str = ""  # the transaction that launched it, when the chain itself told us
     first_sig: str = ""  # the first one after that we saw: what came before it is fetched later
     birth_asked: bool = False
@@ -245,8 +244,8 @@ class MarketService:
         self.poller = CurvePoller(rpc, on_curve=self._on_curve_polled, on_missing=self._on_missing)
         self.scanner = DexScreenerScanner(on_snapshot=self._on_snapshot)
         self.curve_to_mint: dict[Pubkey, Pubkey] = {}
-        # Free per-trade logs from the public RPC for every HOT and FOCUS coin (Helius keeps the top FOCUS coins as a
-        # second, faster source). Trades seen on both feeds are dropped by signature.
+        # Every trade of every coin from the public RPC, free (with a key, Helius keeps the top FOCUS coins as a second, faster
+        # source). Trades seen on both feeds are dropped by signature.
         self.public_logs = SparedStream(PUBLIC_WS, _FreeBudget(), name="public-logs", on_curve=self._on_curve_ws, on_trades=self._on_trades,
                                         on_slot=self._on_slot, on_tested=self._on_tested_trades, on_launch=self._on_launch)
         self._seen_sigs: OrderedDict[str, None] = OrderedDict()
@@ -319,6 +318,7 @@ class MarketService:
         await self.helius.watch_slots()
         await self.public_logs.watch_slots()  # keeps the public socket's stall detector fed
         await self.public_logs.watch_launches()
+        await self.public_logs.watch_market()
         await asyncio.gather(
             self.public_logs.run(),
             self.pumpportal.run(),
@@ -376,8 +376,10 @@ class MarketService:
         else:  # PumpPortal was faster: its word about the creator's buy makes way for the trade itself
             rec.born_sig = signature
             rec.crowd.complete_birth()
-        if rec.following and ticks:
-            await self._on_trades(ticks, slot, signature, "")
+        if rec.following:
+            rec.crowd.born_slot = slot
+            if ticks:
+                await self._on_trades(ticks, slot, signature, "")
 
     async def _register(self, rec: TokenRecord, state: CurveState | None, signature: str, *, slot: int, source: int, announced: int) -> None:
         """A coin nobody here knew: keep it, tell everybody, and follow it if it is a normal one. ``announced``: tokens its creator is said to have."""
@@ -427,19 +429,16 @@ class MarketService:
     # ------------------------------------------------------------------ following coins from birth (free)
 
     async def _follow(self, rec: TokenRecord, announced: int) -> None:
-        """Listen to a coin from its first second. Its trades wait here until it has come some way (``history_from_pct``), then all of them
+        """Keep a coin's ledger from its first second. Its trades wait here until it has come some way (``history_from_pct``), then all of them
         go out at once: the bots' features and the replay know the coin since birth, and dead coins cost nothing."""
         rec.following, rec.backlog = True, []
         rec.crowd = Crowd(from_birth=True)
         rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", announced)
         self._followed.add(rec.mint)
-        await self.public_logs.watch_young(rec.mint, rec.curve)
 
-    async def _unfollow(self, rec: TokenRecord) -> None:
-        rec.following, rec.spared, rec.backlog, rec.crowd = False, False, None, None
+    def _unfollow(self, rec: TokenRecord) -> None:
+        rec.following, rec.backlog, rec.crowd = False, None, None
         self._followed.discard(rec.mint)
-        if rec.tier not in (Tier.HOT, Tier.FOCUS):
-            await self.public_logs.unwatch_logs(rec.mint)
 
     def _gone_nowhere(self, rec: TokenRecord, now: float) -> bool:
         cfg, age = self.cfg, now - rec.created_ts
@@ -459,7 +458,7 @@ class MarketService:
             rest = [r for r in followed if r not in done and r.tier not in (Tier.HOT, Tier.FOCUS) and not r.sticky and now - r.created_ts > 10.0]
             done += sorted(rest, key=lambda r: (r.progress, r.created_ts))[:extra]
         for rec in done:
-            await self._unfollow(rec)
+            self._unfollow(rec)
 
     def _hand_over(self, rec: TokenRecord, trade: dict[str, Any]) -> None:
         """One live trade goes to the bots, or waits while its coin is still tiny."""
@@ -639,7 +638,7 @@ class MarketService:
             if not tick.is_sol_paired:
                 continue
             rec = self.records.get(tick.mint)
-            if rec is None:
+            if rec is None or (rec.tier == Tier.DEAD and not rec.sticky):
                 continue
             flags = TICK_IS_BUY if tick.is_buy else 0
             if rec.creator is not None and tick.user == rec.creator:
@@ -660,15 +659,15 @@ class MarketService:
                 rec.crowd_changed = True
                 if dump:
                     self._mass_dump(rec, dump, block)
+            if not (rec.following or rec.tier in (Tier.HOT, Tier.FOCUS) or rec.sticky):
+                if rec.progress >= self.cfg.hot_promote_pct:
+                    self._tier_wake.set()
+                continue  # everybody's trades arrive here; the bots only hear about coins that may matter to them
             self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
                                   "flags": flags, "source": SRC_HELIUS_LOGS})
-            if rec.following and rec.backlog is None:
-                if not rec.spared:
-                    rec.spared = True
-                    await self.public_logs.watch_logs(rec.mint, rec.curve)  # it is going somewhere: the spare connection listens too
-                if rec.first_sig and not rec.birth_asked:
-                    rec.birth_asked = True
-                    self.jobs.start(self._complete_birth(rec))
+            if rec.following and rec.backlog is None and rec.first_sig and not (rec.born_sig or rec.birth_asked):
+                rec.birth_asked = True  # we never heard the launch itself, so the start is missing
+                self.jobs.start(self._complete_birth(rec))
             self._send_crowd(rec, rec.last_trade_ts)
             if rec.tier < Tier.HOT and rec.progress >= self.cfg.hot_promote_pct:
                 self._tier_wake.set()
@@ -804,8 +803,7 @@ class MarketService:
         if tier in streamed and old not in streamed:
             rec.crowd = rec.crowd or Crowd(from_birth=False)  # its biggest holder is still worth knowing; the rest cannot be judged
             await self.helius.watch_account(rec.mint, rec.curve)
-            await self.public_logs.watch_logs(rec.mint, rec.curve)  # free: buyers and amounts for every hot coin
-        if tier == Tier.FOCUS and old != Tier.FOCUS:
+        if tier == Tier.FOCUS and old != Tier.FOCUS and self.settings.has_helius:  # a second, faster source; on the free server it would be mostly noise
             await self.helius.watch_logs(rec.mint, rec.curve)
         if old == Tier.FOCUS and tier != Tier.FOCUS:
             await self.helius.unwatch_logs(rec.mint)
@@ -813,7 +811,6 @@ class MarketService:
             await self.helius.unwatch_account(rec.mint)
             if not rec.following:
                 rec.crowd = None
-                await self.public_logs.unwatch_logs(rec.mint)
         if tier in streamed and not rec.audit_requested:
             rec.audit_requested = True
             self._audit_queue.put_nowait(rec.mint)
@@ -855,7 +852,8 @@ class MarketService:
                     if dump:
                         self._mass_dump(rec, dump, rec.crowd.block)
                 self._send_crowd(rec, now)  # the last trade before a pause must not stay unsaid
-            warm = {r.mint: r.curve for r in self.records.values() if r.tier == Tier.WARM}
+            heard = self.public_logs.is_connected  # then every trade tells the exact state, and only coins without one need to be read
+            warm = {r.mint: r.curve for r in self.records.values() if r.tier == Tier.WARM and not (heard and r.state_exact)}
             if not self.helius.connected.is_set():
                 warm.update({r.mint: r.curve for r in self.records.values() if r.tier in (Tier.HOT, Tier.FOCUS)})
             self.poller.set_targets(warm)

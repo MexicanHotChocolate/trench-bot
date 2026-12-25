@@ -30,7 +30,7 @@ from solders.signature import Signature
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from chain.constants import MINT_AUTHORITY_PDA, bonding_curve_pda
+from chain.constants import MINT_AUTHORITY_PDA, PUMP_PROGRAM_ID, bonding_curve_pda
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from rpc.budget import CreditBudget
 
@@ -40,7 +40,7 @@ logger = logging.getLogger("trench.helius_ws")
 # never reach the chain: on a live recording not one of them moved the price.
 DRY_RUN_SIGNATURE = str(Signature.default())
 HEALTHY_AFTER_S = 10.0  # a connection that lasted this long was fine: reconnect without a pause
-SPARE_DELAY_S = 25.0  # the spare connection starts this much later, so both are never cut in the same moment
+SPARE_DELAY_S = 5.0  # the spare connection starts this much later
 
 
 def _unsubscribe_method(key: str) -> str:
@@ -66,6 +66,7 @@ TradesHandler = Callable[[list[TradeTick], int, str, str], Awaitable[None]]  # t
 SlotHandler = Callable[[int], Awaitable[None]]
 LaunchHandler = Callable[[dict[str, Any], list[TradeTick], int, str], Awaitable[None]]  # the CreateEvent, trades of the same transaction, slot, signature
 LAUNCHES = "launches"
+MARKET = "market"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +89,7 @@ class HeliusStream:
         on_slot: SlotHandler | None = None,
         on_tested: TradesHandler | None = None,
         on_launch: LaunchHandler | None = None,
+        on_down: Callable[[HeliusStream], Awaitable[None]] | None = None,
         compression: str | None = None,
     ) -> None:
         self._url = ws_url
@@ -99,6 +101,7 @@ class HeliusStream:
         self._on_slot = on_slot
         self._on_tested = on_tested
         self._on_launch = on_launch
+        self._on_down = on_down
         self._desired: dict[str, _Sub] = {}
         self._mint_of_key: dict[str, Pubkey] = {}
         self._active: dict[int, str] = {}  # subscription id -> key
@@ -165,6 +168,22 @@ class HeliusStream:
 
     async def unwatch_wallet(self, wallet: Pubkey) -> None:
         await self._drop(f"wallet:{wallet}")
+
+    @property
+    def has_market(self) -> bool:
+        return MARKET in self._desired
+
+    async def watch_market(self) -> None:
+        """Every trade and launch of every pump.fun coin, about 0.5 GB an hour (measured 2026-12-24). "confirmed" on purpose: it is only 0.2 s behind
+        "processed", where the server tells every transaction twice and sniper bots poke at each new coin thousands of times. Following 16 coins one
+        by one at "processed" took three times as much data as this takes for all of them."""
+        if MARKET not in self._desired:
+            sub = _Sub(MARKET, "logsSubscribe", ({"mentions": [str(PUMP_PROGRAM_ID)]}, {"commitment": "confirmed"}), "logsUnsubscribe")
+            self._desired[MARKET] = sub
+            await self._subscribe(sub)
+
+    async def unwatch_market(self) -> None:
+        await self._drop(MARKET)
 
     async def watch_launches(self) -> None:
         """Every new coin on pump.fun, straight from the chain (about 1 MB a minute before compression)."""
@@ -245,6 +264,8 @@ class HeliusStream:
             finally:
                 self._wire_before, self._ws = self.wire_bytes, None
                 self.connected.clear()
+                if self._on_down is not None and opened:
+                    await self._on_down(self)
             if opened and time.monotonic() - opened > HEALTHY_AFTER_S:
                 continue  # it worked until the server cut it, as the free one does about once a minute: come back at once
             await asyncio.sleep(backoff)
@@ -305,12 +326,12 @@ class HeliusStream:
         ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
         slot = int((result.get("context") or {}).get("slot", 0))
         signature = str(value.get("signature", ""))
-        if key == LAUNCHES:
-            for name, body in events:
-                if name == "CreateEvent" and signature != DRY_RUN_SIGNATURE and self._on_launch is not None:
-                    await self._on_launch(body, ticks, slot, signature)
+        launched = [body for name, body in events if name == "CreateEvent"] if key in (LAUNCHES, MARKET) else []
+        if launched and signature != DRY_RUN_SIGNATURE and self._on_launch is not None:
+            for body in launched:
+                await self._on_launch(body, ticks, slot, signature)
             return
-        if not ticks:
+        if not ticks or launched or key == LAUNCHES:
             return
         self.last_slot = max(self.last_slot, slot)
         if signature != DRY_RUN_SIGNATURE:
@@ -325,12 +346,14 @@ class HeliusStream:
 
 
 class SparedStream:
-    """Two connections with the same subscriptions. The free public server cuts every connection about once a minute, and what happens until
-    it is back is lost for good: a wallet's sale, a crash, a graduation. With a spare the other one hears it. Every trade arrives twice; the
-    caller drops the second copy by its signature."""
+    """The whole market over one connection, with a second one standing by. The free public server cuts every connection about once a minute, and
+    what happens until it is back is lost for good: a wallet's sale, a crash, a graduation. So the moment the listening connection is cut the
+    other one takes over, which costs a fraction of a second instead of listening to everything twice. Launches, which are few and urgent,
+    are heard on both."""
 
     def __init__(self, ws_url: str, budget: Any, *, name: str, **handlers: Any) -> None:
-        self.streams = tuple(HeliusStream(ws_url, budget, name=f"{name}-{i + 1}", compression="deflate", **handlers) for i in range(2))
+        self.streams = tuple(HeliusStream(ws_url, budget, name=f"{name}-{i + 1}", compression="deflate", on_down=self._take_over, **handlers) for i in range(2))
+        self.takeovers = 0
 
     @property
     def is_connected(self) -> bool:
@@ -344,17 +367,16 @@ class SparedStream:
     def stalls(self) -> int:
         return sum(s.stalls for s in self.streams)
 
-    async def watch_young(self, mint: Pubkey, curve: Pubkey) -> None:
-        """A coin nobody knows yet: one connection is enough. Nine tenths of the traffic is failed orders on coins that go nowhere."""
-        await self.streams[0].watch_logs(mint, curve)
+    async def watch_market(self) -> None:
+        if not any(s.has_market for s in self.streams):
+            await self.streams[0].watch_market()
 
-    async def watch_logs(self, mint: Pubkey, curve: Pubkey) -> None:
-        for stream in self.streams:
-            await stream.watch_logs(mint, curve)
-
-    async def unwatch_logs(self, mint: Pubkey) -> None:
-        for stream in self.streams:
-            await stream.unwatch_logs(mint)
+    async def _take_over(self, cut: HeliusStream) -> None:
+        other = self.streams[0] if cut is self.streams[1] else self.streams[1]
+        if cut.has_market and other.connected.is_set():  # with nobody standing by it stays with the first, which is back in a moment
+            await other.watch_market()
+            await cut.unwatch_market()
+            self.takeovers += 1
 
     async def watch_launches(self) -> None:
         for stream in self.streams:

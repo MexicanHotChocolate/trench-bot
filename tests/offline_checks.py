@@ -1186,22 +1186,11 @@ def main() -> int:
     from streams import universe as _uni
     from streams.helius_processed_ws import SparedStream as _Spared
 
-    def _follow_coin(trades: list[tuple[int, bool, float]], *, announce: bool = True) -> tuple[object, list, list[tuple[object, dict]], list[str]]:
-        """A coin's life through the market process: announced, then (wallet, buys?, SOL) trades. (service, ticks sent on, events, log subscriptions)"""
-        ticks, events, logs = [], [], []
-
-        class _Logs:
-            async def watch_young(self, mint, _curve):
-                logs.append(f"young {mint}")
-
-            async def watch_logs(self, mint, _curve):
-                logs.append(f"+{mint}")
-
-            async def unwatch_logs(self, mint):
-                logs.append(f"-{mint}")
-
+    def _follow_coin(trades: list[tuple[int, bool, float]], *, announce: bool = True, found_late: bool = False) -> tuple[object, list, list[tuple[object, dict]]]:
+        """A coin's life through the market process: announced, then (wallet, buys?, SOL) trades. (service, ticks sent on, events)"""
+        ticks, events = [], []
         svc = object.__new__(_Market)
-        svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Logs()
+        svc.cfg, svc.records, svc._followed = _uni.UniverseConfig(), {}, set()
         svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
@@ -1212,6 +1201,8 @@ def main() -> int:
             svc._tier_wake = _aio_guard.Event()
             creator = Pubkey.from_bytes(bytes([99]) * 32)
             vs, vt = 30.0, 1_073_000_000 * 10**6
+            if found_late:
+                svc.records[coin] = _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0)
             if announce:
                 await svc._on_new_token({"mint": str(coin), "traderPublicKey": str(creator), "initialBuy": 20_000_000.0, "bondingCurveKey": str(_curve_pda(coin))})
             for n, (wallet, buys, sol_in) in enumerate(trades):
@@ -1223,17 +1214,19 @@ def main() -> int:
                 await svc._on_trades([tick], 100 + n, f"sig{n}", "")  # the spare connection says it again
                 vs, vt = new_vs, new_vt
 
+            svc._woken = svc._tier_wake.is_set()
+
         _aio_guard.run(_live())
-        return svc, ticks, events, logs
+        return svc, ticks, events
 
     rising = [(1, True, 5.0), (2, True, 5.0), (3, True, 5.0), (2, False, 2.0), (4, True, 25.0), (5, True, 10.0), (3, False, 1.0), (6, True, 5.0)]
-    tiny_svc, tiny_ticks, tiny_events, tiny_logs = _follow_coin(rising[:3])
-    full_svc, full_ticks, full_events, full_logs = _follow_coin(rising)
+    tiny_svc, tiny_ticks, tiny_events = _follow_coin(rising[:3])
+    full_svc, full_ticks, full_events = _follow_coin(rising)
     crowd_events = [b for k, b in full_events if k == _Kind.CROWD]
     pre_audits = [b for k, b in full_events if k == _Kind.AUDIT]
     trade_ticks = [t for t in full_ticks if int(t["token_amount"]) > 0]
-    check("coins from birth: a new coin is listened to at once, and while it is tiny its trades wait instead of flooding the bots",
-          tiny_logs == [f"young {coin}"] and full_logs == [f"young {coin}", f"+{coin}"] and not [t for t in tiny_ticks if int(t["token_amount"]) > 0] and len(tiny_svc.records[coin].backlog) == 3
+    check("coins from birth: a new coin is followed at once, and while it is tiny its trades wait instead of flooding the bots",
+          tiny_svc._followed == {coin} and not [t for t in tiny_ticks if int(t["token_amount"]) > 0] and len(tiny_svc.records[coin].backlog) == 3
           and not [k for k, _b in tiny_events if k == _Kind.CROWD])
     check("coins from birth: once it takes off every trade since birth is handed over, in order and each one once",
           len(trade_ticks) == 8 and [int(t["slot"]) for t in trade_ticks] == list(range(100, 108)) and full_svc.records[coin].backlog is None
@@ -1251,23 +1244,15 @@ def main() -> int:
         "Program data: vdt/007mYe472aCWuKojga/KbAYsUBx9NLC2XnI+h16Z7meSbKtc7xVBFi8EAAAANgouHZNtAQABMaSLBij1lSGKRMlUDAU175A2QgaHGAeTifOypkgCM13WACxrAAAAABXtOSsLAAAAygWqKlBiAgAVQRYvBAAAAMptl96+YwEAF2yyhLW8UJXMNDAWk+LPaOIiS0GMY5xFyKaFWGhaCG1fAAAAAAAAACjiLAoAAAAAMaSLBij1lSGKRMlUDAU175A2QgaHGAeTifOypkgCM10eAAAAAAAAAEOYNgMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAGJ1eQAAAAAAAAAAAAAAAAAAAAAAiBMAAAAAAAAUcRYFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABVBFi8EAAAAFe05KwsAAAAVQRYvBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     ]
 
-    def _launch(order: tuple[str, ...]) -> tuple[object, list[str], list, list]:
-        """The same launch told by the chain and / or PumpPortal, in this order, then a stranger's buy. (service, log subscriptions, new-coin messages, jobs)"""
+    def _launch(order: tuple[str, ...]) -> tuple[object, list, list]:
+        """The same launch told by the chain and / or PumpPortal, in this order, then a stranger's buy. (service, new-coin messages, jobs)"""
         from solders.signature import Signature as _Signature
 
-        from streams.helius_processed_ws import LAUNCHES as _LAUNCHES, HeliusStream as _Stream
+        from streams.helius_processed_ws import LAUNCHES as _LAUNCHES, MARKET as _MARKET, HeliusStream as _Stream
 
-        subs, news, jobs = [], [], []
-
-        class _Logs:
-            async def watch_young(self, mint, _curve):
-                subs.append(f"young {mint}")
-
-            async def watch_logs(self, mint, _curve):
-                subs.append(f"+{mint}")
-
+        news, jobs = [], []
         svc = object.__new__(_Market)
-        svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Logs()
+        svc.cfg, svc.records, svc._followed = _uni.UniverseConfig(), {}, set()
         svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus, svc._event = _NS(ticks=_NS(publish=lambda _t: None)), lambda kind, body: news.append(body) if kind == _Kind.NEW_TOKEN else None
@@ -1282,25 +1267,27 @@ def main() -> int:
                     await svc._on_new_token({"mint": clawd, "traderPublicKey": maker, "initialBuy": 401_953_593.887286, "vSolInBondingCurve": 47.969856789,
                                              "vTokensInBondingCurve": 671_046_406.112714, "signature": "LAUNCH"})
                 else:
-                    sig = {"chain": "LAUNCH", "tested": str(_Signature.default()), "failed": "F"}[who]
-                    await stream._handle_logs(_LAUNCHES, {"context": {"slot": 50}, "value": {"signature": sig, "err": {"x": 1} if who == "failed" else None, "logs": LAUNCH_LOGS}})
+                    sig = {"chain": "LAUNCH", "market": "LAUNCH", "tested": str(_Signature.default()), "failed": "F"}[who]
+                    await stream._handle_logs(_MARKET if who == "market" else _LAUNCHES, {"context": {"slot": 50}, "value": {"signature": sig, "err": {"x": 1} if who == "failed" else None, "logs": LAUNCH_LOGS}})
             rec = svc.records.get(Pubkey.from_string(clawd))
             if rec is not None:  # 100 M more tokens were gone by the time we could listen
                 after = CurveState(560_000_000 * 10**6, 57_480_000_000, 280_100_000 * 10**6, 27_480_000_000, 10**15)
                 await svc._on_trades([_TradeTick(rec.mint, Pubkey.new_unique(), True, 10**9, 11_046_406 * 10**6, 0, after, 0, 0, 95, 30, "", Pubkey.default(), False)], 51, "next", "")
 
         _aio_guard.run(_tell())
-        return svc, subs, news, jobs
+        return svc, news, jobs
 
-    told = [_launch(order) for order in (("chain", "chain", "portal"), ("portal", "chain", "chain"), ("chain",), ("portal",))]
+    told = [_launch(order) for order in (("chain", "chain", "portal", "market"), ("portal", "chain", "market"), ("chain",), ("market", "chain"), ("portal",))]
     told_reads = [next(iter(svc.records.values())).crowd.read() for svc, *_ in told]
     check("new coins: a launch heard from the chain, from PumpPortal or from both is one coin, and its creator's buy counts once",
-          all(len(s.records) == 1 and len(news) == 1 and news[0]["sig"] == "LAUNCH" and [x[:5] for x in subs].count("young") == 1 for s, subs, news, _j in told)
-          and all(r["traders"] == 2 and r["creator_pct"] == 40.2 and r["early_pct"] == 50.2 for r in told_reads))
-    check("new coins: the rest of the first block is fetched after the first trade we heard ourselves, also when the creator alone takes the coin past 25%",
-          all(j == ["_complete_birth"] and next(iter(s.records.values())).first_sig == "next" for s, _x, _n, j in told))
+          all(len(s.records) == 1 and len(news) == 1 and news[0]["sig"] == "LAUNCH" and len(s._followed) == 1 for s, news, _j in told)
+          and all(r["traders"] == 2 and r["creator_pct"] == 40.2 for r in told_reads))
+    check("new coins: what was gone after the first blocks counts as early, the same whether we heard the launch itself or came a moment later",
+          [r["early_pct"] for r in told_reads] == [51.3, 51.3, 51.3, 51.3, 50.2])
+    check("new coins: the start of a coin is fetched only when we never heard its launch",
+          [j for _s, _n, j in told] == [[], [], [], [], ["_complete_birth"]] and next(iter(told[4][0].records.values())).first_sig == "next")
     check("new coins: the news of a launch says what its creator paid, whoever tells it first",
-          all(round(news[0]["launch_sol"], 2) == 17.97 for _s, _x, news, _j in told) and told[0][2][0]["token_program"].startswith("Tokenz"))
+          all(round(news[0]["launch_sol"], 2) == 17.97 for _s, news, _j in told) and told[0][1][0]["token_program"].startswith("Tokenz"))
     check("new coins: launches that failed or were only tested are not coins", _launch(("failed", "tested"))[0].records == {})
 
     def _dead(progress: float, age: float, silent: float, **changes: object) -> bool:
@@ -1310,10 +1297,13 @@ def main() -> int:
         return _Market._gone_nowhere(_NS(cfg=_uni.UniverseConfig()), rec, 10_000.0)
 
     check("coins from birth: a coin that went nowhere is dropped; a young one, one still trading, a big one and one a bot holds are kept",
-          _dead(5, 60, 45) and _dead(12, 700, 1) and not _dead(5, 20, 20) and not _dead(12, 100, 5) and not _dead(40, 3000, 900) and _dead(40, 3000, 2000)
-          and not _dead(5, 60, 45, sticky={"pos:x"}) and _dead(99, 60, 1, tier=_uni.Tier.MIGRATED))
-    late_svc, _late_ticks, late_events, _late_logs = _follow_coin(rising, announce=False)
+          _dead(5, 600, 400) and _dead(12, 3700, 1) and not _dead(5, 100, 100) and not _dead(12, 600, 5) and not _dead(40, 3000, 900) and _dead(40, 3000, 2000)
+          and not _dead(5, 600, 400, sticky={"pos:x"}) and _dead(99, 60, 1, tier=_uni.Tier.MIGRATED))
+    late_svc, _late_ticks, late_events = _follow_coin(rising, announce=False)
     check("coins from birth: trades of a coin the bot never saw being born change nothing", late_svc.records == {} and late_events == [])
+    old_svc, old_ticks, old_events = _follow_coin(rising, announce=False, found_late=True)
+    check("whole market: trades of a coin nobody follows keep its price right without bothering the bots, and wake them when it gets far",
+          old_ticks == [] and old_events == [] and round(old_svc.records[coin].progress) == 61 and old_svc._woken and old_svc.records[coin].state_exact and old_svc.records[coin].crowd is None)
 
 
     def _curve_at(v_sol: float) -> CurveState:
@@ -1369,11 +1359,7 @@ def main() -> int:
         svc._dump_times, svc._watching_since = __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
         svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
-
-        async def _listen(*_a) -> None:
-            return None
-
-        svc.public_logs, svc.jobs = _NS(watch_logs=_listen), _NS(start=lambda job: job.close())
+        svc.jobs = _NS(start=lambda job: job.close())
         svc.records = {coin: _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), following=True)}
         steps = [(w, True, 60 + w / 4, w) for w in range(1, 46)] + [(w, False, 71 - w * 0.8, 100) for w in range(1, 46)] + [(77, True, 36.0, 200)]
         for n, (w, buys, v_sol, block) in enumerate(steps):
@@ -1435,17 +1421,20 @@ def main() -> int:
           and [int(t["slot"]) for t in birth_ticks] == [50, 50, 51] and all(int(t["flags"]) & 128 for t in birth_ticks))
     check("coins from birth: when the server does not answer, the ledger stays as it was", without["traders"] == 3 and without["creator_pct"] == 2.0 and no_ticks == [])
 
-    async def _two_connections() -> list[int]:
+    async def _two_connections() -> list[list[bool]]:
+        """Which connection hears the market: at the start, after the first is cut with the other standing by, and after a cut with nobody there."""
         pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
-        await pair.watch_young(coin, coin)
-        before = [len(s._desired) for s in pair.streams]
-        await pair.watch_logs(coin, coin)
-        before += [len(s._desired) for s in pair.streams]
-        await pair.unwatch_logs(coin)
-        return before + [len(s._desired) for s in pair.streams] + [int(pair.is_connected)]
+        await pair.watch_market()
+        seen = [[s.has_market for s in pair.streams]]
+        pair.streams[1].connected.set()
+        await pair._take_over(pair.streams[0])
+        seen.append([s.has_market for s in pair.streams])
+        await pair._take_over(pair.streams[0])  # the one standing by is cut: nothing changes
+        await pair._take_over(pair.streams[1])  # the listening one is cut while the other is away: it keeps the job
+        return [*seen, [s.has_market for s in pair.streams], [pair.takeovers == 1]]
 
-    check("free server: both connections listen to every coin that takes off, so the cut it makes about once a minute loses nothing",
-          _aio_guard.run(_two_connections()) == [1, 0, 1, 1, 0, 0, 0])
+    check("whole market: one connection listens, and when the free server cuts it the one standing by takes over",
+          _aio_guard.run(_two_connections()) == [[True, False], [False, True], [False, True], [True]])
 
     from filters.anti_rug_ml import GateThresholds as _Limits
     from strategies.params import clamp_params as _clamped
