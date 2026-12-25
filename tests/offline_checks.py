@@ -2523,6 +2523,10 @@ def main() -> int:
           and after_reset["history"][0]["total_sol"] == -0.05 and after_reset["since_ms"] == int((t0 + 25 * 3600) * 1000)
           and quiet is None and kept and "kept" in kept and after_keep["since_ms"] == after_reset["since_ms"] and len(after_keep["history"]) == 1)
 
+    from tests.backup import check_backup
+
+    check_backup(check)
+
     print(f"\n{_passed} passed, {len(_failures)} failed")
     for label in _failures:
         print("  FAILED:", label)

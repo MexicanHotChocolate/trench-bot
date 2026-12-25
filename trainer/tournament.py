@@ -21,10 +21,12 @@ import logging
 import math
 import os
 import random
+import sqlite3
 import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import aiosqlite
@@ -65,6 +67,18 @@ _CLOSED = ("CLOSED_TP", "CLOSED_SL", "CLOSED_TIME", "CLOSED_ANTIRUG", "CLOSED_MI
 
 def _utc_date(ts: float | None = None) -> str:
     return datetime.fromtimestamp(time.time() if ts is None else ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def _copy_database(source: Path, target: Path) -> None:
+    """On its own connection: the shared one refuses while any other query is open. Only a finished copy gets the real name."""
+    part = target.with_suffix(".part")
+    part.unlink(missing_ok=True)
+    db = sqlite3.connect(source, timeout=30)
+    try:
+        db.execute("VACUUM INTO ?", (str(part),))
+    finally:
+        db.close()
+    part.replace(target)
 
 
 def slot_of(bot_id: str) -> int:
@@ -1234,7 +1248,7 @@ class TrainerService:
         if target.exists():
             return
         await self.conn.commit()
-        await self.conn.execute("VACUUM INTO ?", (str(target),))
+        await asyncio.to_thread(_copy_database, Path(self.settings.db_path), target)
         for old in sorted(backups.glob("trench-*.sqlite3"))[:-keep]:
             old.unlink(missing_ok=True)
         self.status["last_backup"] = target.name
