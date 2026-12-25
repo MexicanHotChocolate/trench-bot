@@ -99,3 +99,15 @@ def check_long_runs(check: Callable[[str, bool], None]) -> None:
         main.time, main.stay_awake, main.wants_awake = real
     check("long runs: after a night of sleep nothing is killed for its silence, but what still says nothing 90 seconds later is", after_the_night == 0 and len(killed) >= 1)
     check("long runs: the PC is asked once to stay awake, not every second", asked == [True])
+
+    from tools.home_report import report, trouble
+
+    address, key = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
+    with tempfile.TemporaryDirectory() as folder:
+        lines = [f"2026-12-26 10:00:0{n},123 market trench.rpc ERROR https://x.test/?api-key={key} failed for {address} in C:\\Users\\somebody\\bot\\a.py" for n in range(3)]
+        (Path(folder) / "market.log").write_text("\n".join([*lines, "2026-12-26 10:00:09,123 market trench.rpc INFO all is well", "no log line"]), encoding="utf-8")
+        text = "\n".join(trouble(Path(folder)))
+        empty = report(Path(folder) / "nothing.sqlite3")
+    check("home report: it counts the same error once, and has no address, no key and no name in it",
+          "3 errors and 0 warnings" in text and "3 x market" in text and address not in text and key not in text and key[:8] not in text and "somebody" not in text and "well" not in text)
+    check("home report: it also works before the bot has ever run", "Start the bot first" in empty and "PREDICTIONS" in empty)

@@ -131,6 +131,9 @@ You need Windows 11, Python 3.13 and a decent CPU. The demo and the tests also r
 2. Put in a free [Helius](https://helius.dev) key. It works without one, but the public data is slow
 3. Run `run_trench_bot.bat`
 4. For the app window: `.venv\Scripts\python -m ui.desktop_app`
+5. After a day or two: `.venv\Scripts\python -m tools.home_report` tells you if everything ran, if any bot is close to proof and what the radar saw
+
+While it runs, Windows doesn't go to sleep on its own (only when plugged in, and you can switch that off).
 
 It makes its own empty wallet key to sign the fake trades. Don't put money in it.
 
@@ -157,7 +160,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-333 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+335 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
