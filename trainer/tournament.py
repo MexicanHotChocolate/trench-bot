@@ -57,7 +57,7 @@ from trainer.training import REQUESTS as TRAINING_REQUESTS, TrainingCoordinator
 from trainer.playbook import write_playbook
 from trainer.wallet_sources import fetch_cabalspy, worth_tracking
 from trainer.genetic_optimizer import GateConfig, GenomeState, TradeRecord, compute_metrics, evaluate_live_gate, evolve
-from trainer.wallet_harvester import TradeRow, score_wallets
+from trainer.wallet_harvester import harvest
 
 logger = logging.getLogger("trench.trainer")
 
@@ -69,13 +69,25 @@ def _utc_date(ts: float | None = None) -> str:
     return datetime.fromtimestamp(time.time() if ts is None else ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
+# Raw trades and thoughts are up to 1 GB a day and thrown away after a few days anyway. Seven copies of them would fill the disk
+NOT_KEPT = ("trades", "decisions")
+
+
 def _copy_database(source: Path, target: Path) -> None:
-    """On its own connection: the shared one refuses while any other query is open. Only a finished copy gets the real name."""
+    """Everything but NOT_KEPT. On its own connection, because the shared one is busy. Only a finished copy gets the real name."""
     part = target.with_suffix(".part")
     part.unlink(missing_ok=True)
-    db = sqlite3.connect(source, timeout=30)
+    db = sqlite3.connect(part, uri=True, timeout=30)
     try:
-        db.execute("VACUUM INTO ?", (str(part),))
+        db.execute("ATTACH ? AS bot", (f"file:{source.as_posix()}?mode=ro",))
+        db.execute("BEGIN")  # one moment for all tables
+        parts = db.execute("SELECT type, name, sql FROM bot.sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type != 'table'").fetchall()
+        for kind, name, sql in parts:  # tables first, then their indexes
+            db.execute(sql)
+            if kind == "table" and name not in NOT_KEPT:
+                db.execute(f'INSERT INTO main."{name}" SELECT * FROM bot."{name}"')
+        db.execute(f"PRAGMA main.user_version = {int(db.execute('PRAGMA bot.user_version').fetchone()[0])}")
+        db.commit()
     finally:
         db.close()
     part.replace(target)
@@ -1424,6 +1436,17 @@ class TrainerService:
         logger.info("Evolution step: %s", summary)
         return summary
 
+    async def _throw_away(self, table: str, before: int, at_once: int = 20_000) -> int:
+        """In small bites: a day of the whole market is a million rows, and nobody else can write to the database meanwhile."""
+        gone = 0
+        while True:
+            cur = await self.conn.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE ts < ? LIMIT ?)", (before, at_once))
+            await self.conn.commit()
+            gone += cur.rowcount
+            if cur.rowcount < at_once:
+                return gone
+            await asyncio.sleep(0.05)
+
     async def _nightly_loop(self) -> None:
         while True:
             await asyncio.sleep(60)
@@ -1436,7 +1459,7 @@ class TrainerService:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
                     for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9), ("launch_rides", 30)):
-                        await self.conn.execute(f"DELETE FROM {table} WHERE ts < ?", (int(time.time()) - days * 86_400,))
+                        await self._throw_away(table, int(time.time()) - days * 86_400)
                     await self.refit_rug_model()
                     await self.backup_db()
                 except Exception:
@@ -1475,13 +1498,8 @@ class TrainerService:
     # ------------------------------------------------------------------ smart-wallet harvest
 
     async def harvest_now(self) -> int:
-        cutoff = int(time.time()) - 48 * 3600
-        async with self.conn.execute(
-            "SELECT mint, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok FROM trades WHERE ts >= ?", (cutoff,)
-        ) as cur:
-            rows = [TradeRow(r[0], int(r[1]), r[2], bool(r[3]), int(r[4]), int(r[5]), int(r[6]), int(r[7])) for r in await cur.fetchall()]
-        scores = score_wallets(rows)
         now = int(time.time())
+        scores = await self.training._in_pool(harvest, str(self.settings.db_path), now - 48 * 3600)
         for s in scores[:400]:
             await self.conn.execute(
                 """INSERT INTO tracked_wallets (wallet_address, label, discovery_source, first_seen_ts, total_observed_trades, follower_2s_win_rate,

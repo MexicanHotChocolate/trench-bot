@@ -306,6 +306,9 @@ def _upgraded(tape: Tape) -> Tape:
     return tape
 
 
+MOST_COINS = 12_000  # in the archive, the newest ones: about 300 MB, a week of a busy market
+
+
 def save_corpus(tapes: Mapping[str, Tape], path: Path = CORPUS_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -348,6 +351,8 @@ def update_corpus(db_path: Path, *, model: RugModel | None = None, path: Path = 
                 tape.pool = pool_prices(conn, mint)
     finally:
         conn.close()
+    if len(tapes) > MOST_COINS:  # every training process loads all of it, and what coins did months ago says little
+        tapes = dict(sorted(tapes.items(), key=lambda t: t[1].first_ts)[-MOST_COINS:])
     save_corpus(tapes, path)
     return tapes
 
