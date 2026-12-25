@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
+import io
+import sys
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -79,6 +82,26 @@ def check_any_coin(check: Callable[[str, bool], None], launch_logs: Sequence[str
         except NotFound as sorry:
             return str(sorry)
         return ""
+
+    async def another_kind(_signature: str) -> dict[str, Any]:
+        return {"slot": 100, "meta": {"logMessages": [_event("CreateEvent", {**launch["CreateEvent"], "is_mayhem_mode": True})]}}
+
+    check("radar for any coin: no verdict about coins it doesn't know, like those in mayhem mode", "only knows normal coins" in refuses(mint, signatures, another_kind, 50))
+
+    from radar import check as script
+    from rpc.helius_client import RpcError
+
+    async def busy(_mint: Pubkey, _most: int) -> str:
+        raise RpcError("getTransaction", 429, "too many requests")
+
+    real_ask, real_arguments, said = script.ask, sys.argv, io.StringIO()
+    script.ask, sys.argv = busy, ["check", str(mint)]
+    try:
+        with contextlib.redirect_stdout(said):
+            code = script.main()
+    finally:
+        script.ask, sys.argv = real_ask, real_arguments
+    check("radar for any coin: a busy server gives a sentence, not a traceback", code == 1 and "Try again in a minute" in said.getvalue())
 
     chain_without_launch = refuses(Pubkey.new_unique(), signatures, transaction, 50)
     check("radar for any coin: no verdict when trades are missing or the launch is not there", "left out" in refuses(mint, signatures, forgetful, 300) and "launch" in chain_without_launch)

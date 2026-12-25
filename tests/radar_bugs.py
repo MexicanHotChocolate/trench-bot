@@ -57,6 +57,15 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         crashes = sum(bool(e["crash"]) for e in examples)
         check("crash radar: files cut off by a power failure are skipped, everywhere", grow.new_crashes(home) == crashes and len(read(sorted(home.glob("coins_*.npz")))["trades"]) == len(examples))
 
+        locked, real_load = home / "coins_2026_1.npz", np.load
+        grow._read_crash_times.cache_clear()
+        np.load = lambda path, *a, **k: (_ for _ in ()).throw(PermissionError("a virus scanner has it")) if Path(path) == locked else real_load(path, *a, **k)
+        try:
+            meanwhile = grow.new_crashes(home)
+        finally:
+            np.load = real_load
+        check("crash radar: a file that can't be read for a moment counts again afterwards", 0 < meanwhile < crashes and grow.new_crashes(home) == crashes)
+
         model, old_home, old_state = Radar.load(), watch.HOME, (watch._radar, watch._loaded)
         (home / "weights.npz").write_bytes(whole[:5000])
         watch.HOME, watch._radar, watch._loaded = home, None, (-1.0, 0.0)
