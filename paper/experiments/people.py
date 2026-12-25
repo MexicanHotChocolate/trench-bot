@@ -12,6 +12,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy.stats import hypergeom
@@ -21,6 +22,7 @@ from paper.experiments.common import SLOT_S, keep
 LEAST_WALLETS, FALL = 30, 0.4  # what counts as a crash: this many sellers in one block, and this much of the price gone
 SHARED, SHARED_LEAST, BY_CHANCE = 0.1, 5, 1e-9  # when two crashes belong together
 FEE = 0.0125
+EDGES = [0, 2, 5, 10, 20, 40, 80, 160]  # minutes between two coins
 NORMAL_CURVE = 32.19e24  # virtual SOL times virtual tokens of a normal coin
 DRY_RUN = "1" * 64  # signature of transactions that were only tried out
 
@@ -30,6 +32,7 @@ class Crash:
     slot: int
     hour: float
     sellers: set[str]
+    mint: str = ""  # never stored
     result: float = 0.0
     crew: set[str] = field(default_factory=set)  # those that spend at least half of their coins on crashes
 
@@ -55,7 +58,7 @@ def read(folder: Path) -> tuple[list[Crash], collections.Counter[str]]:
             sellers = {r[2] for r in block if not r[3]}
             if len(rows) >= LEAST_WALLETS and len(sellers) >= LEAST_WALLETS and block[-1][5] / block[-1][6] < (1 - FALL) * before[-1][5] / before[-1][6]:
                 t = time.localtime(rows[0][1])
-                crash = Crash(block[0][0], t.tm_hour + t.tm_min / 60 + t.tm_sec / 3600 + 24 * (t.tm_mday - 23), sellers)
+                crash = Crash(block[0][0], t.tm_hour + t.tm_min / 60 + t.tm_sec / 3600 + 24 * (t.tm_mday - 23), sellers, mint)
                 own = sellers | {creator.get(mint, "")}
                 crash.result = sum((-1 if r[3] else 1) * r[4] / 1e9 - FEE * r[4] / 1e9 for r in rows if r[2] in own)
                 found.append(crash)
@@ -65,6 +68,28 @@ def read(folder: Path) -> tuple[list[Crash], collections.Counter[str]]:
     for c in found:
         c.crew = {w for w in c.sellers if hits[w] >= 0.5 * traded[w]}
     return found, traded
+
+
+def ordinary(folder: Path, crash_wallets: set[str], least: int = 60) -> dict[str, Any]:
+    """The control: do wallets of ordinary coins disappear just as fast? Coins with at least ``least`` wallets and no crash, and who came back a day later."""
+    coin: dict[str, tuple[int, set[str]]] = {}
+    day: dict[int, set[str]] = {23: set(), 24: set()}
+    for path in sorted(folder.glob("*.sqlite3")):
+        db = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        for mint, slot, ts, user in db.execute("SELECT mint, slot, ts, user_address FROM trades WHERE signature != ? AND ts > 1700000000 ORDER BY slot, rowid", (DRY_RUN,)):
+            coin.setdefault(mint, (slot, set()))[1].add(user)
+            day[time.localtime(ts).tm_mday].add(user)
+        db.close()
+    normal = sorted(((s, w) for s, w in coin.values() if len(w) >= least and not len(w & crash_wallets) > 0.2 * len(w)), key=lambda c: c[0])
+    total, pairs = collections.Counter(), collections.Counter()
+    for i, (s, w) in enumerate(normal):
+        for t, v in normal[:i]:
+            k = int(np.searchsorted(EDGES, (s - t) * SLOT_S / 60))
+            pairs[k] += 1
+            total[k] += len(w & v) / min(len(w), len(v))
+    others = day[23] - crash_wallets
+    return {"coins": len(normal), "shared_by_age": [{"minutes": [EDGES[k - 1], EDGES[k] if k < len(EDGES) else None], "shared": total[k] / pairs[k], "pairs": pairs[k]} for k in sorted(pairs) if k],
+            "next_evening": {"crash_wallets": [len(crash_wallets & day[23] & day[24]), len(crash_wallets & day[23])], "others": [len(others & day[24]), len(others)]}}
 
 
 def _by_slot(rows: list[tuple]) -> list[tuple[int, list[tuple]]]:
@@ -121,14 +146,17 @@ def main() -> None:
     end = crashes[-2].slot * SLOT_S / 60  # the last crash of the morning
     career = [max(v) - min(v) for v in seen.values() if len(v) > 1 and min(v) < end - 60]
     print(f"minutes a wallet is in use: median {np.median(career):.1f}, 90% {np.percentile(career, 90):.1f} ({len(career)} wallets in more than one crash)")
-    edges = [0, 2, 5, 10, 20, 40, 80, 160]
     total, pairs = collections.Counter(), collections.Counter()
     for i, a in enumerate(crashes[:-1]):
         for b in crashes[:i]:
-            k = int(np.searchsorted(edges, (a.slot - b.slot) * SLOT_S / 60))
+            k = int(np.searchsorted(EDGES, (a.slot - b.slot) * SLOT_S / 60))
             pairs[k] += 1
             total[k] += len(a.sellers & b.sellers) / min(len(a.sellers), len(b.sellers))
-    by_age = [{"minutes": [edges[k - 1], edges[k] if k < len(edges) else None], "shared": total[k] / pairs[k], "pairs": pairs[k]} for k in sorted(pairs)]
+    by_age = [{"minutes": [EDGES[k - 1], EDGES[k] if k < len(EDGES) else None], "shared": total[k] / pairs[k], "pairs": pairs[k]} for k in sorted(pairs)]
+    control = ordinary(Path(sys.argv[1]), set(pool.tolist()))
+    back = control["next_evening"]
+    print(f"the same for {control['coins']} ordinary coins:", [(r["minutes"], round(r["shared"], 3)) for r in control["shared_by_age"]])
+    print(f"seen again the next evening: {back['crash_wallets'][0]} of {back['crash_wallets'][1]} crash wallets, {back['others'][0]} of {back['others'][1]} others")
     print("wallets in common by minutes between two crashes:", [(r["minutes"], round(r["shared"], 4)) for r in by_age])
 
     result = np.array([c.result for c in crashes])
@@ -138,7 +166,7 @@ def main() -> None:
     print(f"result of a crash: median {np.median(result):+.2f} SOL, won {np.mean(result > 0):.0%}, all together {result.sum():+.0f}; best five groups {[round(v) for _, v in of_group.most_common(5)]}")
     number = {g: n for n, (g, _) in enumerate(sizes.most_common())}
     keep("people", {"crashes": [{"hour": round(c.hour, 3), "group": number[g], "wallets": len(c.crew), "result": round(c.result, 2)} for c, g in zip(crashes, group, strict=True)],
-                    "links": links, "links_by_chance": chance, "groups": len(sizes), "span_minutes": float(np.median(span)), "career_minutes": float(np.median(career)), "shared_by_age": by_age,
+                    "links": links, "links_by_chance": chance, "groups": len(sizes), "span_minutes": float(np.median(span)), "career_minutes": float(np.median(career)), "shared_by_age": by_age, "ordinary": control,
                     "median_result": float(np.median(result)), "total_result": float(result.sum()), "won": float(np.mean(result > 0)), "turns": turns(morning)})
 
 

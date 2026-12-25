@@ -4,17 +4,19 @@ the fourth, two runs each.  python -m paper.experiments.variants [name]  (some 2
 
 from __future__ import annotations
 
+import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from paper.experiments.common import coins
+from paper.experiments.common import RESULTS, coins
 from paper.experiments.lab import Settings, crash_score, teach
 from radar.train import BLOCKS
 
 VARIANTS = {"small": Settings(32, guessing=300, steps=200), "middle": Settings(guessing=300, steps=200), "large": Settings(128, guessing=300, steps=200), "middle, longer (the radar)": Settings(),
-            "without guessing trades first": Settings(guessing=0), "without the wallet question": Settings(wallet_share=0.0), "three layers": Settings(layers=3)}
+            "without guessing trades first": Settings(guessing=0), "without the wallet question": Settings(wallet_share=0.0), "three layers": Settings(layers=3), "no attention, only averages": Settings(attention=False),
+            "no attention, no order": Settings(attention=False, place=False), "attention, no order": Settings(place=False)}
 
 
 def run(job: tuple[str, int, int]) -> list[float]:
@@ -26,9 +28,12 @@ def run(job: tuple[str, int, int]) -> list[float]:
 
 def main() -> None:
     names = sys.argv[1:] or list(VARIANTS)
+    table = json.loads((RESULTS / "variants.json").read_text(encoding="utf-8")) if (RESULTS / "variants.json").exists() else {}
     with ProcessPoolExecutor(5) as pool:
         for name in names:
             found = np.array(list(pool.map(run, [(name, b, s) for s in (1, 2) for b in range(BLOCKS)])))
+            table[name] = {"score": float(found.mean()), "moments": found.mean(0).tolist(), "runs": len(found)}
+            (RESULTS / "variants.json").write_text(json.dumps(table, indent=1), encoding="utf-8")
             print(f"{name:32} {found.mean():.3f}   by moment " + " ".join(f"{v:.3f}" for v in found.mean(0)), flush=True)
 
 

@@ -11,7 +11,6 @@ from paper.experiments.common import coins, keep
 from radar.predict import Radar
 from radar.train import Coin, ranking
 
-SURE_ENOUGH = 0.75  # this share of the marked wallets must have been right on the older coins
 
 
 def table(radar: Radar, coin: Coin) -> tuple[np.ndarray, np.ndarray]:
@@ -35,9 +34,7 @@ def main() -> None:
     radar = Radar.load()
     single = [Radar(radar.meta, [net]) for net in radar.nets]
     learn = [table(single[c["block"]], c) for c in old if c["born"] and c["crash"]]
-    s, y = np.concatenate([t[0] for t in learn]), np.concatenate([t[1] for t in learn])
-    levels = np.quantile(s, np.linspace(0.02, 0.98, 97))
-    level = float(next(v for v in levels if y[s >= v].mean() >= SURE_ENOUGH))
+    level = float(radar.meta["suspect"])  # chosen so that 3 of 4 marks were right on the older coins
     test = [table(radar, c) for c in new if c["crash"]]
     normal = [table(radar, c) for c in new if not c["crash"] and len(c["ids"]) >= 30]
     inside = [ranking(t[1], t[0]) for t in test if 0 < t[1].sum() < len(t[1])]

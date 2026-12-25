@@ -1,0 +1,127 @@
+{
+ "weights": 113,
+ "older": {
+  "all ten numbers": 0.9591165214870896,
+  "only what a single trade shows": 0.9565990596801368
+ },
+ "newer": [
+  {
+   "moment": "after 15 trades",
+   "votes": 0.9545816444701795,
+   "radar": 0.9515416907932831,
+   "radar_ahead": 0.37,
+   "lead_range": [
+    -0.022112240691322053,
+    0.014034799628450039
+   ]
+  },
+  {
+   "moment": "after 30 trades",
+   "votes": 0.9442714819427148,
+   "radar": 0.9567247820672479,
+   "radar_ahead": 0.972,
+   "lead_range": [
+    -0.00048112307738524537,
+    0.02756860291534944
+   ]
+  },
+  {
+   "moment": "after 60 trades",
+   "votes": 0.9361937003238151,
+   "radar": 0.9595231086252576,
+   "radar_ahead": 0.998,
+   "lead_range": [
+    0.0074229850167915725,
+    0.04150815576338089
+   ]
+  },
+  {
+   "moment": "at 15% of the curve",
+   "votes": 0.8942848682262363,
+   "radar": 0.8959875629256737,
+   "radar_ahead": 0.582,
+   "lead_range": [
+    -0.025410103059753265,
+    0.039930781758957604
+   ]
+  },
+  {
+   "moment": "at 25% of the curve",
+   "votes": 0.9078703703703703,
+   "radar": 0.9266203703703704,
+   "radar_ahead": 0.693,
+   "lead_range": [
+    -0.03318504050925935,
+    0.08835565476190475
+   ]
+  }
+ ],
+ "coming_back": [
+  {
+   "trades": 15,
+   "crashes": 44,
+   "others": 628,
+   "two_back_crash": 0.0,
+   "two_back_other": 0.07961783439490445,
+   "score": 0.5934061957151129
+  },
+  {
+   "trades": 30,
+   "crashes": 44,
+   "others": 438,
+   "two_back_crash": 0.022727272727272728,
+   "two_back_other": 0.3333333333333333,
+   "score": 0.7424242424242424
+  },
+  {
+   "trades": 60,
+   "crashes": 43,
+   "others": 316,
+   "two_back_crash": 0.023255813953488372,
+   "two_back_other": 0.7278481012658228,
+   "score": 0.9045113335295849
+  },
+  {
+   "trades": 100,
+   "crashes": 39,
+   "others": 224,
+   "two_back_crash": 0.23076923076923078,
+   "two_back_other": 0.9017857142857143,
+   "score": 0.9282852564102564
+  }
+ ],
+ "coming_back_older": [
+  {
+   "trades": 15,
+   "crashes": 43,
+   "others": 410,
+   "two_back_crash": 0.0,
+   "two_back_other": 0.04390243902439024,
+   "score": 0.6059557572319909
+  },
+  {
+   "trades": 30,
+   "crashes": 43,
+   "others": 249,
+   "two_back_crash": 0.0,
+   "two_back_other": 0.285140562248996,
+   "score": 0.7685159241617633
+  },
+  {
+   "trades": 60,
+   "crashes": 42,
+   "others": 160,
+   "two_back_crash": 0.047619047619047616,
+   "two_back_other": 0.725,
+   "score": 0.902529761904762
+  },
+  {
+   "trades": 100,
+   "crashes": 41,
+   "others": 101,
+   "two_back_crash": 0.36585365853658536,
+   "two_back_other": 0.8712871287128713,
+   "score": 0.8768413426708525
+  }
+ ]
+}

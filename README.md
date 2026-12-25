@@ -1,12 +1,13 @@
 # Trench Bot
 
-![218 wallets buy a brand new coin. 192 of them turn out to be one person and sell in the same moment](radar/crash.svg)
+![218 wallets buy a brand new coin. 186 of them turn out to be one person and sell in the same moment](radar/crash.svg)
 
-That's a real coin. 192 of its 218 wallets sold in the same fifth of a second. **A small model in this repo gave it a 77% chance of a crash after 40 trades, and had marked 156 of those 192 wallets before they sold.** It had never seen that coin.
+**Know if a crowd is real before it crashes.** That's a real coin. 186 of its 218 wallets sold in the same fifth of a second, 21 seconds after the launch. A small AI model in this repo gave it a 77% chance of a crash after 40 trades and had already marked more than 150 of those wallets. It had never seen that coin.
 
-You can play against it: download [`radar/index.html`](radar/index.html), open it in your browser and guess which crowds are real. The model runs right in the page.
-
-There's also a [short paper](paper/a_crowd_of_one.pdf) with everything I found out, including the ideas that didn't work.
+- **Play against it:** download [`radar/index.html`](radar/index.html) and open it in your browser. Ten real coins, you guess, then the model guesses. It runs right in the page
+- **Ask it about any coin:** `python -m radar.check COIN_ADDRESS`
+- **Watch it live:** the bot's app has a radar screen for every new coin on pump.fun
+- **Read how it works:** [the paper](paper/a_crowd_of_one.pdf), with the theory, the proofs, where it fails and what didn't work
 
 ## What this is
 
@@ -84,22 +85,24 @@ I kept 871 newer coins away from it, and 44 of them crashed:
 | After a coin's first 15 trades | Score (0.5 is guessing, 1 is perfect) |
 |---|---|
 | **The radar** | **0.95** |
+| Boosted trees | 0.93 |
+| Random forest | 0.92 |
 | How much the creator bought, nothing else | 0.91 |
-| Random forest | 0.90 |
-| Boosted trees | 0.89 |
 
-- **The alarm comes with a promise:** at most 5% of normal coins ever set it off, no matter how often it looks. On coins kept aside it was 4.6%. It still catches 84% of the crashes, typically 59 seconds before
+- **It warns in time.** The alarm rang in 37 of the 44 crashes, typically 59 seconds before. It's set so that at most 5% of normal coins ever set it off
+- **That promise only holds while the market stays the same.** Set on a quiet evening and used on a busy morning, 5% became 16%. So the bot sets it again every time it learns
+- **It knows recipes better than people.** All 44 crashes came from wallets it had never seen, but only 7 followed a new recipe (how much, how fast), and of those it caught 2
 - **It keeps learning.** The bot saves the trades of every coin it watches (without addresses), trains a new model when 40 more crashes have come together, and only switches if the new one wins on the newest coins. Played through with my recordings, one round took it from 0.917 to 0.935
-- **It doesn't make money.** Leaving at the alarm made 5% on the crash coins instead of losing 41%, but over all coins it's -7% either way. The coins it warns about even did better for the bot at first, because whoever crashes a coin pushes it up before. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
-- It learned from one morning and was tested on the next hour and one evening
+- **It doesn't make money.** Over all coins, leaving at the alarm or staying both lost 7%. So it only informs, and `python -m tools.radar_report` shows what its warnings were worth
 
-**What I found out about the people behind it** (121 crashes in less than four hours):
+**What I found out about these crashes** (121 in less than four hours):
 
-- They come from at most 37 groups of wallets, and never more than 3 were active at once
-- A group works for about 7 minutes. After 20 minutes its wallets are practically never seen again, so blacklists don't work
-- The typical crash doesn't even pay off. The median is -0.05 SOL, and five groups made most of the money
+- **The wallets are burned within minutes.** Of 6,578 wallets that mostly took part in crashes, not one traded again the next evening. Of the others 7% did. So blacklists don't work
+- **It's a poor business.** The curve pays exactly what other people put in, minus fees. In 64% of the crashes hardly anybody else had come, and the typical one earned about nothing
+- **In a real crowd, people come back.** After 60 trades at least two wallets had bought again in 73% of the normal coins, but in only 2% of the crash coins. You can check that yourself
+- **A hundred numbers are almost enough.** The order of the trades doesn't matter, so simply counting them comes close to the big model. The paper has the proof
 
-How it works, the data and how to train it yourself: [`radar/`](radar/README.md). The paper and all experiments: [`paper/`](paper/a_crowd_of_one.pdf)
+Before new coins existed I wrote down [what has to come true](paper/predictions.md) if all of this is right. How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
 
 ## Try it without any keys
 
@@ -155,7 +158,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-286 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+312 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 

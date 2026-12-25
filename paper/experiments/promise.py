@@ -1,8 +1,7 @@
 """Does the alarm keep its promise over whole lives, and how many crashes does it still catch?
 
 Every newer coin with at least 15 trades, the radar looking after every trade (every third one after the 96th). Normal coins are split at random: one half
-sets the level, the other half counts the false alarms, 2,000 times. Then the harder test, a real change of time: level from the morning, checked in the
-evening of the next day.
+sets the level, the other half counts the false alarms, 2,000 times. Then the harder test, a real change of time, in every direction the recordings allow.
 """
 
 from __future__ import annotations
@@ -53,10 +52,18 @@ def main() -> None:
             caught.append(rings(top[crash], alarm_level(top[half], promise)).mean())
         rows.append({"promise": promise, "kept": kept, "kept_95": worst, "caught": float(np.mean(caught)), "level": level, "seconds_before": [float(x) for x in np.percentile(early, [10, 50, 90])] if early else None})
         print(rows[-1])
-    morning, evening = ~crash & (start < EVENING), ~crash & (start >= EVENING)
-    shift = [{"promise": p, "false_alarms": float(rings(top[evening], alarm_level(top[morning], p)).mean())} for p in PROMISES]
-    print("level from the morning, checked in the evening:", [(s["promise"], round(s["false_alarms"], 3)) for s in shift], int(morning.sum()), int(evening.sum()))
-    keep("promise", {"normal": int((~crash).sum()), "crashes": int(crash.sum()), "rows": rows, "shift": shift, "morning": int(morning.sum()), "evening": int(evening.sum()),
+    # random halves are alike by construction, so the numbers above only check the arithmetic. A change of time is the real test
+    morning = start < EVENING
+    middle = np.median(start[morning & ~crash])
+    parts = {"morning": morning, "evening": ~morning, "first half of the morning": morning & (start < middle), "second half of the morning": morning & (start >= middle)}
+    shift = []
+    for a, b in (("morning", "evening"), ("evening", "morning"), ("first half of the morning", "second half of the morning"), ("second half of the morning", "first half of the morning")):
+        for promise in PROMISES:
+            level = alarm_level(top[parts[a] & ~crash], promise)
+            tested = parts[b] & crash
+            shift.append({"from": a, "to": b, "promise": promise, "false_alarms": float(rings(top[parts[b] & ~crash], level).mean()), "caught": float(rings(top[tested], level).mean()) if tested.sum() >= 5 else None, "level": level})
+        print(f"level from the {a}, used in the {b}: " + ", ".join(f"{s['promise']:.0%} promised, {s['false_alarms']:.1%} kept" for s in shift[-len(PROMISES):] if s["promise"] in (0.05, 0.1)) + f"; crashes caught at 5%: {next(s['caught'] for s in shift[-len(PROMISES):] if s['promise'] == 0.05)}")
+    keep("promise", {"normal": int((~crash).sum()), "crashes": int(crash.sum()), "rows": rows, "shift": shift, "parts": {k: [int((v & ~crash).sum()), int((v & crash).sum())] for k, v in parts.items()},
                      "alarm": {"level": Radar.load().alarm, "caught": float(rings(top[crash], Radar.load().alarm).mean()), "false": float(rings(top[~crash], Radar.load().alarm).mean())}})
 
 

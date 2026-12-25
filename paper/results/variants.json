@@ -1,0 +1,94 @@
+{
+ "without guessing trades first": {
+  "score": 0.953,
+  "moments": [
+   0.972,
+   0.971,
+   0.972,
+   0.927,
+   0.921
+  ],
+  "runs": 8
+ },
+ "middle, longer (the radar)": {
+  "score": 0.952,
+  "moments": [
+   0.974,
+   0.972,
+   0.975,
+   0.937,
+   0.903
+  ],
+  "runs": 8
+ },
+ "no attention, only averages": {
+  "score": 0.956,
+  "moments": [
+   0.977,
+   0.972,
+   0.973,
+   0.943,
+   0.915
+  ],
+  "runs": 8
+ },
+ "no attention, no order": {
+  "score": 0.953,
+  "moments": [
+   0.972,
+   0.972,
+   0.974,
+   0.931,
+   0.913
+  ],
+  "runs": 8
+ },
+ "attention, no order": {
+  "score": 0.956,
+  "moments": [
+   0.976,
+   0.971,
+   0.976,
+   0.943,
+   0.911
+  ],
+  "runs": 8
+ },
+ "three layers": {
+  "score": 0.953,
+  "moments": [
+   0.969,
+   0.969,
+   0.971,
+   0.936,
+   0.921
+  ],
+  "runs": 8
+ },
+ "small": {
+  "score": 0.938,
+  "moments": [],
+  "runs": 8
+ },
+ "middle": {
+  "score": 0.949,
+  "moments": [],
+  "runs": 8
+ },
+ "large": {
+  "score": 0.946,
+  "moments": [],
+  "runs": 8
+ },
+ "without the wallet question": {
+  "score": 0.949,
+  "moments": [
+   0.977,
+   0.972,
+   0.972,
+   0.918,
+   0.905
+  ],
+  "runs": 8
+ }
+}

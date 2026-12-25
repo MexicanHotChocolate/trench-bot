@@ -77,35 +77,219 @@
  ],
  "shift": [
   {
+   "from": "morning",
+   "to": "evening",
    "promise": 0.01,
-   "false_alarms": 0.0
+   "false_alarms": 0.0,
+   "caught": null,
+   "level": 0.8688618801004463
   },
   {
+   "from": "morning",
+   "to": "evening",
    "promise": 0.02,
-   "false_alarms": 0.0
+   "false_alarms": 0.0,
+   "caught": null,
+   "level": 0.8166756803249496
   },
   {
+   "from": "morning",
+   "to": "evening",
    "promise": 0.05,
-   "false_alarms": 0.0
+   "false_alarms": 0.0,
+   "caught": null,
+   "level": 0.4352210671997005
   },
   {
+   "from": "morning",
+   "to": "evening",
    "promise": 0.1,
-   "false_alarms": 0.03484320557491289
+   "false_alarms": 0.03484320557491289,
+   "caught": null,
+   "level": 0.16573454400098928
   },
   {
+   "from": "morning",
+   "to": "evening",
    "promise": 0.15,
-   "false_alarms": 0.04529616724738676
+   "false_alarms": 0.04529616724738676,
+   "caught": null,
+   "level": 0.11191659724758218
   },
   {
+   "from": "morning",
+   "to": "evening",
    "promise": 0.2,
-   "false_alarms": 0.08710801393728224
+   "false_alarms": 0.08710801393728224,
+   "caught": null,
+   "level": 0.06159851823232715
+  },
+  {
+   "from": "evening",
+   "to": "morning",
+   "promise": 0.01,
+   "false_alarms": 0.07038123167155426,
+   "caught": 0.8604651162790697,
+   "level": 0.2984910926199696
+  },
+  {
+   "from": "evening",
+   "to": "morning",
+   "promise": 0.02,
+   "false_alarms": 0.07331378299120235,
+   "caught": 0.8604651162790697,
+   "level": 0.2761957806610561
+  },
+  {
+   "from": "evening",
+   "to": "morning",
+   "promise": 0.05,
+   "false_alarms": 0.15542521994134897,
+   "caught": 0.9534883720930233,
+   "level": 0.10694999654301388
+  },
+  {
+   "from": "evening",
+   "to": "morning",
+   "promise": 0.1,
+   "false_alarms": 0.19941348973607037,
+   "caught": 0.9767441860465116,
+   "level": 0.05946419907592786
+  },
+  {
+   "from": "evening",
+   "to": "morning",
+   "promise": 0.15,
+   "false_alarms": 0.26099706744868034,
+   "caught": 1.0,
+   "level": 0.03361532155987022
+  },
+  {
+   "from": "evening",
+   "to": "morning",
+   "promise": 0.2,
+   "false_alarms": 0.3020527859237537,
+   "caught": 1.0,
+   "level": 0.02478328338436164
+  },
+  {
+   "from": "first half of the morning",
+   "to": "second half of the morning",
+   "promise": 0.01,
+   "false_alarms": 0.005847953216374269,
+   "caught": 0.058823529411764705,
+   "level": 0.8909724283935262
+  },
+  {
+   "from": "first half of the morning",
+   "to": "second half of the morning",
+   "promise": 0.02,
+   "false_alarms": 0.011695906432748537,
+   "caught": 0.29411764705882354,
+   "level": 0.8529222859338639
+  },
+  {
+   "from": "first half of the morning",
+   "to": "second half of the morning",
+   "promise": 0.05,
+   "false_alarms": 0.05847953216374269,
+   "caught": 0.7058823529411765,
+   "level": 0.385524300444523
+  },
+  {
+   "from": "first half of the morning",
+   "to": "second half of the morning",
+   "promise": 0.1,
+   "false_alarms": 0.1695906432748538,
+   "caught": 0.9411764705882353,
+   "level": 0.11957486180263628
+  },
+  {
+   "from": "first half of the morning",
+   "to": "second half of the morning",
+   "promise": 0.15,
+   "false_alarms": 0.1871345029239766,
+   "caught": 0.9411764705882353,
+   "level": 0.09625652733099446
+  },
+  {
+   "from": "first half of the morning",
+   "to": "second half of the morning",
+   "promise": 0.2,
+   "false_alarms": 0.21637426900584794,
+   "caught": 1.0,
+   "level": 0.04626035631784706
+  },
+  {
+   "from": "second half of the morning",
+   "to": "first half of the morning",
+   "promise": 0.01,
+   "false_alarms": 0.0,
+   "caught": 0.038461538461538464,
+   "level": 0.902069808347284
+  },
+  {
+   "from": "second half of the morning",
+   "to": "first half of the morning",
+   "promise": 0.02,
+   "false_alarms": 0.01764705882352941,
+   "caught": 0.4230769230769231,
+   "level": 0.8166756803249496
+  },
+  {
+   "from": "second half of the morning",
+   "to": "first half of the morning",
+   "promise": 0.05,
+   "false_alarms": 0.03529411764705882,
+   "caught": 0.5769230769230769,
+   "level": 0.5162354585430942
+  },
+  {
+   "from": "second half of the morning",
+   "to": "first half of the morning",
+   "promise": 0.1,
+   "false_alarms": 0.06470588235294118,
+   "caught": 0.8846153846153846,
+   "level": 0.26203683487016605
+  },
+  {
+   "from": "second half of the morning",
+   "to": "first half of the morning",
+   "promise": 0.15,
+   "false_alarms": 0.08823529411764706,
+   "caught": 0.9615384615384616,
+   "level": 0.135316213174398
+  },
+  {
+   "from": "second half of the morning",
+   "to": "first half of the morning",
+   "promise": 0.2,
+   "false_alarms": 0.16470588235294117,
+   "caught": 0.9615384615384616,
+   "level": 0.07411101720275637
   }
  ],
- "morning": 341,
- "evening": 287,
+ "parts": {
+  "morning": [
+   341,
+   43
+  ],
+  "evening": [
+   287,
+   1
+  ],
+  "first half of the morning": [
+   170,
+   26
+  ],
+  "second half of the morning": [
+   171,
+   17
+  ]
+ },
  "alarm": {
-  "level": 0.18,
-  "caught": 0.8863636363636364,
-  "false": 0.06528662420382166
+  "level": 0.2762,
+  "caught": 0.8409090909090909,
+  "false": 0.042993630573248405
  }
 }

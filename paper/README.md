@@ -4,18 +4,26 @@
 
 `python -m paper.build` draws the figures from `results/` and prints the PDF (needs Edge or Chrome).
 
-The experiments, run from the main folder. They need scikit-learn and scipy, like the tests:
+The experiments, run from the main folder:
 
 | | Section |
 |---|---|
-| `python -m paper.experiments.people FOLDER` | 3, who is behind the crashes. Needs recordings with wallet addresses, which are not in here |
-| `python -m paper.experiments.variants` | 4, 7 and 8, sizes and training compared on the older coins |
-| `python -m paper.experiments.test` | 5, the scores on newer coins |
-| `python -m paper.experiments.wallets` | 5, which wallets it marks |
-| `python -m paper.experiments.promise` | 6, does the alarm keep its promise |
-| `python -m paper.experiments.senses` | 7, what the radar uses |
-| `python -m paper.experiments.probe` | 7, does it discover fake wallets alone |
-| `python -m paper.experiments.timing` | 7, can it tell when |
-| `python -m paper.experiments.leaving` | 7, what leaving at the alarm is worth |
-| `python -m paper.experiments.scaling` | 8, size against data |
-| `python -m paper.experiments.growing` | 8, one round of the radar retraining itself |
+| `python -m paper.experiments.dataset FOLDER` | 2, builds `radar/coins.npz` and checks that it's the same, number by number |
+| `python -m paper.experiments.people FOLDER` | 3, who is behind the crashes |
+| `python -m paper.experiments.theory FOLDER` | 4, what a crash earns |
+| `python -m paper.experiments.test` | 6, the scores on newer coins |
+| `python -m paper.experiments.strangers` | 6 and 8, the same with whole groups drawn again |
+| `python -m paper.experiments.recipes` | 6, recipes it has never seen |
+| `python -m paper.experiments.wallets` | 6, which wallets it marks |
+| `python -m paper.experiments.votes` | 7, how far simple counting gets, and who comes back |
+| `python -m paper.experiments.senses` | 7, what the radar uses, and the order of trades |
+| `python -m paper.experiments.variants` | 5, 7, 10 and 11, sizes, attention and training compared on the older coins |
+| `python -m paper.experiments.promise` | 8, does the alarm keep its promise at another time |
+| `python -m paper.experiments.disguise`, `vaccine` | 9, how it can be fooled |
+| `python -m paper.experiments.probe` | 10, does it discover fake wallets alone |
+| `python -m paper.experiments.timing` | 10, can it tell when |
+| `python -m paper.experiments.leaving` | 10, what leaving at the alarm is worth |
+| `python -m paper.experiments.scaling`, `growing` | 11, size against data, and one round of retraining |
+| `python -m paper.experiments.future` | 12, did the [predictions](predictions.md) come true |
+
+FOLDER are the original recordings. They have wallet addresses in them, so they are not in here.

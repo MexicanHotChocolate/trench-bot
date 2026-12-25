@@ -9,7 +9,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from paper.experiments.common import coins
+from paper.experiments.common import coins, keep
 from paper.experiments.lab import guess_trades, new_net
 from radar.events import INPUTS
 from radar.model import Transformer
@@ -61,5 +61,9 @@ def run(job: tuple[int, int]) -> dict[str, tuple[float, float]]:
 if __name__ == "__main__":
     with ProcessPoolExecutor(5) as workers:
         runs = list(workers.map(run, [(b, s) for s in (1, 2) for b in range(BLOCKS)]))
+    result = {}
     for name in ("inputs", "untrained", "trained"):
+        by_block = np.array([[runs[b + BLOCKS * s][name] for s in (0, 1)] for b in range(BLOCKS)]).mean(1)
+        result[name] = {k: {"mean": float(by_block[:, i].mean()), "spread": float(by_block[:, i].std() / np.sqrt(BLOCKS))} for i, k in enumerate(("wallet", "inside"))}
         print(f"{name:10} over all coins {np.mean([r[name][0] for r in runs]):.3f}, inside a coin {np.mean([r[name][1] for r in runs]):.3f}")
+    keep("probe", result)

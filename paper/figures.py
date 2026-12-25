@@ -70,18 +70,18 @@ def short(n: float) -> str:
 
 
 def scores() -> str:
-    """The radar next to simpler methods at five moments."""
-    rows = result("test")["rows"]
-    kinds = (("creator", "creator's purchase alone", "#8d949e"), ("forest", "random forest", OTHER), ("radar", "radar", RADAR))
-    p = Plot(700, 262, (0, len(rows)), (0.8, 1.0), right=10, bottom=58)
+    """The radar next to simpler methods at five moments, with ranges from drawing whole groups again."""
+    rows, ranges = result("test")["rows"], result("strangers")["rows"]
+    kinds = (("creator", "creator's purchase alone", "#8d949e"), ("boosting", "boosted trees", OTHER), ("radar", "radar", RADAR))
+    p = Plot(700, 262, (0, len(rows)), (0.76, 1.0), right=10, bottom=58)
     p.grid_y([0.8, 0.85, 0.9, 0.95, 1.0], lambda v: f"{v:.2f}", "score on newer coins")
-    for i, r in enumerate(rows):
-        for dx, (key, _, colour) in zip((-30, 0, 30), kinds, strict=True):
+    for i, (r, q) in enumerate(zip(rows, ranges, strict=True)):
+        for dx, (key, _, colour) in zip((-36, 0, 36), kinds, strict=True):
             x, y = p.px(i + 0.5) + dx, p.py(r[key])
-            if key == "radar":
-                p.line([(x, p.py(min(1, r["radar"] + r["spread"]))), (x, p.py(r["radar"] - r["spread"]))], RADAR, 2)
+            low, high = q["range"][key]
+            p.line([(x, p.py(high)), (x, p.py(max(0.76, low)))], colour, 1.6)
             p.dot(x, y, colour, 6)
-            p.text(x + 10, y + 4, f"{r[key]:.2f}"[1:], size=11.5, weight=700 if key == "radar" else 400)
+            p.text(x + 9, y + 4, f"{r[key]:.2f}"[1:], size=11, weight=700 if key == "radar" else 400)
         p.text(p.px(i + 0.5), p.y0 + 17, r["moment"].replace(" of the curve", " of curve"), colour=SOFT, anchor="middle")
     for i, (_, name, colour) in enumerate(kinds):
         p.dot(p.x0 + 150 + i * 175, p.h - 10, colour, 6)
@@ -167,19 +167,24 @@ def people() -> str:
 
 
 def promise() -> str:
-    """Promised and kept shares of false alarms, and the crashes still caught."""
+    """Promised and kept shares of false alarms when the level is used at another time, and the crashes caught."""
     d = result("promise")
     p = Plot(340, 280, (0, 0.21), (0, 0.4), left=52)
     p.grid_y([0, 0.1, 0.2, 0.3, 0.4], lambda v: f"{v:.0%}", "false alarms, whole life")
     p.ticks_x([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "promised at most")
     p.line([(p.px(0), p.py(0)), (p.px(0.2), p.py(0.2))], INK, 1.5, "4 4")
-    p.line([(p.px(r["promise"]), p.py(r["kept"])) for r in d["rows"]], RADAR)
-    p.line([(p.px(r["promise"]), p.py(r["false_alarms"])) for r in d["shift"]], OTHER)
-    for r, s in zip(d["rows"], d["shift"], strict=True):
-        p.dot(p.px(r["promise"]), p.py(r["kept"]), RADAR)
-        p.dot(p.px(s["promise"]), p.py(s["false_alarms"]), OTHER)
-    p.text(p.px(0.1) - 6, p.py(d["rows"][3]["kept"]) - 12, "random halves", size=11.5, anchor="end")
-    p.text(p.px(0.2) + 4, p.py(0) - 7, "set in the morning, next evening", size=11.5, anchor="end")
+    for start, end, colour, words, up in (("evening", "morning", RADAR, "set in the evening, used in the morning", -12), ("morning", "evening", OTHER, "set in the morning, used in the evening", 0),
+                                          ("first half of the morning", "second half of the morning", "#8d949e", "one hour later", 0)):
+        rows = [r for r in d["shift"] if r["from"] == start and r["to"] == end]
+        p.line([(p.px(r["promise"]), p.py(min(0.4, r["false_alarms"]))) for r in rows], colour)
+        for r in rows:
+            p.dot(p.px(r["promise"]), p.py(min(0.4, r["false_alarms"])), colour, 4)
+        if up:
+            p.text(p.px(0.2) + 4, p.py(min(0.4, rows[-1]["false_alarms"])) + up, words, size=10.5, anchor="end")
+        elif start == "morning":
+            p.text(p.px(0.2) + 4, p.py(0.017), words, size=10.5, anchor="end")
+        else:
+            p.text(p.px(0.1) - 4, p.py(rows[3]["false_alarms"]) - 4, words, size=10.5, anchor="end")
     q = Plot(340, 280, (0, 0.21), (0, 1.0), left=52)
     q.grid_y([0, 0.25, 0.5, 0.75, 1.0], lambda v: f"{v:.0%}", "crashes with an alarm")
     q.ticks_x([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "promised at most")
@@ -191,20 +196,85 @@ def promise() -> str:
 
 
 def shared() -> str:
-    """How many wallets two crashes have in common, by the time between them."""
-    rows = result("people")["shared_by_age"][:7]
-    p = Plot(700, 214, (0, len(rows)), (0, 0.2), left=62, right=10)
+    """How many wallets two coins have in common, by the time between them: crashes, and ordinary coins as a control."""
+    d = result("people")
+    crash, normal = d["shared_by_age"][:7], d["ordinary"]["shared_by_age"][:7]
+    p = Plot(700, 230, (0, len(crash)), (0, 0.2), left=62, right=10, bottom=58)
     p.grid_y([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "wallets in common")
-    for i, r in enumerate(rows):
-        x, (a, b) = p.px(i + 0.5), r["minutes"]
-        p.bar(x - 26, p.py(r["shared"]), 52, max(1.5, p.y0 - p.py(r["shared"])), RADAR)
-        p.text(x, p.py(r["shared"]) - 6, f"{r['shared']:.0%}" if r["shared"] >= 0.01 else f"{r['shared']:.1%}" if r["shared"] >= 0.001 else "0.1%" if r["shared"] >= 0.0005 else "under 0.1%", size=11.5, anchor="middle")
-        p.text(x, p.y0 + 17, f"{a} to {b}", colour=SOFT, anchor="middle")
-    p.text((p.x0 + p.x1) / 2, p.h - 6, "minutes between two crashes", colour=SOFT, anchor="middle")
+    for i, (a, b) in enumerate(zip(crash, normal, strict=True)):
+        for dx, r, colour in ((-19, a, RADAR), (19, b, "#a9afb8")):
+            x, share = p.px(i + 0.5) + dx, r["shared"]
+            p.bar(x - 17, p.py(share), 34, max(1.5, p.y0 - p.py(share)), colour)
+            p.text(x, p.py(share) - 5, f"{share:.0%}" if share >= 0.01 else f"{share:.1%}" if share >= 0.0005 else "0%", size=11, anchor="middle")
+        p.text(p.px(i + 0.5), p.y0 + 17, f"{a['minutes'][0]} to {a['minutes'][1]}", colour=SOFT, anchor="middle")
+    p.text(p.x0 + 4, p.h - 6, "minutes between two coins", colour=SOFT)
+    for k, (colour, words) in enumerate(((RADAR, "two crashes"), ("#a9afb8", "two ordinary coins with 60 wallets or more"))):
+        p.bar(p.x0 + 220 + k * 120, p.h - 16, 12, 12, colour)
+        p.text(p.x0 + 238 + k * 120, p.h - 6, words)
     return p.svg()
 
 
-FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise}
+def _root(v: float) -> float:
+    """A scale on which a loss of 1 SOL and a profit of 50 both can be seen."""
+    return math.copysign(math.sqrt(abs(v)), v)
+
+
+def theory() -> str:
+    """Left: what the formula says and what the crash really brought. Right: selling by the clock, among the coins that were still alive then."""
+    d = result("theory")
+    p = Plot(340, 280, (_root(-12), _root(70)), (_root(-12), _root(70)), left=52)
+    marks = (-10, -3, 0, 3, 10, 25, 50)
+    for v in marks:
+        p.line([(p.px(_root(v)), p.y0), (p.px(_root(v)), p.y1)], GRID, 1)
+    p.grid_y([_root(v) for v in marks], lambda r: f"{math.copysign(r * r, r):.0f}".replace("-", "−"), "what the crash brought, SOL")
+    p.ticks_x([_root(v) for v in marks], lambda r: f"{math.copysign(r * r, r):.0f}".replace("-", "−"), "surplus of the others minus fees, SOL")
+    p.line([(p.x0, p.y0), (p.x1, p.y1)], INK, 1.2, "4 4")
+    for c in d["crashes"]:
+        p.dot(p.px(_root(c["formula"])), p.py(_root(c["real"])), RADAR if c["real"] > 0 else INK, 3.6)
+    clock = {int(k): v for k, v in d["clock"].items()}
+    q = Plot(340, 280, (5, 100), (0, 420), left=52, right=16)
+    q.grid_y([0, 100, 200, 300, 400], lambda v: f"{v:.0f}", "all coins still alive together, SOL")
+    q.ticks_x(list(clock), lambda v: f"{v:.0f}", "sold after this many seconds")
+    for key, colour in (("clock", OTHER), ("theirs", RADAR)):
+        q.line([(q.px(k), q.py(v[key])) for k, v in clock.items()], colour)
+        for k, v in clock.items():
+            q.dot(q.px(k), q.py(v[key]), colour)
+    for k, v in clock.items():
+        q.text(q.px(k), q.y0 - 6, f"{v['coins']} coins" if k == 15 else f"{v['coins']}", size=10.5, colour=SOFT, anchor="middle")
+    q.text(q.px(22), q.py(clock[15]["theirs"]) - 9, "what they really got", size=11.5)
+    q.text(q.px(33), q.py(clock[30]["clock"]) + 14, "selling by the clock", size=11.5)
+    return p.svg() + q.svg()
+
+
+def disguise() -> str:
+    """Crashes caught when a share of the person's own trades looks like normal ones."""
+    d = result("disguise")
+    p = Plot(700, 214, (0, 1.0), (0, 1.0), left=62, right=20)
+    p.grid_y([0, 0.25, 0.5, 0.75, 1.0], lambda v: f"{v:.0%}", "crashes caught")
+    p.ticks_x([0, 0.1, 0.25, 0.5, 0.75, 1.0], lambda v: f"{v:.0%}", "share of the person's own trades that are disguised")
+    for key, colour, words in (("rows", OTHER, "the radar"), ("vaccinated", RADAR, "after the vaccination")):
+        rows = d.get(key)
+        if not rows:
+            continue
+        p.line([(p.px(r["share"]), p.py(r["caught"])) for r in rows], colour)
+        for r in rows:
+            p.line([(p.px(r["share"]), p.py(r["low"])), (p.px(r["share"]), p.py(r["high"]))], colour, 1.5)
+            p.dot(p.px(r["share"]), p.py(r["caught"]), colour)
+        p.text(p.px(0.5) + 10, p.py(rows[3]["caught"]) - 8, words)
+    return p.svg()
+
+
+def strangers() -> str:
+    """Rows of the table with whole groups drawn again."""
+    out = []
+    for r in result("strangers")["rows"]:
+        span = lambda v, plus="": f"{v[0]:{plus}.3f} to {v[1]:{plus}.3f}"  # noqa: E731
+        out.append(f"<tr><td>{r['moment']}</td><td>{r['groups']}</td><td>{r['score']['radar']:.3f}</td><td>{span(r['range']['radar'])}</td><td>{span(r['lead_range']['boosting'], '+')}</td>"
+                   f"<td>{span(r['lead_range']['creator'], '+')}</td></tr>")
+    return "".join(out)
+
+
+FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers}
 
 if __name__ == "__main__":
     for name, draw in FIGURES.items():

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from paper.experiments.common import coins, keep
+from paper.experiments.common import coins, keep, shuffled
 from radar.events import INPUTS
 from radar.predict import Radar
 from radar.train import MOMENTS, Coin, moment, ranking, scores
@@ -14,10 +14,12 @@ from radar.train import MOMENTS, Coin, moment, ranking, scores
 KINDS = {"who trades (new, back, creator)": (0,), "how much": (1, 6), "how fast": (2, 5), "share sold": (3,), "how far the coin is": (4,), "how many wallets, how many sold": (7, 8), "trading app": (9,)}
 
 
-def mean_score(radar: Radar, group: list[Coin]) -> float:
+def mean_score(radar: Radar, group: list[Coin], shuffle: np.random.Generator | None = None) -> float:
     out = []
     for _, trades, progress in MOMENTS:
         picked, at = moment(group, trades, progress)
+        if shuffle is not None:
+            picked = [shuffled(c, n, shuffle) for c, n in zip(picked, at, strict=True)]
         out.append(ranking(np.array([c["crash"] for c in picked]), scores(radar.nets, picked, at)))
     return float(np.mean(out))
 
@@ -38,13 +40,7 @@ def main() -> None:
             hidden.append({**c, "ids": ids})
         result[name] = mean_score(radar, hidden)
         print(f"{name:36} {result[name]:.3f} ({result[name] - full:+.3f})")
-    shuffled = []
-    rng = np.random.default_rng(0)
-    for c in new:  # the same trades in a random order, only place and running totals stay
-        ids, order = c["ids"].copy(), rng.permutation(len(c["ids"]))
-        ids[:, [0, 1, 2, 3, 6, 9]] = ids[order][:, [0, 1, 2, 3, 6, 9]]
-        shuffled.append({**c, "ids": ids})
-    result["the order of the trades"] = mean_score(radar, shuffled)
+    result["the order of the trades"] = float(np.mean([mean_score(radar, new, np.random.default_rng(seed)) for seed in range(3)]))
     print(f"{'the order of the trades':36} {result['the order of the trades']:.3f}; nothing hidden {full:.3f}")
     keep("senses", result)
 

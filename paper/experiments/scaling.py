@@ -1,15 +1,16 @@
 """How the loss for guessing the next trade falls with the size of the net and the number of trades. No labels. One run each, 900 steps.
 
-Prints one line per run. The crash scores in the same figure come from variants.py.
+The crash scores in the same figure come from variants.py, so run that first.
 """
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from paper.experiments.common import coins
+from paper.experiments.common import RESULTS, coins, keep
 from paper.experiments.lab import guess_trades, new_net
 from radar.events import INPUTS
 from radar.model import Transformer, softmax
@@ -35,7 +36,7 @@ def loss(net: Transformer, held: list[Coin]) -> float:
     return total / count
 
 
-def run(job: tuple[int, int, float]) -> str:
+def run(job: tuple[int, int, float]) -> dict[str, float]:
     width, layers, share = job
     old, _ = coins()
     order = np.random.default_rng(5).permutation(len(old))
@@ -43,11 +44,16 @@ def run(job: tuple[int, int, float]) -> str:
     pool = pool[:int(len(pool) * share)]
     net = new_net(width, layers, 1)
     guess_trades(net, pool, 900, np.random.default_rng(1), fade=0.95)
-    numbers = sum(v.size for k, v in net.p.items() if not k.startswith("ask"))
-    return f"width {width:3}, {layers} layers: {numbers:7,} numbers, {sum(len(c['ids']) for c in pool):7,} trades, loss {loss(net, held):.4f}"
+    return {"width": width, "layers": layers, "share": share, "numbers": sum(v.size for k, v in net.p.items() if not k.startswith("ask")), "trades": sum(len(c["ids"]) for c in pool), "loss": round(loss(net, held), 4)}
 
 
 if __name__ == "__main__":
     with ProcessPoolExecutor(5) as workers:
-        for line in workers.map(run, RUNS):
-            print(line, flush=True)
+        rows = []
+        for row in workers.map(run, RUNS):
+            rows.append(row)
+            print(row, flush=True)
+    variants = json.loads((RESULTS / "variants.json").read_text(encoding="utf-8"))
+    sizes = {r["width"]: r["numbers"] for r in rows if r["share"] == 1.0}
+    keep("scaling", {"size": [r for r in rows if r["share"] == 1.0], "data": [r for r in rows if r["width"] in (16, 64)],
+                     "crash": [{"numbers": sizes[w], "score": variants[k]["score"]} for w, k in ((32, "small"), (64, "middle"), (128, "large"))]})

@@ -1,0 +1,706 @@
+{
+ "crashes": [
+  {
+   "real": 13.385,
+   "formula": 13.105,
+   "best": 13.105,
+   "surplus": 16.139,
+   "volume": 243.0
+  },
+  {
+   "real": 0.321,
+   "formula": 0.255,
+   "best": 0.255,
+   "surplus": 0.878,
+   "volume": 49.92
+  },
+  {
+   "real": 13.64,
+   "formula": 13.505,
+   "best": 13.505,
+   "surplus": 14.631,
+   "volume": 90.25
+  },
+  {
+   "real": 0.766,
+   "formula": 0.766,
+   "best": 5.034,
+   "surplus": 2.16,
+   "volume": 111.55
+  },
+  {
+   "real": 12.977,
+   "formula": 13.858,
+   "best": 14.182,
+   "surplus": 17.209,
+   "volume": 267.18
+  },
+  {
+   "real": -7.129,
+   "formula": -6.082,
+   "best": 3.738,
+   "surplus": -3.632,
+   "volume": 194.93
+  },
+  {
+   "real": -0.484,
+   "formula": -0.484,
+   "best": 1.505,
+   "surplus": 1.538,
+   "volume": 161.79
+  },
+  {
+   "real": 44.423,
+   "formula": 44.791,
+   "best": 44.793,
+   "surplus": 47.615,
+   "volume": 225.57
+  },
+  {
+   "real": -0.506,
+   "formula": -0.506,
+   "best": 0.346,
+   "surplus": 1.167,
+   "volume": 133.8
+  },
+  {
+   "real": -0.283,
+   "formula": -0.283,
+   "best": -0.027,
+   "surplus": 1.4,
+   "volume": 134.68
+  },
+  {
+   "real": 28.698,
+   "formula": 29.318,
+   "best": 29.446,
+   "surplus": 31.207,
+   "volume": 150.52
+  },
+  {
+   "real": 37.882,
+   "formula": 37.866,
+   "best": 38.33,
+   "surplus": 40.116,
+   "volume": 180.02
+  },
+  {
+   "real": -0.457,
+   "formula": -0.457,
+   "best": -0.202,
+   "surplus": 0.969,
+   "volume": 114.1
+  },
+  {
+   "real": -0.815,
+   "formula": -0.815,
+   "best": -0.17,
+   "surplus": 1.041,
+   "volume": 148.51
+  },
+  {
+   "real": 2.18,
+   "formula": 2.18,
+   "best": 2.668,
+   "surplus": 3.536,
+   "volume": 108.45
+  },
+  {
+   "real": -0.65,
+   "formula": -0.65,
+   "best": -0.309,
+   "surplus": 0.91,
+   "volume": 124.75
+  },
+  {
+   "real": -0.909,
+   "formula": -1.885,
+   "best": -0.271,
+   "surplus": 0.13,
+   "volume": 162.97
+  },
+  {
+   "real": 0.276,
+   "formula": 0.276,
+   "best": 0.582,
+   "surplus": 1.285,
+   "volume": 80.72
+  },
+  {
+   "real": -0.474,
+   "formula": -0.474,
+   "best": -0.14,
+   "surplus": 0.391,
+   "volume": 69.21
+  },
+  {
+   "real": -1.058,
+   "formula": -1.058,
+   "best": -0.358,
+   "surplus": 0.986,
+   "volume": 163.51
+  },
+  {
+   "real": 2.3,
+   "formula": 2.3,
+   "best": 4.637,
+   "surplus": 4.423,
+   "volume": 169.87
+  },
+  {
+   "real": -0.295,
+   "formula": -0.295,
+   "best": -0.242,
+   "surplus": 0.34,
+   "volume": 50.82
+  },
+  {
+   "real": 7.678,
+   "formula": 8.013,
+   "best": 19.649,
+   "surplus": 11.343,
+   "volume": 266.11
+  },
+  {
+   "real": -0.357,
+   "formula": -0.357,
+   "best": 0.413,
+   "surplus": 1.418,
+   "volume": 142.0
+  },
+  {
+   "real": 23.326,
+   "formula": 23.212,
+   "best": 24.621,
+   "surplus": 25.68,
+   "volume": 197.63
+  },
+  {
+   "real": -0.247,
+   "formula": -0.247,
+   "best": 0.28,
+   "surplus": 1.637,
+   "volume": 150.73
+  },
+  {
+   "real": 31.942,
+   "formula": 28.113,
+   "best": 28.113,
+   "surplus": 30.391,
+   "volume": 186.05
+  },
+  {
+   "real": 15.938,
+   "formula": 9.943,
+   "best": 14.356,
+   "surplus": 11.469,
+   "volume": 128.15
+  },
+  {
+   "real": 25.194,
+   "formula": 25.126,
+   "best": 25.191,
+   "surplus": 28.358,
+   "volume": 258.6
+  },
+  {
+   "real": 3.508,
+   "formula": 2.874,
+   "best": 2.985,
+   "surplus": 4.697,
+   "volume": 146.46
+  },
+  {
+   "real": -0.2,
+   "formula": -0.2,
+   "best": -0.09,
+   "surplus": 0.436,
+   "volume": 50.85
+  },
+  {
+   "real": 3.589,
+   "formula": 2.842,
+   "best": 3.591,
+   "surplus": 4.325,
+   "volume": 119.39
+  },
+  {
+   "real": -0.154,
+   "formula": -0.366,
+   "best": -0.326,
+   "surplus": 0.106,
+   "volume": 37.97
+  },
+  {
+   "real": -0.01,
+   "formula": -0.1,
+   "best": -0.098,
+   "surplus": 0.369,
+   "volume": 37.6
+  },
+  {
+   "real": -1.393,
+   "formula": -1.441,
+   "best": 0.709,
+   "surplus": 0.665,
+   "volume": 168.57
+  },
+  {
+   "real": -0.33,
+   "formula": -0.33,
+   "best": -0.216,
+   "surplus": 0.807,
+   "volume": 90.95
+  },
+  {
+   "real": 1.219,
+   "formula": 0.77,
+   "best": 0.999,
+   "surplus": 2.102,
+   "volume": 107.01
+  },
+  {
+   "real": -0.208,
+   "formula": -0.223,
+   "best": -0.207,
+   "surplus": 0.206,
+   "volume": 34.39
+  },
+  {
+   "real": -9.07,
+   "formula": -6.577,
+   "best": -0.321,
+   "surplus": -5.231,
+   "volume": 105.15
+  },
+  {
+   "real": 27.424,
+   "formula": 27.385,
+   "best": 28.283,
+   "surplus": 29.438,
+   "volume": 164.27
+  },
+  {
+   "real": 25.629,
+   "formula": 25.701,
+   "best": 25.701,
+   "surplus": 27.679,
+   "volume": 159.03
+  },
+  {
+   "real": -0.317,
+   "formula": -0.317,
+   "best": -0.058,
+   "surplus": 0.727,
+   "volume": 83.57
+  },
+  {
+   "real": -2.781,
+   "formula": -2.569,
+   "best": 0.772,
+   "surplus": -1.027,
+   "volume": 123.16
+  },
+  {
+   "real": -1.146,
+   "formula": -1.146,
+   "best": -0.296,
+   "surplus": 0.281,
+   "volume": 114.12
+  },
+  {
+   "real": 0.247,
+   "formula": -0.243,
+   "best": -0.175,
+   "surplus": 0.188,
+   "volume": 35.0
+  },
+  {
+   "real": 0.67,
+   "formula": 0.511,
+   "best": 2.66,
+   "surplus": 1.998,
+   "volume": 119.11
+  },
+  {
+   "real": -0.123,
+   "formula": -0.131,
+   "best": -0.109,
+   "surplus": 0.325,
+   "volume": 36.43
+  },
+  {
+   "real": -1.37,
+   "formula": -0.894,
+   "best": -0.349,
+   "surplus": 0.047,
+   "volume": 74.82
+  },
+  {
+   "real": -1.61,
+   "formula": -2.993,
+   "best": 21.157,
+   "surplus": -1.026,
+   "volume": 158.82
+  },
+  {
+   "real": -0.226,
+   "formula": -0.217,
+   "best": 0.56,
+   "surplus": 0.214,
+   "volume": 34.53
+  },
+  {
+   "real": 0.387,
+   "formula": 0.387,
+   "best": 5.245,
+   "surplus": 2.616,
+   "volume": 178.27
+  },
+  {
+   "real": -1.485,
+   "formula": -1.513,
+   "best": 1.46,
+   "surplus": 0.289,
+   "volume": 144.18
+  },
+  {
+   "real": 16.584,
+   "formula": 16.551,
+   "best": 26.433,
+   "surplus": 19.086,
+   "volume": 202.81
+  },
+  {
+   "real": -0.277,
+   "formula": -0.271,
+   "best": -0.172,
+   "surplus": 0.199,
+   "volume": 37.58
+  },
+  {
+   "real": 15.645,
+   "formula": 15.621,
+   "best": 23.67,
+   "surplus": 18.459,
+   "volume": 227.03
+  },
+  {
+   "real": -0.255,
+   "formula": -0.255,
+   "best": -0.159,
+   "surplus": 0.533,
+   "volume": 63.05
+  },
+  {
+   "real": -0.313,
+   "formula": -0.314,
+   "best": -0.147,
+   "surplus": 0.288,
+   "volume": 48.12
+  },
+  {
+   "real": 1.577,
+   "formula": 1.354,
+   "best": 1.355,
+   "surplus": 3.293,
+   "volume": 155.43
+  },
+  {
+   "real": -0.274,
+   "formula": -0.274,
+   "best": -0.123,
+   "surplus": 0.718,
+   "volume": 79.33
+  },
+  {
+   "real": 1.743,
+   "formula": 1.398,
+   "best": 2.914,
+   "surplus": 3.658,
+   "volume": 181.14
+  },
+  {
+   "real": -9.117,
+   "formula": -7.51,
+   "best": 7.686,
+   "surplus": -5.378,
+   "volume": 169.0
+  },
+  {
+   "real": -7.277,
+   "formula": -6.713,
+   "best": 4.976,
+   "surplus": -3.518,
+   "volume": 254.98
+  },
+  {
+   "real": 1.289,
+   "formula": 1.285,
+   "best": 4.732,
+   "surplus": 2.628,
+   "volume": 107.48
+  },
+  {
+   "real": -0.044,
+   "formula": -0.088,
+   "best": -0.052,
+   "surplus": 0.362,
+   "volume": 36.02
+  },
+  {
+   "real": -1.058,
+   "formula": -0.97,
+   "best": -0.015,
+   "surplus": -0.511,
+   "volume": 37.17
+  },
+  {
+   "real": -0.052,
+   "formula": -0.123,
+   "best": -0.09,
+   "surplus": 0.307,
+   "volume": 34.49
+  },
+  {
+   "real": -0.332,
+   "formula": -0.327,
+   "best": -0.297,
+   "surplus": 0.291,
+   "volume": 49.4
+  },
+  {
+   "real": -0.359,
+   "formula": -0.359,
+   "best": 1.026,
+   "surplus": 0.099,
+   "volume": 36.69
+  },
+  {
+   "real": -0.276,
+   "formula": -0.282,
+   "best": -0.122,
+   "surplus": 0.168,
+   "volume": 35.99
+  },
+  {
+   "real": -0.138,
+   "formula": -0.151,
+   "best": -0.15,
+   "surplus": 0.296,
+   "volume": 35.77
+  },
+  {
+   "real": -0.259,
+   "formula": -0.265,
+   "best": -0.164,
+   "surplus": 0.199,
+   "volume": 37.18
+  },
+  {
+   "real": 39.247,
+   "formula": 32.106,
+   "best": 40.444,
+   "surplus": 33.407,
+   "volume": 111.26
+  },
+  {
+   "real": -0.089,
+   "formula": -0.121,
+   "best": -0.115,
+   "surplus": 0.347,
+   "volume": 37.44
+  },
+  {
+   "real": 0.821,
+   "formula": 0.821,
+   "best": 1.02,
+   "surplus": 1.979,
+   "volume": 92.67
+  },
+  {
+   "real": 1.205,
+   "formula": 0.801,
+   "best": 0.926,
+   "surplus": 2.282,
+   "volume": 118.9
+  },
+  {
+   "real": -0.479,
+   "formula": -0.479,
+   "best": -0.265,
+   "surplus": 0.767,
+   "volume": 99.66
+  },
+  {
+   "real": -0.558,
+   "formula": -0.573,
+   "best": -0.206,
+   "surplus": 0.828,
+   "volume": 112.03
+  },
+  {
+   "real": 13.309,
+   "formula": 9.306,
+   "best": 9.523,
+   "surplus": 10.379,
+   "volume": 89.92
+  },
+  {
+   "real": 5.172,
+   "formula": 3.511,
+   "best": 3.591,
+   "surplus": 4.428,
+   "volume": 75.08
+  },
+  {
+   "real": 7.106,
+   "formula": 7.07,
+   "best": 7.07,
+   "surplus": 8.147,
+   "volume": 86.23
+  },
+  {
+   "real": -0.227,
+   "formula": -0.23,
+   "best": -0.181,
+   "surplus": 0.221,
+   "volume": 36.1
+  },
+  {
+   "real": 6.782,
+   "formula": 6.782,
+   "best": 8.871,
+   "surplus": 7.536,
+   "volume": 60.32
+  },
+  {
+   "real": -0.476,
+   "formula": -0.588,
+   "best": 0.615,
+   "surplus": -0.013,
+   "volume": 47.21
+  },
+  {
+   "real": -0.119,
+   "formula": -0.121,
+   "best": -0.037,
+   "surplus": 0.359,
+   "volume": 38.37
+  },
+  {
+   "real": -8.759,
+   "formula": -8.58,
+   "best": 6.962,
+   "surplus": -7.251,
+   "volume": 106.17
+  },
+  {
+   "real": -0.249,
+   "formula": -0.308,
+   "best": -0.308,
+   "surplus": 0.325,
+   "volume": 50.66
+  },
+  {
+   "real": -11.864,
+   "formula": -1.46,
+   "best": 0.358,
+   "surplus": 0.47,
+   "volume": 143.85
+  }
+ ],
+ "groups": 29,
+ "ways": {
+  "who sold in the crash": {
+   "total": 357.14671919601244,
+   "median": -0.15358077216250002,
+   "won": 0.41379310344827586
+  },
+  "the same, and the creator's fee goes to them": {
+   "total": 394.03000160074447,
+   "median": 0.029206056357499982,
+   "won": 0.5172413793103449
+  },
+  "the same wallets until the end of the recording": {
+   "total": 371.43457869867007,
+   "median": -0.15358065958750003,
+   "won": 0.41379310344827586
+  },
+  "only wallets that are mostly in crashes": {
+   "total": 493.04008034388676,
+   "median": 1.108472502723812,
+   "won": 0.6781609195402298
+  },
+  "all wallets of the group": {
+   "total": 227.10230016420374,
+   "median": -0.15606547450361527,
+   "won": 0.41379310344827586
+  }
+ },
+ "clock": {
+  "15": {
+   "coins": 80,
+   "theirs": 358.9912682182875,
+   "clock": 110.82424737403414,
+   "range": [
+    56.018062800791945,
+    475.34416908083347
+   ]
+  },
+  "30": {
+   "coins": 63,
+   "theirs": 330.7889335636999,
+   "clock": 196.26729119815138,
+   "range": [
+    -3.024901772228557,
+    291.03998802985456
+   ]
+  },
+  "45": {
+   "coins": 54,
+   "theirs": 336.1113033210624,
+   "clock": 279.743362031034,
+   "range": [
+    -65.46736618778769,
+    184.4766248372465
+   ]
+  },
+  "60": {
+   "coins": 39,
+   "theirs": 304.69253418733746,
+   "clock": 249.95981857801365,
+   "range": [
+    -51.72765540092255,
+    177.15065393802254
+   ]
+  },
+  "90": {
+   "coins": 21,
+   "theirs": 180.53757346532495,
+   "clock": 161.86670563693772,
+   "range": [
+    -49.980467839965875,
+    107.69808906842434
+   ]
+  }
+ },
+ "killer_fee": [
+  0.0473979978012438,
+  0.02511184051821402,
+  0.06658571486981715
+ ],
+ "share_of_best": [
+  0.6809610885667768,
+  0.3460809831402698,
+  0.8599876480960875
+ ],
+ "falling": [
+  208.0,
+  23.0,
+  1065.0,
+  64.0,
+  1.0663101656494156,
+  3.0083633431350956
+ ]
+}
