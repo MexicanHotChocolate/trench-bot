@@ -84,6 +84,7 @@ class TokenInfo:
     created_ts: float = 0.0
     creator: str = ""
     is_mayhem: bool = False
+    launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself
     tier: str = ""
     audit: dict[str, Any] | None = None
     crowd: dict[str, Any] | None = None  # who is behind it (streams/crowd.py)
@@ -168,6 +169,7 @@ class MathWorker:
         self._commands = MultiCursor(bus.commands.values())
         self._signals = bus.signals[index]
         self._last_reload = 0.0
+        self._hurry = False
         self.stats: dict[str, int] = defaultdict(int)
 
     def owns(self, mint: bytes) -> bool:
@@ -205,8 +207,8 @@ class MathWorker:
             self._consume_commands()
             if now - self._last_reload >= 300:
                 self.reload()
-            if now - last_eval >= _EVAL_INTERVAL_S:
-                last_eval = now
+            if now - last_eval >= _EVAL_INTERVAL_S or self._hurry:
+                last_eval, self._hurry = now, False
                 self._evaluate(now)
                 self.bus.counters.heartbeat(self.role)
                 self._evict(now)
@@ -256,6 +258,9 @@ class MathWorker:
                 info.creator = str(body.get("creator") or info.creator)
                 info.is_mayhem = info.is_mayhem or bool(body.get("mayhem"))
                 info.tier = str(body.get("tier", info.tier or "COLD"))
+                if kind == MsgKind.NEW_TOKEN and float(body.get("launch_sol") or 0.0) > 0.0:
+                    info.launch_sol = float(body["launch_sol"])
+                    info.dirty = self._hurry = True  # a launch ride has seconds: do not wait for the next round
                 if info.creator and not info.features.creator:
                     info.features.creator = bytes(Pubkey.from_string(info.creator))
                 if info.tier == "MIGRATED":
@@ -382,6 +387,7 @@ class MathWorker:
             market_roi=self._market_roi(now),
             created_ts=float(info.created_ts or 0.0),
             crowd=info.crowd,
+            launch_sol=info.launch_sol,
             ai_score=info.ai_score,
             social=info.social,
             is_mayhem=info.is_mayhem,

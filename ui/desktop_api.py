@@ -43,7 +43,7 @@ CHECK_LABELS = {
     "migrated": "Still on the bonding curve", "mayhem": "Not a Mayhem coin", "progress": "Curve progress (%)",
     "observed": "Watched long enough (s)", "dev_sold": "Creator sold (% of supply)", "in30": "Net buying, last 30 s (SOL)",
     "bs30": "Buy/sell ratio, 30 s", "u60": "Unique buyers, 60 s", "ur60": "Unique-buyer ratio, 60 s", "vel": "Curve speed (%/s)",
-    "crowd": "Real crowd (% of wallets that ever sold)", "crew": "Known crash crew (% of its wallets)", "gate": "Rug filter (risk)", "ai": "AI hype score", "wallets": "Tracked smart wallets buying", "mcap": "Market cap (SOL)", "mentions": "Social posts (Telegram / DEX Screener)", "voices": "Different authors", "source": "Track record of who posted it",
+    "crowd": "Real crowd (% of wallets that ever sold)", "crew": "Known crash crew (% of its wallets)", "creator_buy": "Creator's buy in the launch (SOL)", "launch_age": "Seconds since launch", "gate": "Rug filter (risk)", "ai": "AI hype score", "wallets": "Tracked smart wallets buying", "mcap": "Market cap (SOL)", "mentions": "Social posts (Telegram / DEX Screener)", "voices": "Different authors", "source": "Track record of who posted it",
     "venue": "Venue supported", "in30_max": "No spike chasing (SOL in 30 s)", "u60_max": "Not too crowded (buyers in 60 s)",
     "observed_max": "Not a stale coin (s watched)", "vel_max": "Not parabolic (%/s)", "p_win": "Learned win odds", "hype": "Hype score (0-10)", "p_dump": "Dump risk (learned)", "market": "Market, last 2 h (avg result %)", "quiet": "Quiet hours (UTC)", "dev_record": "Dev's record (worst devs)", "age": "Coin age (s since launch)", "creator": "Creator's earlier launches",
 }
@@ -102,6 +102,7 @@ STRATEGY_NAMES = {
     "second_leg": "Second leg",
     "cex_momentum": "CEX momentum",
     "social_scout": "Social scout",
+    "launch_ride": "Launch ride",
 }
 EXIT_REASONS = {
     "pre_graduation_tp": "Took profit before graduation",
@@ -113,6 +114,7 @@ EXIT_REASONS = {
     "progress_stop": "Curve fell below entry",
     "stagnation": "Stalled, no progress",
     "max_hold": "Held too long",
+    "ride_over": "Ride over, sold on the clock",
     "migrated": "Coin graduated",
     "migrated_hold": "Sold a few minutes after graduation",
     "migrated_late": "Sold late after graduation (engine restart)",
@@ -196,7 +198,7 @@ OVERVIEW_VIEW_PATH = PROJECT_ROOT / "data" / "overview_view.json"
 EXIT_GROUPS = (("Graduated", ("migrated", "pre_graduation_tp", "take_initials")), ("Stop loss", ("stop_loss",)),
                ("Panic sell on one big sell", ("reflex_whale", "whale_dump")), ("Creator sold", ("reflex_dev_sell", "dev_sold")),
                ("A big wallet tested its sale", ("reflex_tested_sale",)),
-               ("Stalled", ("stagnation",)), ("Curve fell", ("progress_stop",)), ("Trailing stop", ("trailing_stop",)), ("Time limit", ("max_hold",)))
+               ("Stalled", ("stagnation",)), ("Curve fell", ("progress_stop",)), ("Trailing stop", ("trailing_stop",)), ("Time limit", ("max_hold", "ride_over")))
 
 
 def _exit_group(reason: str | None) -> str:
@@ -617,7 +619,7 @@ class DesktopApi:
             return {"error": "unknown bot"}
         r = rows[0]
         params = orjson.loads(r["params_json"])
-        space = specs(r["strategy_type"]) if r["strategy_type"] in ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum") else {}
+        space = specs(r["strategy_type"]) if r["strategy_type"] in ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "launch_ride") else {}
         rules = "\n".join(f"- {k} = {v}" + (f" [{space[k].low}..{space[k].high}]" if k in space and space[k].kind != "bool" else "") for k, v in params.items())
         lessons = [x["title"] for x in self._q("SELECT title FROM decisions WHERE kind = 'lesson' AND bot_id = ? ORDER BY ts_ms DESC LIMIT 10", (bot_id,))]
         trades = self._trade_rows("WHERE p.bot_id = ?", (bot_id,), 20)
@@ -783,7 +785,7 @@ class DesktopApi:
         results = {r["bot_id"]: r for r in self._q(
             "SELECT bot_id, COUNT(*) AS n, SUM(net_realized_pnl_lamports > 0) AS won, SUM(net_realized_pnl_lamports) AS net FROM positions_ledger "
             "WHERE closed_ts_ms >= ? AND status != 'REVERTED_ENTRY' GROUP BY bot_id", (round_since,))}
-        styles = {"final_stretch": "Late snipers (Final stretch)", "wallet_convergence": "Wallet copiers", "social_scout": "Social snipers"}
+        styles = {"final_stretch": "Late snipers (Final stretch)", "wallet_convergence": "Wallet copiers", "social_scout": "Social snipers", "launch_ride": "Launch riders"}
         snipers: dict[str, list[dict[str, Any]]] = {}
         for b in bots:
             params = orjson.loads(b["params_json"])
@@ -905,7 +907,7 @@ class DesktopApi:
             bots.append({"bot_id": bot_id, "strategy": STRATEGY_NAMES.get(strategy, strategy), "size_sol": _sol(x.get("size")),
                          "balance_sol": _sol(x.get("balance")), "free_sol": _sol(x.get("free")), "committed_sol": _sol(x.get("committed")),
                          "training": bool(x.get("training") or led.get("training")), "resets": int(led.get("resets", 0) or 0),
-                         "trainings": int(led.get("trainings", led.get("resets", 0)) or 0), "built": strategy in (STRATEGY_NAMES["final_stretch"], STRATEGY_NAMES["wallet_convergence"], STRATEGY_NAMES["social_scout"]),
+                         "trainings": int(led.get("trainings", led.get("resets", 0)) or 0), "built": strategy in (STRATEGY_NAMES["final_stretch"], STRATEGY_NAMES["wallet_convergence"], STRATEGY_NAMES["social_scout"], STRATEGY_NAMES["launch_ride"]),
                          "last_reset_ms": led.get("since_ms") or None, "known": bool(x),
                          "benched": ((led.get("benched") or {}).get("reason") or "") if (led.get("benched") or x.get("benched")) else ""})
         try:
@@ -1289,6 +1291,8 @@ class DesktopApi:
             if strategy == "social_scout":
                 return (f"Buys coins with {p['min_mentions']}+ social posts from {p['min_voices']}+ voices at {p['entry_progress_min']:.0f}–"
                         f"{p['entry_progress_max']:.0f}% of the curve when buying is real; stop {p['stop_loss_pct']:.0f}%")
+            if strategy == "launch_ride":
+                return f"Rides launches whose creator buys {p['min_creator_buy_sol']:.0f}+ SOL at once: in within {p['max_launch_age_s']:.0f} s, out {p['hold_s']:.0f} s later"
             if strategy == "second_leg":
                 return f"Buys {p['pullback_min_pct']:.0f}–{p['pullback_max_pct']:.0f}% pullbacks after graduation; stop {p['stop_loss_pct']:.0f}%"
             if strategy == "cex_momentum":
@@ -1306,6 +1310,8 @@ class DesktopApi:
             return ("trading", f"Trading on paper · {n} tracked wallets") if n else ("waiting", "Waiting for the wallet harvester to find wallets")
         if strategy == "social_scout":
             return "trading", "Trading on paper · buys coins posted on Telegram / DEX Screener when the chart agrees"
+        if strategy == "launch_ride":
+            return "trading", "Trading on paper · rides launches with a big creator buy for half a minute"
         if strategy == "second_leg":
             return "blocked", "Needs PumpSwap trading (not built yet)"
         return "blocked", "Needs the Alpaca service (not built yet)"

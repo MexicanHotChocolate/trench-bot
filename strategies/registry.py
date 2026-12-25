@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from strategies.base import Strategy
 from strategies.final_stretch import FinalStretch
+from strategies.launch_ride import LaunchRide
 from strategies.second_leg import SecondLeg
 from strategies.social_scout import SocialScout
 from strategies.wallet_convergence import WalletConvergence
@@ -13,6 +14,7 @@ ONCHAIN_STRATEGIES: dict[str, Strategy] = {
     "wallet_convergence": WalletConvergence(),
     "second_leg": SecondLeg(),
     "social_scout": SocialScout(),
+    "launch_ride": LaunchRide(),
 }
 
 

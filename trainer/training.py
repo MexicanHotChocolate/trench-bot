@@ -1026,7 +1026,7 @@ class TrainingCoordinator:
 
 EXIT_NAMES = {
     "reflex_whale": "panic exits on one big sell", "reflex_dev_sell": "exits when the creator sold", "stop_loss": "stop losses",
-    "stagnation": "stalled-coin exits", "progress_stop": "curve-fell exits", "trailing_stop": "trailing stops", "max_hold": "held-too-long exits",
+    "stagnation": "stalled-coin exits", "progress_stop": "curve-fell exits", "trailing_stop": "trailing stops", "max_hold": "held-too-long exits", "ride_over": "rides sold on the clock",
     "migrated": "graduations", "pre_graduation_tp": "profit taken before graduation", "migrated_hold": "sales a few minutes after graduation", "take_initials": "stake taken back at a profit", "dev_sold": "creator-selling exits",
 }
 

@@ -129,6 +129,7 @@ class LandingModel:
         return rng.random() < self.drop_rate
 
 
+NEWBORN_TRIES = 5
 DRIFT_WINDOW_S = 3600.0  # safe mode needs 3 quote/program mismatches within this window
 
 
@@ -339,6 +340,11 @@ class SimulatedBackend:
         if not self.cache.elfs:
             await self.cache.load_programs()
         snapshot, decoded = await self.cache.fork_snapshot(target, self.wallet.pubkey(), buyback)
+        for _ in range(NEWBORN_TRIES):
+            if decoded is not None:
+                break
+            await asyncio.sleep(SLOT_S)  # a coin born a second ago: the server we asked may be a block behind the one that told us
+            snapshot, decoded = await self.cache.fork_snapshot(target, self.wallet.pubkey(), buyback)
         cu_limit, cu_price = self.builder.cu_limit("buy"), self.builder.cu_price()
         result = await asyncio.to_thread(
             self.fork.simulate_buy, snapshot, target=target, wallet=self.wallet, spendable_lamports=spend, min_tokens_out=min_out,

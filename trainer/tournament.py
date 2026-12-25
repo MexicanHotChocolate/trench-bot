@@ -119,6 +119,7 @@ class TrainerService:
         await self._hold_trial()
         await self._strategy_b_trial()
         await self._real_crowd_trial()
+        await self._launch_riders()
         await self._note_recovery()
         await asyncio.gather(self._ingest_loop(), self._metrics_loop(), self._nightly_loop(), self._harvest_loop(), self._librarian_loop(), self._overview_loop(), self._label_loop(), self._status_loop(),
                              self._learning_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
@@ -452,6 +453,42 @@ class TrainerService:
                  orjson.dumps({"bots": changed}).decode()))
         await self.conn.commit()
         self._announce_genomes("real-crowd trial")
+
+    LAUNCH_RIDERS = ({"hold_s": 30}, {"hold_s": 40})
+
+    async def _launch_riders(self) -> None:
+        """The two wallet copiers that traded least get a new job (strategies/launch_ride.py). Only one of them takes each launch, picked at random,
+        so their results compare the two holding times."""
+        if await self._kv_get("launch_riders_v1"):
+            return
+        from strategies.params import default_params
+        from trainer.paper_ledger import reset_bot_portion
+
+        async with self.conn.execute(
+            "SELECT g.bot_id, g.strategy_type, g.params_json FROM bot_genomes g WHERE g.is_alive = 1 AND g.strategy_type = 'wallet_convergence' "
+            "ORDER BY (SELECT COUNT(*) FROM positions_ledger p WHERE p.bot_id = g.bot_id), g.bot_id DESC LIMIT ?", (len(self.LAUNCH_RIDERS),)
+        ) as cur:
+            rows = await cur.fetchall()
+        changed, now = [], int(time.time())
+        for (bot_id, strategy, params_json), rules in zip(rows, self.LAUNCH_RIDERS, strict=False):
+            new = clamp_params("launch_ride", {**default_params("launch_ride"), **rules})
+            await self.conn.execute("UPDATE bot_genomes SET strategy_type = 'launch_ride', params_json = ?, updated_ts = ?, frozen_at_ts = NULL WHERE bot_id = ?",
+                                    (orjson.dumps(new).decode(), now, bot_id))
+            await self.conn.execute(
+                "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, bot_id, "trial:launch_ride", None, params_json, orjson.dumps(new).decode(),
+                 orjson.dumps({"verdict": f"was {strategy} and hardly ever traded; now rides launches with a big creator buy for {new['hold_s']} s"}).decode()))
+            reset_bot_portion(bot_id, "launch rides: fresh portion")
+            changed.append(bot_id)
+        await self._kv_set("launch_riders_v1", str(now))
+        if changed:
+            await self.conn.execute(
+                "INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, "trainer", "action", None, None,
+                 f"{' and '.join(changed)} hardly ever found a trade as wallet copiers. They now ride launches: when a creator buys 17+ SOL of the new coin at once, "
+                 "they buy within seconds and sell half a minute later, before the crew behind it dumps.", orjson.dumps({"bots": changed}).decode()))
+        await self.conn.commit()
+        self._announce_genomes("launch riders")
 
     POST_GRAD_TRIAL = ("Bot_01", "Bot_02", "Bot_05", "Bot_06", "Bot_15")  # crossed with the override trial: each mix has bots
 

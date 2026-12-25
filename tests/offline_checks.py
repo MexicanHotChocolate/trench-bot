@@ -217,6 +217,9 @@ def main() -> int:
     wc_params = default_params("wallet_convergence")
     from strategies.social_scout import SocialScout
 
+    from strategies.launch_ride import LaunchRide
+
+    ride, ride_params = LaunchRide(), default_params("launch_ride")
     scout = SocialScout()
     scout_params = {**default_params("social_scout"), "min_hype": 3.0, "max_p_dump": 0.3}
     bad_gate = dc_replace(good, passed=False, reasons=("unaudited",))
@@ -234,7 +237,18 @@ def main() -> int:
                         p_dump=rng_parity.choice([None, rng_parity.random()]))
         mismatches += (summarize(explain_entry("social_scout", c3, scout_params))[2] is None) != (scout.entry(c3, scout_params) is not None)
         mismatches += (summarize(explain_entry("final_stretch", c3, params))[2] is None) != (fs.entry(c3, params) is not None)
+        c4 = dc_replace(c2, launch_sol=rng_parity.choice([0.0, 5.0, 16.9, 17.0, 40.0]), created_ts=rng_parity.choice([0.0, c2.now - rng_parity.uniform(0, 9)]))
+        mismatches += (summarize(explain_entry("launch_ride", c4, ride_params))[2] is None) != (ride.entry(c4, ride_params) is not None)
     check("Thinking-view explanations match the real entry rules (6000 random cases)", mismatches == 0)
+    born = dc_replace(ctx, launch_sol=18.0, created_ts=ctx.now - 1.5, gate=bad_gate, audit=None)
+    check("launch ride: buys seconds after a launch whose creator bought 17+ SOL, without waiting for any rug check",
+          ride.entry(born, ride_params) is not None and ride.entry(dc_replace(born, launch_sol=16.0), ride_params) is None
+          and ride.entry(dc_replace(born, created_ts=ctx.now - 6.0), ride_params) is None and ride.entry(dc_replace(born, is_mayhem=True), ride_params) is None)
+    riding = PositionView("Bot_14", "m", "launch_ride", ctx.now - 29.0, 40.0, 100_000_000, 10**12, 10**12, 0, 60_000_000, 130_000_000, 0)
+    check("launch ride: it leaves on the clock, up or down, and right away when the coin graduates",
+          ride.exit(riding, born, ride_params) is None and ride.exit(dc_replace(riding, opened_ts=ctx.now - 30.0), born, ride_params).reason == "ride_over"
+          and ride.exit(riding, dc_replace(born, migrated=True), ride_params).reason == "migrated"
+          and ride.exit(riding, born, {**ride_params, "stop_loss_pct": 30.0}).reason == "stop_loss")
     population = initial_population()
     check("initial population has 20 genomes in bounds", len(population) == 20 and all(
         all(specs(g["strategy"])[k].clamp(v) == v for k, v in g["params"].items()) for g in population))
@@ -451,7 +465,7 @@ def main() -> int:
     check("real-crowd recipe: a bot can really take it on (nothing gets clipped by its limits)",
           all(recipe_rules[k] == v for k, v in rp.STRATEGY_PACKAGES["C1"].items()) and {t.mint for t in rp.replay_bot(rp.Corpus.build([winner, dump]), recipe_rules)} >= {"WIN"})
 
-    async def _run_trial(path: Path) -> tuple[dict[str, dict], list[str], int, int]:
+    async def _run_trial(path: Path, riders: bool = False) -> tuple[dict[str, dict], list[str], int, int]:
         """Six Final Stretch bots and a wallet copier; the trial runs twice, as after a restart. (rules by bot, fresh portions, rule changes, notes)"""
         import orjson as _orjson_trial
 
@@ -471,6 +485,9 @@ def main() -> int:
                                    (f"Bot_0{n}", kind, _orjson_trial.dumps({"stop_loss_pct": 53.0, "position_size_pct": 8.0}).decode()))
             await svc._real_crowd_trial()
             await svc._real_crowd_trial()
+            if riders:
+                await svc._launch_riders()
+                await svc._launch_riders()
             rules = {r[0]: _orjson_trial.loads(r[1]) for r in await (await conn.execute("SELECT bot_id, params_json FROM bot_genomes")).fetchall()}
             changes = (await (await conn.execute("SELECT COUNT(*) FROM rule_changes")).fetchone())[0]
             notes = (await (await conn.execute("SELECT COUNT(*) FROM decisions WHERE title LIKE 'Real-crowd trial%'")).fetchone())[0]
@@ -486,6 +503,11 @@ def main() -> int:
     check("real-crowd recipe: every second Final Stretch bot takes it, once; the others and the wallet copiers keep their rules",
           [trial_rules[f"Bot_0{n}"]["stop_loss_pct"] for n in range(1, 8)] == [53.0, 15.0, 53.0, 20.0, 53.0, 12.0, 53.0] and trial_rules["Bot_02"]["position_size_pct"] == 8.0
           and fresh_portions == ["Bot_02", "Bot_04", "Bot_06"] and trial_changes == 3 and trial_notes == 1)
+    with tempfile.TemporaryDirectory() as tmp_trial:
+        ride_rules, ride_portions, ride_changes, _notes = _aio_trial.run(_run_trial(Path(tmp_trial) / "t.sqlite3", riders=True))
+    check("launch ride: an idle wallet copier gets the job, once, with rules it can really use",
+          ride_rules["Bot_07"]["hold_s"] == 30 and ride_rules["Bot_07"]["min_creator_buy_sol"] == 17.0 and "stop_loss_pct" in ride_rules["Bot_07"]
+          and ride_portions == ["Bot_02", "Bot_04", "Bot_06", "Bot_07"] and ride_changes == 4 and "hold_s" not in ride_rules["Bot_01"])
     from trainer import dump_model as _crowd_dm
 
     class _Counts:
@@ -949,7 +971,7 @@ def main() -> int:
 
     def _buy_with(changes: dict[str, object], holders: list[dict[str, str]] | None, state: object,
                   tested: tuple[tuple[float, bytes, float], ...] = (), crowd: dict | None = None, key: bool = True,
-                  proven: bool = False) -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
+                  proven: bool = False, strategy: str = "final_stretch") -> tuple[list[str], list[tuple[str, dict]], list[dict]]:
         """One buy signal through the engine's real entry path, with a faked chain: (bots that bought, skips, what each trade recorded)."""
         bought: list[str] = []
         skips: list[tuple[str, dict]] = []
@@ -977,7 +999,7 @@ def main() -> int:
         eng = object.__new__(_Engine)
         eng.paused = eng.safe_mode = eng.wallet_training = False
         eng.paper, eng.rpc, eng.cache, eng.stats, eng.match = _Paper(), _Rpc(), _Cache(), _Counter(), None
-        eng.bots = {"Bot_01": _Bot("Bot_01", "final_stretch", {}, 10**10, proven=proven)}
+        eng.bots = {"Bot_01": _Bot("Bot_01", strategy, {}, 10**10, proven=proven)}
         eng.positions, eng.by_mint, eng.paused_bots, eng._holder_cache = {}, _defaultdict(set), set(), {}
         eng.curve_states = {"So11111111111111111111111111111111111111112": (state, 0.0, 0)} if state is not None else {}
         eng.settings = _NS(min_position_sol=0.05, max_position_sol=0.1, bot_portion_sol=1.0, paper_pool_sol=10.0, pool_max_exposure_pct=50.0, has_helius=key)
@@ -989,7 +1011,7 @@ def main() -> int:
         real_load = _qs3.load
         _qs3.load = lambda *_a, **_kw: {**_qs3.defaults(), **changes}
         try:
-            _aio_guard.run(eng._on_signal({"mint": "So11111111111111111111111111111111111111112", "strategy": "final_stretch", "ts": 0.0,
+            _aio_guard.run(eng._on_signal({"mint": "So11111111111111111111111111111111111111112", "strategy": strategy, "ts": 0.0,
                                            "bots": [["Bot_01", 1.0, 300]]}))
         finally:
             _qs3.load = real_load
@@ -1011,6 +1033,8 @@ def main() -> int:
     check("group dumps: with the limit off, or no curve state to judge by, the bot buys as before and the reading goes with the trade",
           guard_off[0] == ["Bot_01"] and guard_off[1] == [] and guard_off[2][0]["wallets"] == 10 and no_state[0] == ["Bot_01"]
           and no_state[2][0]["group_drop_pct"] is None)
+    check("launch ride: the rug guard, which refuses coins with a big holder, does not stop a ride",
+          _buy_with({}, [{"address": "W", "amount": str(400 * 10**12)}], late, strategy="launch_ride")[0] == ["Bot_01"])
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
     from streams.crowd import CrewHistory as _CrewHistory
     from streams.crowd import Crews as _Crews
@@ -1275,6 +1299,8 @@ def main() -> int:
           and all(r["traders"] == 2 and r["creator_pct"] == 40.2 and r["early_pct"] == 50.2 for r in told_reads))
     check("new coins: the rest of the first block is fetched after the first trade we heard ourselves, also when the creator alone takes the coin past 25%",
           all(j == ["_complete_birth"] and next(iter(s.records.values())).first_sig == "next" for s, _x, _n, j in told))
+    check("new coins: the news of a launch says what its creator paid, whoever tells it first",
+          all(round(news[0]["launch_sol"], 2) == 17.97 for _s, _x, news, _j in told) and told[0][2][0]["token_program"].startswith("Tokenz"))
     check("new coins: launches that failed or were only tested are not coins", _launch(("failed", "tested"))[0].records == {})
 
     def _dead(progress: float, age: float, silent: float, **changes: object) -> bool:
@@ -1490,6 +1516,42 @@ def main() -> int:
         return _aio_guard.run(backend.sell(coin, Pubkey.default(), tokens=400_000_000_000, slippage_bps=300, close_account=True, emergency=False,
                                            state_now=lambda: seen_state))
 
+    async def _buy_newborn(behind: int) -> tuple[bool, int]:
+        """A coin whose curve the asked server only knows after ``behind`` tries: (bought, times asked)."""
+        asked: list[int] = []
+        rates = FeeBps(95, 30)
+
+        class _Late:
+            elfs = {"pump": b""}
+            buyback_recipient = staticmethod(lambda _salt: Pubkey.default())
+            fees_for = staticmethod(lambda _state: rates)
+
+            async def refresh_static(self):
+                return None
+
+            async def fork_snapshot(self, *_a):
+                asked.append(1)
+                return _NS(slot=1000), _NS(curve=_curve_at(48), is_cashback_coin=False, creator=Pubkey.new_unique()) if len(asked) > behind else None
+
+        class _Fork:
+            def simulate_buy(self, _snapshot, *, spendable_lamports, **_kw):
+                if len(asked) <= behind:
+                    return _NS(ok=False, error="Custom(3012)", units_consumed=0, trade=None)
+                q = quote_buy_exact_sol_in(_curve_at(48), spendable_lamports, rates)
+                return _NS(ok=True, error=None, units_consumed=90_000, trade=_NS(after=q.after, sol_amount=q.sol_into_curve, token_amount=q.tokens_out,
+                                                                                protocol_fee=q.protocol_fee, creator_fee=q.creator_fee))
+
+        real_wait, _be.SLOT_S = _be.SLOT_S, 0.001
+        try:
+            backend = _be.SimulatedBackend(_NS(paper_buy_sim="fork", sender_tip_lamports=5_000, priority_fee_microlamports=0), None, _Keypair(), _Late(), None, _Fork(),
+                                           _be.LandingModel(slots=0, jitter_slots=0.0, drop_rate=0.0))
+            fill = (await backend.buy_group(coin, Pubkey.default(), [_be.BuyRequest("Bot_14", 20_000_000, 1500)], lambda: _be.SeenState(_curve_at(48), 1000)))["Bot_14"]
+        finally:
+            _be.SLOT_S = real_wait
+        return fill.ok, len(asked)
+
+    check("launch ride: a coin the server does not know yet is asked for again for a moment instead of failing the buy",
+          _aio_guard.run(_buy_newborn(0)) == (True, 1) and _aio_guard.run(_buy_newborn(2)) == (True, 3) and _aio_guard.run(_buy_newborn(99)) == (False, 6))
     sale_quiet, sale_falling = _sell_through(_curve_at(88), _curve_at(80), 900), _sell_through(_curve_at(88), _curve_at(80), 1001)
     check("sales: a price the bot saw before it read the chain is not used, so a sale on a quiet coin lands",
           sale_quiet.ok and sale_quiet.chain is not None and sale_quiet.chain.slot == 1000 and sale_quiet.chain.state == _curve_at(88) and _sell_through(_curve_at(88), None, 0).ok)
@@ -1517,7 +1579,7 @@ def main() -> int:
 
     check("exits: a stop loss takes the falling price at once, tries again without waiting, and gives more room the second time",
           _sell_reason("stop_loss") == (2500, 0.0) and _sell_reason("trailing_stop", attempts=1) == (5000, 0.0)
-          and _sell_reason("reflex_dev_sell", emergency=True) == (2500, 0.0))
+          and _sell_reason("reflex_dev_sell", emergency=True) == (2500, 0.0) and _sell_reason("ride_over") == (2500, 0.0))
     check("exits: taking a profit still insists on its price, and nothing hammers a chain that does not answer",
           _sell_reason("take_profit") == (300, 1.0) and _sell_reason("stop_loss", reverted=False) == (2500, 1.0)
           and _sell_reason("stop_loss", attempts=9, reverted=False)[1] == 4.0 and _sell_reason("take_profit", attempts=9)[1] == 30.0)

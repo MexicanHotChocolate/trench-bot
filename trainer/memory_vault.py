@@ -42,7 +42,7 @@ async def _rows(conn: aiosqlite.Connection, sql: str, params: tuple[Any, ...] = 
 
 
 STRATEGY_LABELS = {"final_stretch": "Final stretch", "wallet_convergence": "Wallet convergence", "second_leg": "Second leg", "cex_momentum": "CEX momentum",
-                   "social_scout": "Social scout"}
+                   "social_scout": "Social scout", "launch_ride": "Launch ride"}
 
 
 def describe_rules(strategy: str, p: dict[str, Any]) -> str:
@@ -73,6 +73,9 @@ def describe_rules(strategy: str, p: dict[str, Any]) -> str:
         if strategy == "wallet_convergence":
             return (f"buys when {int(p['min_wallets'])}+ tracked smart wallets buy within {int(p['window_s'])} s and the chart agrees; "
                     f"take profit +{float(p['tp1_pct']):.0f}%, stop {float(p['stop_loss_pct']):.0f}%")
+        if strategy == "launch_ride":
+            return (f"buys within {float(p['max_launch_age_s']):.0f} s of a launch whose creator bought {float(p['min_creator_buy_sol']):.0f}+ SOL in it, "
+                    f"sells {int(p['hold_s'])} s later, before the crew behind it does")
         if strategy == "social_scout":
             return (f"buys coins posted {int(p['min_mentions'])}+ times on Telegram / DEX Screener at {float(p['entry_progress_min']):.0f}-"
                     f"{float(p['entry_progress_max']):.0f}% of the curve when buying is real and hype is {float(p['min_hype']):.0f}+")
@@ -102,7 +105,7 @@ async def write_survey(conn: aiosqlite.Connection) -> list[dict[str, Any]]:
         net = lambda rows: sum(int(r[2] or 0) for r in rows) / 1e9  # noqa: E731
         wins = lambda rows: sum(1 for r in rows if int(r[2] or 0) > 0)  # noqa: E731
         entry = ledger["bots"].get(bot_id) or {}
-        built = strategy in ("final_stretch", "wallet_convergence", "social_scout")
+        built = strategy in ("final_stretch", "wallet_convergence", "social_scout", "launch_ride")
         if not built:
             verdict = "not built"
         elif entry.get("training"):

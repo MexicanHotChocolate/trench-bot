@@ -39,6 +39,7 @@ class TokenContext:
     market_roi: float | None = None  # the market reading: how coins that crossed 62% in the last 2 h fared (trainer/regime.py), None if unknown
     created_ts: float = 0.0  # when the coin launched (or was first seen, for coins found late); 0 = unknown
     crowd: Mapping[str, Any] | None = None  # who is behind the coin (streams/crowd.py), None when nobody counted
+    launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself
 
 
 @dataclass(frozen=True, slots=True)

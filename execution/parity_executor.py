@@ -62,7 +62,8 @@ MIN_POSITION_LAMPORTS = 10_000_000  # 0.01 SOL
 EMERGENCY_SLIPPAGE_BPS = 2_500
 # Exits that protect the trade: they accept a falling price at once and try again without a break. A stop loss used to insist on the
 # price it saw (3% slippage) and wait 1 s, then 2 s after each failed try, while the coin kept falling.
-URGENT_EXITS = frozenset({"stop_loss", "trailing_stop", "progress_stop", "user_stop", "bot_retired"})
+URGENT_EXITS = frozenset({"stop_loss", "trailing_stop", "progress_stop", "user_stop", "bot_retired", "ride_over"})
+RIDES = "launch_ride"  # rides a crash crew on purpose (strategies/launch_ride.py): what guards the other bots from crews does not apply to it
 URGENT_WAIT_MAX_S = 4.0  # between tries when the chain could not be read; other exits wait up to 30 s
 HELD_REFRESH_S = 5.0  # how often coins we hold are looked at...
 HELD_STALE_S = 10.0  # ...and read from the chain when the streams have been silent on them this long
@@ -548,7 +549,7 @@ class TradingEngine:
                     continue
                 by_mint: dict[str, list[Position]] = defaultdict(list)
                 for pos in list(self.positions.values()):
-                    if pos.exiting or pos.migrated or self._in_match(pos.bot_id):
+                    if pos.exiting or pos.migrated or pos.strategy == RIDES or self._in_match(pos.bot_id):
                         continue
                     by_mint[pos.mint].append(pos)
                 for mint, held in by_mint.items():
@@ -669,6 +670,8 @@ class TradingEngine:
                 continue
             if kind in (MsgKind.NEW_TOKEN, MsgKind.TIER) and body.get("creator"):
                 self.creators.setdefault(mint, bytes(Pubkey.from_string(body["creator"])))
+                if body.get("token_program") and float(body.get("launch_sol") or 0.0) >= 10.0:  # a launch ride may want it any moment
+                    self.cache.note_token_program(Pubkey.from_string(mint), Pubkey.from_string(body["token_program"]))
             elif kind == MsgKind.AUDIT:
                 if body.get("token_program"):
                     self.cache.note_token_program(Pubkey.from_string(mint), Pubkey.from_string(body["token_program"]))
@@ -876,7 +879,7 @@ class TradingEngine:
         limit = float(qs.get("max_holder_pct", 100) or 100)
         group_limit = float(qs.get("max_group_drop_pct", 100) or 100)
         read: HolderRead | None = None
-        if (limit < 100 or group_limit < 100) and not arena:
+        if (limit < 100 or group_limit < 100) and not arena and signal.get("strategy") != RIDES:
             read = await self._holders(mint, mint_key, token_program, max_age_s=10.0)
             if read is not None and limit < 100 and read.top_pct >= limit:
                 for request in paper_requests:
@@ -1127,7 +1130,7 @@ class TradingEngine:
                 bot.loss_streak += 1
                 qs = quick.load()
                 if (qs["cooloff_enabled"] and bot.loss_streak >= qs["cooloff_after_losses"] and not self._in_match(bot.bot_id)
-                        and not bot.star_pass(qs)):
+                        and not bot.star_pass(qs) and pos.strategy != RIDES):  # six of ten rides lose: a losing streak says nothing there
                     minutes = int(qs["cooloff_minutes"])
                     bot.cooloff_until, bot.loss_streak = time.time() + minutes * 60, 0
                     self._decide(pos.mint, bot.bot_id, "cooloff", {"minutes": minutes, "equity": round(bot.equity_lamports / 1e9, 4),
@@ -1185,7 +1188,7 @@ def _closed_status(reason: str) -> str:
         return "CLOSED_ANTIRUG"
     if reason in ("stop_loss", "progress_stop", "below_pullback_low"):
         return "CLOSED_SL"
-    if reason in ("stagnation", "max_hold", "user_stop", "bot_retired"):
+    if reason in ("stagnation", "max_hold", "ride_over", "user_stop", "bot_retired"):
         return "CLOSED_TIME"
     if reason == "smart_money_exit":
         return "CLOSED_MIRROR"

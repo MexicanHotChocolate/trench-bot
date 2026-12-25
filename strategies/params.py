@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 ParamKind = Literal["float", "int", "bool"]
-STRATEGIES: tuple[str, ...] = ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "social_scout")
+STRATEGIES: tuple[str, ...] = ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "social_scout", "launch_ride")
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +185,19 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
         _p("max_p_dump", 1.0, 0.02, 1.0),
         *_COMMON_GATE,
         *_SIZING_EXITS,
+    ),
+    # Found on every normal launch of 2026-12-23 (strategies/launch_ride.py). The average ride keeps rising for 30-45 s; a stop under -30% only
+    # throws winners away, so by default there is none.
+    "launch_ride": (
+        _p("min_creator_buy_sol", 17.0, 10.0, 60.0),  # the creator's own buy in the launch transaction
+        _p("max_launch_age_s", 4.0, 1.0, 10.0, sigma=0.0),  # too late is too late
+        _p("hold_s", 30, 15, 60, "int"),
+        _p("stop_loss_pct", 95.0, 30.0, 95.0),
+        _p("position_size_pct", 10.0, 3.0, 25.0),
+        _p("slippage_bps", 1500, 300, 3000, "int"),  # the price runs while the order is on its way
+        _p("exit_on_dev_sell", False, kind="bool", sigma=0.0),  # the crash is one block: reacting to it changes nothing
+        _p("reflex_sell_pct_supply", 25.0, 2.0, 25.0, sigma=0.0),
+        _p("dd_size_cut_pct", 15.0, 5.0, 50.0),
     ),
     "cex_momentum": (
         _p("volume_mult", 3.0, 1.5, 6.0),
