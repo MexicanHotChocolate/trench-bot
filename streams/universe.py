@@ -440,9 +440,11 @@ class MarketService:
         rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", announced)
         self._followed.add(rec.mint)
 
-    def _unfollow(self, rec: TokenRecord) -> None:
+    async def _unfollow(self, rec: TokenRecord) -> None:
         rec.following, rec.backlog, rec.crowd = False, None, None
         self._followed.discard(rec.mint)
+        if rec.tier not in (Tier.HOT, Tier.FOCUS):
+            await self.public_logs.unwatch_coin(rec.mint)
 
     def _gone_nowhere(self, rec: TokenRecord, now: float) -> bool:
         cfg, age = self.cfg, now - rec.created_ts
@@ -462,7 +464,7 @@ class MarketService:
             rest = [r for r in followed if r not in done and r.tier not in (Tier.HOT, Tier.FOCUS) and not r.sticky and now - r.created_ts > 10.0]
             done += sorted(rest, key=lambda r: (r.progress, r.created_ts))[:extra]
         for rec in done:
-            self._unfollow(rec)
+            await self._unfollow(rec)
 
     def _hand_over(self, rec: TokenRecord, trade: dict[str, Any]) -> None:
         """One live trade goes to the bots, or waits while its coin is still tiny."""
@@ -671,6 +673,8 @@ class MarketService:
                 continue  # everybody's trades arrive here; the bots only hear about coins that may matter to them
             self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
                                   "flags": flags, "source": SRC_HELIUS_LOGS})
+            if rec.following and rec.backlog is None and rec.mint not in self.public_logs.coins:
+                await self.public_logs.watch_coin(rec.mint, rec.curve)  # it is going somewhere: from now on without holes
             if rec.following and rec.backlog is None and rec.first_sig and not (rec.born_sig or rec.birth_asked):
                 rec.birth_asked = True  # we never heard the launch itself, so the start is missing
                 self.jobs.start(self._complete_birth(rec))
@@ -809,6 +813,7 @@ class MarketService:
         if tier in streamed and old not in streamed:
             rec.crowd = rec.crowd or Crowd(from_birth=False)  # its biggest holder is still worth knowing; the rest cannot be judged
             await self.helius.watch_account(rec.mint, rec.curve)
+            await self.public_logs.watch_coin(rec.mint, rec.curve)
         if tier == Tier.FOCUS and old != Tier.FOCUS and self.settings.has_helius:  # a second, faster source; on the free server it would be mostly noise
             await self.helius.watch_logs(rec.mint, rec.curve)
         if old == Tier.FOCUS and tier != Tier.FOCUS:
@@ -817,6 +822,7 @@ class MarketService:
             await self.helius.unwatch_account(rec.mint)
             if not rec.following:
                 rec.crowd = None
+                await self.public_logs.unwatch_coin(rec.mint)
         if tier in streamed and not rec.audit_requested:
             rec.audit_requested = True
             self._audit_queue.put_nowait(rec.mint)

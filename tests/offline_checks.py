@@ -1191,7 +1191,7 @@ def main() -> int:
         """A coin's life through the market process: announced, then (wallet, buys?, SOL) trades. (service, ticks sent on, events)"""
         ticks, events = [], []
         svc = object.__new__(_Market)
-        svc.cfg, svc.records, svc._followed = _uni.UniverseConfig(), {}, set()
+        svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
@@ -1253,7 +1253,7 @@ def main() -> int:
 
         news, jobs = [], []
         svc = object.__new__(_Market)
-        svc.cfg, svc.records, svc._followed = _uni.UniverseConfig(), {}, set()
+        svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         svc.crews, svc._dump_times, svc._watching_since = _Crews(), __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus, svc._event = _NS(ticks=_NS(publish=lambda _t: None)), lambda kind, body: news.append(body) if kind == _Kind.NEW_TOKEN else None
@@ -1381,7 +1381,7 @@ def main() -> int:
         svc._dump_times, svc._watching_since = __import__("collections").deque(), 0.0
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
         svc._hand_over, svc._tier_wake = lambda *_a: None, _aio_guard.Event()
-        svc.jobs = _NS(start=lambda job: job.close())
+        svc.jobs, svc.public_logs = _NS(start=lambda job: job.close()), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         svc.records = {coin: _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), following=True)}
         steps = [(w, True, 60 + w / 4, w) for w in range(1, 46)] + [(w, False, 71 - w * 0.8, 100) for w in range(1, 46)] + [(77, True, 36.0, 200)]
         for n, (w, buys, v_sol, block) in enumerate(steps):
@@ -1443,20 +1443,37 @@ def main() -> int:
           and [int(t["slot"]) for t in birth_ticks] == [50, 50, 51] and all(int(t["flags"]) & 128 for t in birth_ticks))
     check("coins from birth: when the server does not answer, the ledger stays as it was", without["traders"] == 3 and without["creator_pct"] == 2.0 and no_ticks == [])
 
-    async def _two_connections() -> list[list[bool]]:
-        """Which connection hears the market: at the start, after the first is cut with the other standing by, and after a cut with nobody there."""
+    async def _two_connections() -> list[list[str]]:
+        """What each connection listens to: at the start, after the first is cut while the other is there, and after a cut with nobody there."""
         pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
+        jobs = lambda: ["+".join(sorted(k.split(":")[0] for k in s._desired)) for s in pair.streams]  # noqa: E731
         await pair.watch_market()
-        seen = [[s.has_market for s in pair.streams]]
+        await pair.watch_coin(coin, coin)
+        seen = [jobs()]
         pair.streams[1].connected.set()
         await pair._take_over(pair.streams[0])
-        seen.append([s.has_market for s in pair.streams])
-        await pair._take_over(pair.streams[0])  # the one standing by is cut: nothing changes
-        await pair._take_over(pair.streams[1])  # the listening one is cut while the other is away: it keeps the job
-        return [*seen, [s.has_market for s in pair.streams], [pair.takeovers == 1]]
+        seen.append(jobs())
+        await pair._take_over(pair.streams[0])  # the second one is cut: nothing changes
+        await pair._take_over(pair.streams[1])  # the first one is cut while the other is away: it keeps the job
+        seen.append(jobs())
+        await pair.unwatch_coin(coin)
+        return [*seen, jobs(), [str(pair.takeovers)]]
 
-    check("whole market: one connection listens, and when the free server cuts it the one standing by takes over",
-          _aio_guard.run(_two_connections()) == [[True, False], [False, True], [False, True], [True]])
+    check("whole market: one connection hears everything, the other the coins that matter, and when the free server cuts one they swap",
+          _aio_guard.run(_two_connections()) == [["market", "logs"], ["logs", "market"], ["logs", "market"], ["", "market"], ["1"]])
+    holed = _Crowd(from_birth=True, born_slot=1)
+    left = 793_100_000 * 10**6
+    for n in range(1, 41):
+        left -= 5_000_000 * 10**6
+        if n not in (20, 21):  # two trades fell into a hole between two servers
+            holed.on_trade(_wallet(n), True, 5_000_000 * 10**6, left, slot=n)
+        if n == 19:
+            whole_read = holed.read()
+    check("whole market: the ledger finds out by itself that trades are missing, and then says nothing about the coin",
+          whole_read["born"] is True and whole_read["missed_pct"] == 0.0 and holed.read()["missed_pct"] == 1.0)
+    left -= 30_000_000 * 10**6
+    holed.on_trade(_wallet(50), True, 5_000_000 * 10**6, left, slot=60)
+    check("whole market: a small hole is forgiven, a big one is not", holed.read()["missed_pct"] == 3.5 and holed.read()["born"] is False)
 
     from filters.anti_rug_ml import GateThresholds as _Limits
     from strategies.params import clamp_params as _clamped

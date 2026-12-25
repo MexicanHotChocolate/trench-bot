@@ -51,7 +51,7 @@ In December I recorded every trade on pump.fun for three hours (420,000 trades, 
 
 What the bot does now:
 
-- **It hears about every new coin.** The free feed I used before only told it about 40% of them
+- **It hears about every new coin.** The free feed I used before only told it about 40% of them. Now it listens to all of pump.fun at once
 - **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. It also skips "crowds" where nobody has ever sold. After a fresh start it watches for about half an hour before it buys, so it knows today's crews
 - **It bets small until it has proof.** A bot bets a fifth of the normal size until 50 trades show a profit that isn't just luck. On my 1,847 trades that would have meant -1.27 SOL instead of -6.33, because no bot ever got there. It doesn't pick better coins, it just stops paying full price for unproven rules
 - **Its practice runs are as hard as real life.** The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
@@ -111,13 +111,13 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-245 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+247 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 
 - It loses money overall. See above. The changes make it lose less, I can't show that it wins
 - I only recorded three hours of one day. The crews change their wallets all the time, so what works today can stop working. `python -m tools.crowd_report` checks on your own recordings if skipping fake crowds pays
-- It uses a lot of internet, 0.5 to 0.8 GB an hour, because it listens to every trade on pump.fun
+- It uses a lot of internet, 0.5 to 0.8 GB an hour, because it listens to every trade on pump.fun. The free server has holes too: once a coin is a quarter of the way I didn't miss a single trade in a test, but about a third of the trades of tiny coins got lost. The bot notices that and doesn't judge those coins
 - There's also a limit for how far the price would fall if a coin's big wallets sold at once. I don't know the right number yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
 - Some big wallets test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But most dumps come without a warning: 37 coins halved like that, and only 4 of them had one. And a few of the coins with a warning shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades
 - The wallet copying bots barely traded, so I don't know if that idea works

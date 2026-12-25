@@ -29,6 +29,7 @@ DUST = SUPPLY // 100_000  # a wallet left with less than 0.001% of the supply ho
 MASS_DUMP_WALLETS = 30  # this many wallets selling one coin in one block...
 MASS_DUMP_FALL = 0.40  # ...while its price falls this much is one person at work
 FIRST_BLOCKS = 2  # who bought in these blocks after the launch was ready before it: insiders and snipers
+MISSED_MAX_PCT = 3.0  # of the supply: the bot may have missed this much and still judge the coin
 CREW_SHARE = 0.5  # a wallet is crew when at least half of the coins it traded ended with it in a mass dump (others just sold in that second)
 CREW_MEMORY_S = 2 * 86_400.0  # crews move on to new wallets within a day or so: older crashes say nothing about the next coin
 CREW_RECORD = 34  # bytes per wallet in a stored mass dump: its key, and how many coins it had traded by then
@@ -116,6 +117,8 @@ class Crowd:
     creator: bytes = b""
     early_tokens: int | None = None  # out of the curve after its first blocks, or before the first trade we saw when we came late
     born_slot: int = 0  # the block it was launched in, when we know it
+    left: int | None = None  # tokens still in the curve after the newest trade, and that trade's block
+    left_slot: int = 0
     announced: int = 0  # the creator's first buy as announced, until the real trade is known
     net: dict[bytes, int] = field(default_factory=dict)  # wallet -> tokens bought minus sold
     sellers: set[bytes] = field(default_factory=set)
@@ -149,6 +152,8 @@ class Crowd:
         if slot > self.block:
             dump = self.close_block()
             self.block, self.block_open = slot, self.price or price
+        if slot >= self.left_slot:
+            self.left, self.left_slot = real_tokens_after, slot
         if self.born_slot and slot <= self.born_slot + FIRST_BLOCKS:
             self.early_tokens = max(self.early_tokens or 0, CURVE_TOKENS - real_tokens_after)
         elif self.early_tokens is None and not launch:
@@ -176,13 +181,19 @@ class Crowd:
         fell = 1.0 - self.price / self.block_open if self.block_open > 0 else 0.0
         return frozenset(sellers) if len(sellers) >= MASS_DUMP_WALLETS and fell >= MASS_DUMP_FALL else None
 
+    def missed_pct(self) -> float:
+        """How much of the supply moved without us hearing it. All wallets together must hold exactly what has left the curve."""
+        return 0.0 if self.left is None else 100.0 * abs(CURVE_TOKENS - self.left - sum(self.net.values())) / SUPPLY
+
     def read(self) -> dict[str, Any]:
         """The numbers the rules and the app use, all in percent."""
         traders = len(self.net)
         held = [n for n in self.net.values() if n > DUST]
         big = [n for n in held if 100.0 * n / SUPPLY >= BIG_WALLET_PCT]
+        missed = self.missed_pct()
         return {
-            "born": self.from_birth,
+            "born": self.from_birth and missed <= MISSED_MAX_PCT,  # a ledger with a hole says nothing about the coin
+            "missed_pct": round(missed, 1),
             "traders": traders,
             "sellers_pct": round(100.0 * len(self.sellers) / traders, 1) if traders else 0.0,
             "crew_pct": round(100.0 * len(self.crew) / traders, 1) if traders else 0.0,

@@ -90,6 +90,7 @@ class HeliusStream:
         on_tested: TradesHandler | None = None,
         on_launch: LaunchHandler | None = None,
         on_down: Callable[[HeliusStream], Awaitable[None]] | None = None,
+        logs_at: str = "processed",
         compression: str | None = None,
     ) -> None:
         self._url = ws_url
@@ -102,6 +103,7 @@ class HeliusStream:
         self._on_tested = on_tested
         self._on_launch = on_launch
         self._on_down = on_down
+        self._logs_at = logs_at
         self._desired: dict[str, _Sub] = {}
         self._mint_of_key: dict[str, Pubkey] = {}
         self._active: dict[int, str] = {}  # subscription id -> key
@@ -143,7 +145,7 @@ class HeliusStream:
 
     async def watch_logs(self, mint: Pubkey, curve: Pubkey) -> None:
         """Full transaction logs (~5 KB per trade): trader identity and exact amounts per trade."""
-        await self._ensure(_Sub(f"logs:{mint}", "logsSubscribe", ({"mentions": [str(curve)]}, {"commitment": "processed"}), "logsUnsubscribe"), mint)
+        await self._ensure(_Sub(f"logs:{mint}", "logsSubscribe", ({"mentions": [str(curve)]}, {"commitment": self._logs_at}), "logsUnsubscribe"), mint)
 
     async def unwatch_account(self, mint: Pubkey) -> None:
         await self._drop(f"acct:{mint}")
@@ -346,13 +348,16 @@ class HeliusStream:
 
 
 class SparedStream:
-    """The whole market over one connection, with a second one standing by. The free public server cuts every connection about once a minute, and
-    what happens until it is back is lost for good: a wallet's sale, a crash, a graduation. So the moment the listening connection is cut the
-    other one takes over, which costs a fraction of a second instead of listening to everything twice. Launches, which are few and urgent,
-    are heard on both."""
+    """The whole market over one connection. The free public server cuts every connection about once a minute, and then a second one takes over.
+    That leaves holes: the address stands for many servers, some of them six seconds behind the others, and what happened in between is never
+    told when the job moves from a slow one to a fast one (2026-12-24: a sixth of all trades was missing). So the second connection listens to
+    the few coins that matter (``watch_coin``) all the time, and launches, few and urgent, are heard on both. Listening to everything twice
+    would double the data; a tiny coin that fell into a hole is found out by its ledger instead (crowd.py ``missed_pct``)."""
 
     def __init__(self, ws_url: str, budget: Any, *, name: str, **handlers: Any) -> None:
-        self.streams = tuple(HeliusStream(ws_url, budget, name=f"{name}-{i + 1}", compression="deflate", on_down=self._take_over, **handlers) for i in range(2))
+        self.streams = tuple(HeliusStream(ws_url, budget, name=f"{name}-{i + 1}", compression="deflate", logs_at="confirmed", on_down=self._take_over, **handlers)
+                             for i in range(2))
+        self.coins: dict[Pubkey, Pubkey] = {}  # the ones that matter: mint -> curve
         self.takeovers = 0
 
     @property
@@ -371,11 +376,28 @@ class SparedStream:
         if not any(s.has_market for s in self.streams):
             await self.streams[0].watch_market()
 
+    def _second(self) -> HeliusStream:
+        """The connection that does not carry the market right now."""
+        return self.streams[1] if self.streams[0].has_market else self.streams[0]
+
+    async def watch_coin(self, mint: Pubkey, curve: Pubkey) -> None:
+        if mint not in self.coins:
+            self.coins[mint] = curve
+            await self._second().watch_logs(mint, curve)
+
+    async def unwatch_coin(self, mint: Pubkey) -> None:
+        if self.coins.pop(mint, None) is not None:
+            for stream in self.streams:
+                await stream.unwatch_logs(mint)
+
     async def _take_over(self, cut: HeliusStream) -> None:
         other = self.streams[0] if cut is self.streams[1] else self.streams[1]
-        if cut.has_market and other.connected.is_set():  # with nobody standing by it stays with the first, which is back in a moment
-            await other.watch_market()
+        if cut.has_market and other.connected.is_set():  # with nobody there it stays with the first, which is back in a moment
+            await other.watch_market()  # first the market, then its coins go: nothing falls in between
             await cut.unwatch_market()
+            for mint, curve in list(self.coins.items()):
+                await cut.watch_logs(mint, curve)
+                await other.unwatch_logs(mint)
             self.takeovers += 1
 
     async def watch_launches(self) -> None:
