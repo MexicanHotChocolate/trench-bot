@@ -1281,14 +1281,15 @@ def main() -> int:
     told = [_launch(order) for order in (("chain", "chain", "portal", "market"), ("portal", "chain", "market"), ("chain",), ("market", "chain"), ("portal",))]
     told_reads = [next(iter(svc.records.values())).crowd.read() for svc, *_ in told]
     check("new coins: a launch heard from the chain, from PumpPortal or from both is one coin, and its creator's buy counts once",
-          all(len(s.records) == 1 and len(news) == 1 and news[0]["sig"] == "LAUNCH" and len(s._followed) == 1 for s, news, _j in told)
+          all(len(s.records) == 1 and {n["sig"] for n in news} == {"LAUNCH"} and len(s._followed) == 1 for s, news, _j in told)
           and all(r["traders"] == 2 and r["creator_pct"] == 40.2 for r in told_reads))
     check("new coins: what was gone after the first blocks counts as early, the same whether we heard the launch itself or came a moment later",
           [r["early_pct"] for r in told_reads] == [51.3, 51.3, 51.3, 51.3, 50.2])
     check("new coins: the start of a coin is fetched only when we never heard its launch",
           [j for _s, _n, j in told] == [[], [], [], [], ["_complete_birth"]] and next(iter(told[4][0].records.values())).first_sig == "next")
-    check("new coins: the news of a launch says what its creator paid, whoever tells it first",
-          all(round(news[0]["launch_sol"], 2) == 17.97 for _s, news, _j in told) and told[0][1][0]["token_program"].startswith("Tokenz"))
+    check("new coins: what its creator paid is told once, as soon as the chain says it; PumpPortal alone does not know",
+          [[round(n["launch_sol"], 2) for n in news] for _s, news, _j in told] == [[17.97], [0.0, 17.97], [17.97], [17.97], [0.0]]
+          and told[0][1][0]["token_program"].startswith("Tokenz"))
     check("new coins: launches that failed or were only tested are not coins", _launch(("failed", "tested"))[0].records == {})
 
     def _dead(progress: float, age: float, silent: float, **changes: object) -> bool:

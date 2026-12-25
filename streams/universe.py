@@ -161,7 +161,7 @@ class TokenRecord:
     symbol: str = ""
     uri: str = ""
     dev_initial_tokens: int = 0
-    launch_sol: float = 0.0  # what the creator paid for them
+    launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself (only known from the chain)
     token_program: str = ""
     is_mayhem: bool = False
     sol_paired: bool = True
@@ -360,22 +360,25 @@ class MarketService:
         never heard of most coins, nor of the crews that crashed them."""
         mint, creator = body["mint"], body["user"]
         ticks = [t for t in ticks if t.mint == mint]
+        owner = body.get("creator") or creator  # a launch paid by somebody else says nothing about its creator
+        paid = sum(t.sol_amount for t in ticks if t.is_buy and t.is_sol_paired and t.user == owner) / 1e9
         rec = self.records.get(mint)
         if rec is None:
             now = time.time()
             mayhem, sol_paired = bool(body.get("is_mayhem_mode")), body.get("quote_mint", DEFAULT_PUBKEY) == DEFAULT_PUBKEY
             rec = TokenRecord(mint=mint, curve=body["bonding_curve"], created_ts=now, creator=creator, name=str(body.get("name", "")), symbol=str(body.get("symbol", "")),
                               uri=str(body.get("uri", "")), dev_initial_tokens=sum(t.token_amount for t in ticks if t.is_buy and t.user == creator),
-                              launch_sol=sum(t.sol_amount for t in ticks if t.is_buy and t.user == creator) / 1e9 if sol_paired else 0.0,
-                              token_program=str(body.get("token_program") or ""), is_mayhem=mayhem, sol_paired=sol_paired, tier_since=now, born_sig=signature)
+                              launch_sol=paid, token_program=str(body.get("token_program") or ""), is_mayhem=mayhem, sol_paired=sol_paired, tier_since=now, born_sig=signature)
             supply, tokens = int(body["token_total_supply"]), int(body["virtual_token_reserves"])
             state = ticks[-1].after if ticks else CurveState(tokens, int(body["virtual_sol_reserves"]), int(body["real_token_reserves"]), 0, supply, False, mayhem)
             await self._register(rec, state, signature, slot=slot, source=SRC_HELIUS_LOGS, announced=0)
         elif rec.born_sig or not rec.following or rec.birth_known or rec.crowd is None:
             return  # the other connection was faster, or nobody follows it
         else:  # PumpPortal was faster: its word about the creator's buy makes way for the trade itself
-            rec.born_sig = signature
+            rec.born_sig, rec.launch_sol, rec.token_program = signature, paid, str(body.get("token_program") or "")
             rec.crowd.complete_birth()
+            if paid > 0:
+                self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90]})
         if rec.following:
             rec.crowd.born_slot = slot
             if ticks:
@@ -423,7 +426,6 @@ class MarketService:
         state = None
         if v_sol > 0 and v_tok > _VIRTUAL_TOKEN_OFFSET:
             state = CurveState(v_tok, v_sol, v_tok - _VIRTUAL_TOKEN_OFFSET, 0 if rec.is_mayhem else max(0, v_sol - 30_000_000_000), 1_000_000_000_000_000, False, rec.is_mayhem)
-            rec.launch_sol = state.real_sol_reserves / 1e9
         await self._register(rec, state, str(msg.get("signature", "")), slot=self.slot, source=SRC_PUMPPORTAL, announced=rec.dev_initial_tokens)
 
     # ------------------------------------------------------------------ following coins from birth (free)
