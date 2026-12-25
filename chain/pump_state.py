@@ -167,6 +167,7 @@ class TradeTick:
     ix_name: str
     quote_mint: Pubkey
     mayhem_mode: bool
+    creator: Pubkey | None = None  # the coin's creator, not the trader
 
     @property
     def is_sol_paired(self) -> bool:
@@ -199,4 +200,5 @@ class TradeTick:
             ix_name=str(ev.get("ix_name", "")),
             quote_mint=quote_mint,
             mayhem_mode=bool(ev.get("mayhem_mode", False)),
+            creator=ev.get("creator"),
         )

@@ -98,6 +98,7 @@ class TokenInfo:
     tracked_sells: deque[tuple[str, float]] = field(default_factory=lambda: deque(maxlen=64))
     dirty: bool = False
     last_seen: float = 0.0
+    slot: int = 0  # of the newest trade or state
 
 
 def load_genomes(db_path: Path) -> list[Genome]:
@@ -232,14 +233,18 @@ class MathWorker:
             info = self._token(mint)
             info.last_seen = now
             info.is_mayhem = info.is_mayhem or tick.state.is_mayhem_mode
-            t = tick.ts_ns / 1e9
+            t, state = tick.ts_ns / 1e9, tick.state
+            if tick.slot >= info.slot or info.features.state is None:
+                info.slot = tick.slot
+            else:  # two feeds, one a few seconds behind: an old trade counts, but it does not turn the price back
+                state = info.features.state
             if tick.flags & TICK_MIGRATION:
                 info.migrated_ts = info.migrated_ts or now
             if tick.flags & TICK_STATE_ONLY or tick.token_amount == 0:
-                info.features.on_state(t, tick.state)
+                info.features.on_state(t, state)
             else:
                 tracked = bool(tick.flags & TICK_TRACKED_WALLET)
-                info.features.on_trade(t, tick.trader, bool(tick.flags & TICK_IS_BUY), tick.sol_amount, tick.token_amount, tick.state, tracked=tracked)
+                info.features.on_trade(t, tick.trader, bool(tick.flags & TICK_IS_BUY), tick.sol_amount, tick.token_amount, state, tracked=tracked)
                 if tracked:
                     wallet = str(Pubkey.from_bytes(tick.trader))
                     (info.tracked_buys if tick.flags & TICK_IS_BUY else info.tracked_sells).append((wallet, t))

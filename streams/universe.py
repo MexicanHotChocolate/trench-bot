@@ -613,20 +613,26 @@ class MarketService:
         rec.progress = progress_pct(decoded.curve)
         self.slot = max(self.slot, slot)
         self._tick(rec, slot=slot, state=decoded.curve, flags=TICK_STATE_ONLY, source=source)
-        if decoded.curve.complete and rec.tier not in (Tier.MIGRATED, Tier.DEAD):
-            rec.migrated_ts = time.time()
-            await self._set_tier(rec, Tier.MIGRATED)
-            # The PumpPortal migration message only covers graduations we were watching; a coin found already complete (a social
-            # lead for a coin that graduated earlier) must be recorded as graduated too, or its lead is labelled "unknown".
-            self._event(MsgKind.MIGRATION, {"mint": str(mint), "discovered": True})
-            if rec.last_trade_ts and rec.migrated_ts - rec.last_trade_ts < 90.0:
-                self._start_grad_sampler(mint, rec.migrated_ts)
+        if decoded.curve.complete:
+            await self._graduated(rec)
+
+    async def _graduated(self, rec: TokenRecord) -> None:
+        """Its curve is complete, says the chain. PumpPortal usually says so too, but not always, and a coin found already complete (a social lead for
+        one that graduated earlier) must be recorded as graduated as well, or its lead is labelled "unknown"."""
+        if rec.tier in (Tier.MIGRATED, Tier.DEAD):
+            return
+        rec.migrated_ts = time.time()
+        await self._set_tier(rec, Tier.MIGRATED)
+        self._event(MsgKind.MIGRATION, {"mint": str(rec.mint), "discovered": True})
+        if rec.last_trade_ts and rec.migrated_ts - rec.last_trade_ts < 90.0:
+            self._start_grad_sampler(rec.mint, rec.migrated_ts)
 
     def _discover(self, tick: TradeTick) -> TokenRecord | None:
-        """A trade of a coin we never saw being launched: it is from before the bot started. Worth knowing once it is far enough for the bots."""
+        """A trade of a coin we never saw being launched: it is from before the bot started, so older than the bot's own run (an hour is added for
+        good measure). Worth knowing once it is far enough for the bots."""
         if tick.after.is_mayhem_mode or tick.after.complete or tick.mint in self.forgotten or progress_pct(tick.after) < self.cfg.hot_promote_pct:
             return None
-        rec = TokenRecord(mint=tick.mint, curve=bonding_curve_pda(tick.mint), created_ts=self._watching_since - 3600.0, tier_since=time.time())  # at least that old
+        rec = TokenRecord(mint=tick.mint, curve=bonding_curve_pda(tick.mint), created_ts=self._watching_since - 3600.0, creator=tick.creator, tier_since=time.time())
         self.records[tick.mint] = rec
         self.discovered += 1
         logger.info("Discovered %s already at %.1f%% of its curve", tick.mint, progress_pct(tick.after))
@@ -676,12 +682,17 @@ class MarketService:
                 rec.crowd_changed = True
                 if dump:
                     self._mass_dump(rec, dump, block)
-            if not (rec.following or rec.tier in (Tier.HOT, Tier.FOCUS) or rec.sticky):
+            matters = rec.following or rec.tier in (Tier.HOT, Tier.FOCUS) or rec.sticky
+            if matters:  # everybody's trades arrive here; the bots only hear about coins that may matter to them
+                self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
+                                      "flags": flags, "source": SRC_HELIUS_LOGS})
+            if tick.after.complete:
+                await self._graduated(rec)
+                continue
+            if not matters:
                 if rec.progress >= self.cfg.hot_promote_pct:
                     self._tier_wake.set()
-                continue  # everybody's trades arrive here; the bots only hear about coins that may matter to them
-            self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
-                                  "flags": flags, "source": SRC_HELIUS_LOGS})
+                continue
             if rec.following and rec.backlog is None and rec.mint not in self.public_logs.coins:
                 await self.public_logs.watch_coin(rec.mint, rec.curve)  # it is going somewhere: from now on without holes
             if rec.following and rec.backlog is None and rec.first_sig and not (rec.born_sig or rec.birth_asked):
