@@ -1268,6 +1268,7 @@ def main() -> int:
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc.jobs = _NS(start=lambda job: job.close())
+        svc.collector = _NS(over=lambda watch, crash_slot=0: False)
         svc._event = lambda kind, body: events.append((kind, body))
 
         async def _live() -> None:
@@ -1708,8 +1709,8 @@ def main() -> int:
     learning = evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=10.0), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": False})
     blind = [evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=x), RugModel(), c) for x, c in ((10.0, None), (10.0, {"born": False, "crew_pct": 0.0}), (100.0, None))]
     check("crash crews: a coin whose first trades were not heard cannot be judged, so it is not bought", [g.passed for g in blind] == [False, False, True])
-    check("crash crews: after a start the bot does not buy until it has seen enough crashes to know today's crews",
-          not _knows([], 0.2) and not _knows([400.0] * 50, 0.2) and _knows([0.5] * 12, 0.2) and _knows([], 1.1) and not learning.passed
+    check("crash crews: after a start the bot does not buy until it has watched 15 minutes or a dozen crashes, whichever comes first",
+          not _knows([], 0.1) and not _knows([0.05] * 5, 0.1) and _knows([0.05] * 12, 0.1) and _knows([], 0.26) and not _knows([0.5] * 12, 0.1)
           and learning.reasons == ("still learning today's crash crews",)
           and evaluate_gate(clean_audit, snap, _Limits(max_crew_pct=10.0), RugModel(), {"born": True, "sellers_pct": 40.0, "crew_pct": 0.0, "crews_known": True}).passed)
     whale_gate = [evaluate_gate(clean_audit, snap, _Limits(), RugModel(), {"born": True, "top_pct": 43.0}, x) for x in (15.0, 50.0, 100.0)]
@@ -2287,19 +2288,20 @@ def main() -> int:
     from tools import radar_report as _rreport
 
     rrng = np.random.default_rng(0)
-    tiny = _RNet(_RShape((6, 9, 5), (6, 9), 12, 16, 4, 2))
+    tiny = _RNet(_RShape((6, 9, 5), (6, 9), 12, 16, 4, 2, 3))
     tiny.p = {k: v.astype(np.float64) for k, v in tiny.p.items()}
-    tiny.p["crash"] += rrng.standard_normal((16, 1)) * 0.2
+    tiny.p["ask"] += rrng.standard_normal((16, 3)) * 0.2
     rids = np.stack([rrng.integers(0, n, (3, 12)) for n in tiny.shape.inputs], -1)
-    rlabels = (rids, np.r_[np.ones((2, 12)), [[1.0] * 7 + [0.0] * 5]], np.array([1.0, 0.0, 1.0]), rrng.random((3, 12)))
-    slopes, off_by = tiny.loss(*rlabels, crash_share=0.7)[2], []
+    rshares = np.array([0.7, 0.3, 1.2])
+    rlabels = (rids, np.r_[np.ones((2, 12)), [[1.0] * 7 + [0.0] * 5]], rrng.integers(0, 2, (3, 12, 3)).astype(float), rrng.random((3, 12, 3)), rshares)
+    slopes, off_by = tiny.loss(*rlabels)[2], []
     for name, values in tiny.p.items():
         spot = tuple(rrng.integers(0, n) for n in values.shape)
         kept, sides = values[spot], []
         for nudge in (1e-5, -1e-5):
             values[spot] = kept + nudge
-            guess_loss, crash_loss, _g = tiny.loss(*rlabels, crash_share=0.7)
-            sides.append(guess_loss + 0.7 * crash_loss)
+            guess_loss, answer_loss, _g = tiny.loss(*rlabels)
+            sides.append(guess_loss + float(answer_loss @ rshares))
         values[spot] = kept
         slope = (sides[0] - sides[1]) / 2e-5
         off_by.append(abs(slope - slopes[name][spot]) / max(1e-4, abs(slope) + abs(slopes[name][spot])))
@@ -2313,7 +2315,7 @@ def main() -> int:
     crashed = np.array([c["crash"] for c in unseen])
     deep_scores = _rtrain.scores(rmodel.nets, unseen, seen_at)
     wide_scores = np.array([rmodel.halves(c["raw"][:n])[1] for c, n in zip(unseen, seen_at, strict=True)][:40])
-    check("crash radar: after 15 trades it tells the coins that crash later from the rest, on coins it never learned from (README: 0.95 with both halves)",
+    check("crash radar: after 15 trades it tells the coins that crash later from the rest, on coins it never learned from (both halves together are in radar/README.md)",
           crashed.sum() == 44 and len(unseen) == 672 and _rtrain.ranking(crashed, deep_scores) > 0.92 and np.isfinite(wide_scores).all())
 
     rwatch, rtrades, held_now, rslot = _RWatch(b"c" * 32), [], {}, 1000
@@ -2323,14 +2325,54 @@ def main() -> int:
         rslot += int(rrng.integers(0, 4))
         buys, amount = bool(n != 40 and (held_now.get(who, 0) <= 0 or rrng.random() < 0.7)), int(rrng.integers(10**6, 10**9))
         tokens_moved = amount if buys else int(held_now[who] * 0.5)
-        rtrades.append((who, buys, 0.05 + n / 100, tokens_moved, rslot, 20 + n / 5, 0.0 if buys else tokens_moved / held_now[who]))
+        rtrades.append((who, buys, 0.05 + n / 100, tokens_moved, rslot, 20 + n / 5, n % 10, 0.0 if buys else tokens_moved / held_now[who]))
         held_now[who] = held_now.get(who, 0) + (tokens_moved if buys else -tokens_moved)
-        rwatch.trade(*rtrades[-1][:6])
+        rwatch.trade(*rtrades[-1][:7])
     numbered = {w: i for i, w in enumerate(dict.fromkeys(t[0] for t in rtrades))}
     from_file = _rev.raw_trades(np.array([numbered[t[0]] for t in rtrades]), np.array([t[2] if t[1] else -t[2] for t in rtrades]), np.diff([1000] + [t[4] for t in rtrades]),
-                                np.array([t[6] for t in rtrades]), np.array([t[5] for t in rtrades]))
+                                np.array([t[7] for t in rtrades]), np.array([t[5] for t in rtrades]), np.array([t[6] for t in rtrades]))
     check("crash radar: the bot gives it live exactly the numbers it learned from", np.allclose(np.array(rwatch.rows), from_file)
           and rwatch.chance() == rmodel.chance(from_file) and rwatch.highest == rwatch.last and _RWatch(b"").chance() is None)
+
+    from radar import collect as _rcollect
+    from radar import grow as _rgrow
+    from radar.guarantee import alarm_level as _alarm_level
+    from radar.guarantee import promise_kept as _promise_kept
+
+    check("crash radar: the program behind a trade is read from its log, housekeeping programs do not count",
+          [_rev.app_of([f"Program {p} invoke [1]" for p in ps]) for ps in (("ComputeBudget111111111111111111111111111111", _rev.APPS[3]), ("Unknown111",), ("ComputeBudget111111111111111111111111111111",), ())]
+          == [4, _rev.OTHER_APP, 0, 0])
+    with tempfile.TemporaryDirectory() as tmp_radar:
+        rhome = Path(tmp_radar)
+        collector = _rcollect.Collector(rhome)
+        crash_at = rtrades[120][4]
+        refused = collector.over(rwatch, crash_at)  # a ledger with holes teaches the wrong things
+        rwatch.whole = True
+        taken, twice = collector.over(rwatch, crash_at), collector.over(rwatch)
+        written = collector.write(collector.take())
+        (rhome / "coins_99999999_000000.npz").write_bytes(b"cut off")
+        stored = _rcollect.read(sorted(rhome.glob("coins_*.npz")))
+        kept = _rtrain.unpack(stored)[0]
+        first_of_crash = next(n for n, t in enumerate(rtrades) if t[4] == crash_at)
+        check("crash radar: a finished coin becomes one example, the crash itself left out of what the model gets to see, and a damaged file is skipped",
+              not refused and taken and not twice and written is not None and kept["crash"] and len(kept["raw"]) == first_of_crash and np.allclose(kept["raw"], from_file[:first_of_crash], atol=0.01)
+              and not any(rhome.glob("*.part")))
+        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "trades", "before", "crash", "from_birth", "crew", "start"}
+              and stored["wallet"].max() < 60)
+        check("crash radar: it knows how many new crashes wait, and does not train on a handful", _rgrow.new_crashes(rhome) == 1 and _rgrow.grow(rhome, [], say=lambda text: None) is None
+              and not (rhome / _rgrow.HISTORY).exists())
+    blind = _Radar({**rmodel.meta, "deep": 0.0, "wide": 0.0}, rmodel.nets)  # says the same about every coin
+    trial_coins = [c for c in rcoins if c["born"] and c["start"] >= _rtrain.SPLIT and len(c["ids"]) >= 15]
+    trial_coins = [c for c in trial_coins if c["crash"]][:12] + [c for c in trial_coins if not c["crash"]][:40]
+    (worse, better, sure), (_b, _w, unsure) = _rgrow.duel(blind, rmodel, trial_coins), _rgrow.duel(rmodel, blind, trial_coins)
+    check("crash radar: a new model only takes over when it clearly wins on the newest coins", better > worse and sure == 1.0 and unsure == 0.0 and _rgrow.SURE > 0.5)
+    lives = rrng.random(500) ** 3
+    check("crash radar: the promised share of false alarms is kept whatever the scores look like, and with too few coins it promises nothing",
+          all(abs(_promise_kept(lives, a, 400)[0] - a) < 0.012 for a in (0.02, 0.05, 0.1)) and _alarm_level(lives[:15], 0.05) == float("inf"))
+    long_coin = max((c for c in rcoins if 150 < len(c["raw"]) < 260), key=lambda c: len(c["raw"]))
+    looked_at, whole_life = rmodel.life(long_coin["raw"])
+    check("crash radar: a whole life read in one go gives the same answers as looking trade by trade",
+          np.allclose(whole_life[::17], [rmodel.chance(long_coin["raw"][:n]) for n in looked_at[::17]], atol=1e-5))
 
     said = []
     for sig, creator_known in (("launch", True), ("", True)):
@@ -2345,6 +2387,11 @@ def main() -> int:
     check("crash radar: the page in the repository is built from the current model, data and code",
           (_rpage.HERE / "index.html").read_text(encoding="utf-8") == _rpage.build(_rpage.SCENES, (_rpage.HERE / "story.html").read_text(encoding="utf-8")))
     if _shutil.which("node"):
+        import re as _re
+
+        game = "\n;\n".join(_re.findall(r"<script>(.*?)</script>", (_rpage.HERE / "index.html").read_text(encoding="utf-8"), _re.S))
+        parsed = _subprocess.run(["node", "--check", "-"], input=game, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        check("crash radar: the game on the page is valid JavaScript", len(game) > 5000 and parsed.returncode == 0)
         some = [c["raw"][:n] for c, n in zip(rcoins[::120], (8, 15, 40, 96, 97, 150, 300, 700) * 3, strict=False)]
         answer = _subprocess.run(["node", str(Path(__file__).with_name("radar_in_node.js"))], input=_rjson.dumps({"model": _rpage.model_file(), "raw": [r.tolist() for r in some]}),
                                  capture_output=True, text=True, timeout=60)

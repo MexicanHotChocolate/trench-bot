@@ -5,8 +5,8 @@ Most big losses are coins that fall 80-90% inside one block, before any order ca
 half the coin. Before that they look like a natural crowd, buying small random amounts at random times. Two things give them away:
 
 * People take profits on the way up. A crowd in which almost nobody has ever sold is one person with a hundred wallets.
-* That person uses the same wallets again. After half an hour of watching, 85-99% of the wallets in a crash had already been in an earlier
-  one. Seconds after a coin's birth, such a crew made up half the buyers (median) of coins that crashed later, and none of the others'.
+* That person uses the same wallets again, for some minutes. Two crashes less than five minutes apart share a sixth of their wallets, after 20
+  minutes hardly any. So the list of known wallets only catches those who are at work right now; the crash radar (radar/) does the rest.
 
 So the bot listens to every trade of pump.fun (one free subscription) and keeps this ledger for each new coin. ``early_pct`` is the share
 that was gone after the first blocks, often half the supply. Only when the bot missed the launch itself are the trades of the first block

@@ -1,0 +1,88 @@
+"""Training data the bot collects while it runs. A coin that is over (crashed, graduated or dead) becomes one more example for the crash radar.
+
+The files look exactly like radar/coins.npz: wallets are just numbers inside their coin, no address and no coin name is kept. They stay on this PC in
+data/radar, and python -m radar.grow learns from them.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from radar.watch import MOST, Watch
+
+logger = logging.getLogger("trench.radar")
+LEAST = 8  # trades before the end: with fewer there is nothing to learn
+PER_FILE = 150  # coins
+FILE_S = 1800.0  # a file is written at least this often, so little is lost when the bot stops
+KEEP_FILES = 600  # the newest ones, about 100 MB
+
+
+class Collector:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.coins: list[dict[str, Any]] = []
+        self.since = time.time()
+
+    def over(self, watch: Watch | None, crash_slot: int = 0) -> bool:
+        """The coin is finished. ``crash_slot``: the block in which one person sold everything, 0 when it just ended."""
+        if watch is None or watch.kept or not watch.whole or len(watch.rows) >= MOST:
+            return False
+        slots = np.array(watch.slots)
+        before = int(np.searchsorted(slots, crash_slot)) if crash_slot else len(slots)
+        if before < LEAST:
+            return False
+        watch.kept = True  # every coin once, whatever happens to it later
+        end = int(np.searchsorted(slots, crash_slot, "right")) if crash_slot else len(slots)
+        rows = np.array(watch.rows[:end])
+        numbers: dict[bytes, int] = {watch.creator: 0}
+        wallet = np.array([numbers.setdefault(w, len(numbers)) for w in watch.wallets[:end]], np.uint16)
+        self.coins.append({
+            "wallet": wallet, "sol": (np.where(rows[:, 0] > 0, 1, -1) * np.maximum(rows[:, 1], 1e-9)).astype(np.float32),
+            "gap": rows[:, 2].clip(0, 65535).astype(np.uint16), "part": (rows[:, 4] * 1000).round().astype(np.uint16),
+            "progress": (rows[:, 5] * 100).round().clip(0, 10000).astype(np.uint16), "app": rows[:, 9].astype(np.uint8), "trades": end, "before": before, "crash": bool(crash_slot), "from_birth": True,
+            "crew": len(set(wallet[before:][rows[before:, 0] < 1].tolist())), "start": int(watch.started)})
+        return True
+
+    def due(self) -> bool:
+        return len(self.coins) >= PER_FILE or bool(self.coins) and time.time() - self.since > FILE_S
+
+    def take(self) -> list[dict[str, Any]]:
+        coins, self.coins, self.since = self.coins, [], time.time()
+        return coins
+
+    def write(self, coins: list[dict[str, Any]]) -> Path | None:
+        """Called in a thread, so the bot keeps listening meanwhile."""
+        if not coins:
+            return None
+        self.folder.mkdir(parents=True, exist_ok=True)
+        path = self.folder / f"coins_{time.strftime('%Y%m%d_%H%M%S')}.npz"
+        part = path.with_suffix(".part")
+        with part.open("wb") as f:
+            np.savez_compressed(f, **pack(coins))
+        part.replace(path)  # a half-written file must never look like a finished one
+        for old in sorted(self.folder.glob("coins_*.npz"))[:-KEEP_FILES]:
+            old.unlink()
+        logger.info("crash radar: %d more coins to learn from (%d crashed)", len(coins), sum(c["crash"] for c in coins))
+        return path
+
+
+def pack(coins: list[dict[str, Any]]) -> dict[str, np.ndarray]:
+    kinds = {"trades": np.int32, "before": np.int32, "crash": bool, "from_birth": bool, "crew": np.int16, "start": np.int64}
+    return {**{k: np.concatenate([c[k] for c in coins]) for k in ("wallet", "sol", "gap", "part", "progress", "app")}, **{k: np.array([c[k] for c in coins], t) for k, t in kinds.items()}}
+
+
+def read(paths: list[Path]) -> dict[str, np.ndarray]:
+    """Several files as one. A damaged file is skipped, not fatal."""
+    found = []
+    for path in paths:
+        try:
+            with np.load(path) as z:
+                found.append({k: z[k] for k in z.files})
+        except (OSError, ValueError, KeyError) as exc:
+            logger.warning("crash radar: %s cannot be read: %s", path.name, exc)
+    return {k: np.concatenate([f[k] for f in found]) for k in found[0]} if found else {}

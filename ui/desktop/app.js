@@ -1737,7 +1737,7 @@ const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
   ["Internet", ["whole_market"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
-  ["Rug guard", ["fake_crowd_guard", "crash_crew_guard", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
+  ["Rug guard", ["fake_crowd_guard", "crash_crew_guard", "radar_learns", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
   ["Team rules", ["prove_first", "one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];

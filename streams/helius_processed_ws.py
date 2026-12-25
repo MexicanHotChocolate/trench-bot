@@ -32,6 +32,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from chain.constants import MINT_AUTHORITY_PDA, PUMP_PROGRAM_ID, bonding_curve_pda
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
+from radar.events import app_of
 from rpc.budget import CreditBudget
 
 logger = logging.getLogger("trench.helius_ws")
@@ -332,7 +333,8 @@ class HeliusStream:
         if value.get("err") is not None:
             return  # failed transactions changed nothing
         events = pump_codec().decode_log_events(value.get("logs") or [])
-        ticks = [TradeTick.from_event(body) for name, body in events if name == "TradeEvent"]
+        app = app_of(value.get("logs") or []) if events else 0
+        ticks = [TradeTick.from_event(body, app=app) for name, body in events if name == "TradeEvent"]
         slot = int((result.get("context") or {}).get("slot", 0))
         signature = str(value.get("signature", ""))
         launched = [body for name, body in events if name == "CreateEvent"] if key in (LAUNCHES, MARKET) else []

@@ -43,6 +43,9 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                          "no bot buys unless a quarter of its wallets have sold at least once. Off by default, because on the coins recorded after this rule was "
                          "found it skipped the better ones: then only bots whose own training found that it pays use it. python -m tools.crowd_report checks "
                          "it on your coins."),
+    "radar_learns": ("bool", True, None, None, "Crash radar: keep learning",
+                     "The bot keeps the trades of every coin it watched (no wallet addresses) and trains the crash radar on them when 40 new crashes have come "
+                     "together, a few minutes on two processor cores with low priority. A new model is only used if it beats the old one on the newest coins."),
     "crash_crew_guard": ("bool", True, None, None, "Rug guard: skip known crash crews",
                          "Many coins are run by one person with a hundred or more wallets who sells them all in the same second. They use the same wallets "
                          "again and again. The bot remembers every wallet it saw in such a crash and does not buy a coin when more than 10% of its "

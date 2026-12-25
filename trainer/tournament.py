@@ -20,6 +20,8 @@ import asyncio
 import logging
 import math
 import random
+import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -31,16 +33,19 @@ from solders.pubkey import Pubkey
 from background import Jobs
 from chain.constants import bonding_curve_pda
 from chain.pump_state import BondingCurveAccount
-from config import DATA_DIR, Settings
+from config import DATA_DIR, PROJECT_ROOT, Settings
 from db.filters import not_arena
 from db.schema import open_writer
 from filters.anti_rug_ml import RugModel, fit_logistic
+from ipc import quick_settings as quick
 from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
 from ipc.shm_counters import CREDIT_COLUMNS
 from ipc.status_file import write_status
 from math_engine.bonding_curve import spot_price_lamports_per_token
 from math_engine.worker import RUG_MODEL_PATH
+from radar.grow import MIN_NEW, history, new_crashes
+from radar.watch import HOME as RADAR_HOME
 from rpc.helius_client import SolanaRpc
 from strategies.params import clamp_params, initial_population
 from trainer.learning import EntryModel, entry_features, fit_entry_model, keep_old_entry, loss_lesson, shadow_samples
@@ -122,7 +127,7 @@ class TrainerService:
         await self._launch_riders()
         await self._note_recovery()
         await asyncio.gather(self._ingest_loop(), self._metrics_loop(), self._nightly_loop(), self._harvest_loop(), self._librarian_loop(), self._overview_loop(), self._label_loop(), self._status_loop(),
-                             self._learning_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
+                             self._learning_loop(), self._radar_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
 
     # ------------------------------------------------------------------ learning from our own trades
 
@@ -1424,6 +1429,33 @@ class TrainerService:
                 finally:
                     await self._kv_set("last_evolution_day", today)
                     await self.conn.commit()
+
+    async def _radar_loop(self) -> None:
+        """The crash radar trains itself on the coins the bot has watched, in its own slow process, as soon as enough of them crashed."""
+        while True:
+            await asyncio.sleep(1200)
+            try:
+                if self.arena.active or not quick.load()["radar_learns"] or await asyncio.to_thread(new_crashes, RADAR_HOME) < MIN_NEW:
+                    continue
+                before = len(history(RADAR_HOME))
+                job = await asyncio.create_subprocess_exec(sys.executable, "-m", "radar.grow", cwd=str(PROJECT_ROOT), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                code = await job.wait()
+                rounds = history(RADAR_HOME)
+                if code or len(rounds) <= before:
+                    logger.warning("Crash radar: training ended without a result (code %s)", code)
+                    continue
+                await self._tell_radar(rounds[-1])
+            except Exception:
+                logger.exception("Crash radar training failed")
+
+    async def _tell_radar(self, r: dict[str, Any]) -> None:
+        title = f"The crash radar {'learned something new' if r['used'] else 'trained, but the old model stays'}: {r['old']:.3f} to {r['new']:.3f} on the newest {r['tested_on']} crashes"
+        logger.info("%s", title)
+        self.status["radar"] = r
+        await self.conn.execute("INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
+                                (int(time.time() * 1000), "trainer", "action", None, None, title, orjson.dumps(r).decode()))
+        await self.conn.commit()
 
     # ------------------------------------------------------------------ smart-wallet harvest
 

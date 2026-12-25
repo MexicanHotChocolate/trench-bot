@@ -58,8 +58,10 @@ from ipc.shm_ring import (
 )
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
+from radar.collect import Collector
+from radar.watch import HOME as RADAR_HOME
 from radar.watch import Watch
-from streams.crowd import CREW_MEMORY_S, Crews, Crowd
+from streams.crowd import CREW_MEMORY_S, MISSED_MAX_PCT, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
 from streams.feed_lag import SLOW_S, FeedLag
@@ -88,7 +90,7 @@ def token_amount(account: object | None) -> int | None:
     return int.from_bytes(data[64:72], "little")
 _STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
 _VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
-RADAR_LOOKS = frozenset((15, 30, 60, 120))  # trades after which the crash radar looks at every coin
+RADAR_LOOKS = frozenset((8, 15, 30, 60, 120, 240, 480, 960))  # trades after which the crash radar looks at every coin
 
 
 class _FreeBudget:
@@ -142,11 +144,11 @@ class UniverseConfig:
     history_from_pct: float = 25.0  # a young coin's trades stay in this process until it gets here, then go out in one piece
     crowd_from_pct: float = 35.0  # readings about who is behind a coin start here
     crowd_every_s: float = 0.5
-    # The crews change their wallets every day, so a fresh start knows nobody. On the recording it took about a dozen crashes (half an hour) until
-    # most of a crew's wallets were known; until then no coin counts as free of them.
+    # The crews burn their wallets within minutes, so a fresh start knows nobody. Watching for 15 minutes is as good as it gets: on the recordings
+    # the list then flagged 71% of the crashes, after 45 minutes 74% (a wallet is in use for 4 minutes in the typical case, paper/).
     crews_known_after: int = 12  # mass dumps watched...
-    crews_known_within_s: float = 3 * 3600.0  # ...in the last hours
-    crews_known_uptime_s: float = 3600.0  # or this long without that many: then there are few around
+    crews_known_within_s: float = 900.0  # ...lately
+    crews_known_uptime_s: float = 900.0  # or this long without that many: then there are few around
 
 
 def estimated_progress_from_mcap_sol(mcap_sol: float) -> float:
@@ -260,6 +262,7 @@ class MarketService:
         self._followed: set[Pubkey] = set()
         self.crews = Crews()
         self.operators = Operators()
+        self.collector = Collector(RADAR_HOME)  # examples for the crash radar
         self.lag = FeedLag()
         self._hung_up = 0.0  # when we last looked for a faster server
         self._dump_times: deque[float] = deque(maxlen=200)
@@ -456,6 +459,8 @@ class MarketService:
         self._followed.add(rec.mint)
 
     async def _unfollow(self, rec: TokenRecord) -> None:
+        if rec.born_sig:
+            self.collector.over(rec.radar)
         rec.following, rec.backlog, rec.crowd, rec.radar = False, None, None, None
         self._followed.discard(rec.mint)
         if rec.tier not in (Tier.HOT, Tier.FOCUS):
@@ -533,6 +538,8 @@ class MarketService:
     def _mass_dump(self, rec: TokenRecord, wallets: frozenset[bytes], block: int) -> None:
         """One person just crashed a coin with these wallets. Remember them: the next coin they buy is known within seconds."""
         self.crews.dumped(wallets)
+        if rec.born_sig:
+            self.collector.over(rec.radar, block)
         self._dump_times.append(time.time())
         parts = self.crews.pack(wallets)
         for n, part in enumerate(parts):
@@ -548,8 +555,9 @@ class MarketService:
         """One more trade for the crash radar. It says something about small coins only now and then: most of them are dead in a minute."""
         radar.creator = radar.creator or crowd.creator
         radar.last_slot = radar.last_slot or crowd.born_slot
-        radar.trade(bytes(tick.user), tick.is_buy, tick.sol_amount / 1e9, tick.token_amount, slot, progress_pct(tick.after))
+        radar.trade(bytes(tick.user), tick.is_buy, tick.sol_amount / 1e9, tick.token_amount, slot, progress_pct(tick.after), tick.app)
         if len(radar.rows) in RADAR_LOOKS:
+            radar.whole = crowd.missed_pct() <= MISSED_MAX_PCT
             radar.chance()
 
     def _send_crowd(self, rec: TokenRecord, now: float) -> None:
@@ -923,6 +931,8 @@ class MarketService:
                 for rec in self.records.values():
                     if rec.tier in (Tier.FOCUS, Tier.HOT, Tier.WARM):
                         self._event(MsgKind.TIER, {**rec.identity(), "tier": rec.tier.name, "from": rec.tier.name, "progress": round(rec.best_progress(now), 3), "refresh": True})
+            if self.collector.due():
+                self.jobs.start(asyncio.to_thread(self.collector.write, self.collector.take()))
             if now - last_prune >= 600:
                 last_prune = now
                 self._forget_dead_coins(now)
