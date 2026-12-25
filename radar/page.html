@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real crowd or one person</title>
+<meta name="claude:search" content="A guessing game with real memecoin launches. Every dot is a wallet; you say whether the crowd is real or one person with hundreds of wallets, then a tiny transformer running in the page shows its guess and the coin plays to its end. Flat mint field, black type, red for the crash. Also an explainer on how the model works and how good it is.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--field:light-dark(#b8f5d0,#10281b);--on:light-dark(#0b0b0b,#d9ffe8);--dot:light-dark(#0b0b0b,#b8f5d0);--red:light-dark(#e0230f,#ff5a45);--line:light-dark(#0b0b0b22,#ffffff2e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.band>*{max-width:1240px;margin-inline:auto}
+h1,h2,.big{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,52px);margin:0 0 8px}h2{font-size:clamp(26px,3.4vw,38px);margin:0 0 14px}
+p{max-width:66ch;margin:0 0 14px}a{color:inherit}
+.play{background:var(--field);color:var(--on);padding-top:clamp(20px,3vw,40px)}
+.stage{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:clamp(16px,3vw,44px);align-items:stretch;margin-top:18px}
+canvas{display:block;width:100%;height:clamp(300px,46vh,470px);touch-action:manipulation}
+.side{display:flex;flex-direction:column;gap:14px}
+.nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.nums div{border-top:2px solid currentColor;padding-top:6px;font-size:14px}.big{display:block;font-size:clamp(28px,4vw,44px);font-variant-numeric:tabular-nums}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:600 16px/1 Inter,system-ui,sans-serif;min-height:46px;padding:0 20px;border:2px solid currentColor;background:none;color:inherit;border-radius:0;cursor:pointer}
+button.main{background:var(--on);color:var(--field);border-color:var(--on)}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+#say{min-height:4.7em;font-size:17px;margin:0}#say b{font-weight:600}
+#why{list-style:none;margin:0;padding:0;font-size:14px;min-height:7.4em}#why li{display:grid;grid-template-columns:minmax(0,1fr) 34%;gap:10px;align-items:center;padding:2px 0}#why i{display:block;height:10px;background:currentColor}
+.score{font-size:14px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,5vw,72px)}
+.bars{display:grid;gap:8px;margin:0;padding:0;list-style:none}.bars li{display:grid;grid-template-columns:minmax(0,10.5em) minmax(0,1fr) 4.2em;gap:12px;align-items:center;font-size:15px}
+.bars i{display:block;height:22px;background:var(--ink)}.bars .hot i{background:var(--red)}.bars b{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+.foot{border-top:1px solid var(--line);font-size:15px}
+@media(max-width:760px){.stage,.two{grid-template-columns:minmax(0,1fr)}canvas{height:300px}#say{min-height:3.2em}}
+</style>
+</head>
+<body>
+<section class="band play">
+  <h1>Real crowd or one person?</h1>
+  <p>Every dot is a wallet that bought this new coin. These are real trades from pump.fun, coins the radar never learned from. You guess first, then the radar shows its guess.</p>
+  <div class="stage">
+    <canvas id="crowd" role="img" aria-label="The wallets in this coin as dots, with its price below"></canvas>
+    <div class="side">
+      <p id="say" aria-live="polite"></p>
+      <div class="row"><button id="fake" class="main">One person</button><button id="real">Real crowd</button><button id="next" hidden>Next coin</button></div>
+      <div class="nums"><div><span class="big" id="odds">?</span>radar: chance of a crash</div><div><span class="big" id="tally">0 : 0</span>right guesses, you : radar</div></div>
+      <div id="look" hidden><p style="margin:0 0 4px;font-size:14px;font-weight:600">What the radar is looking at</p><ul id="why"></ul></div>
+    </div>
+  </div>
+</section>
+<!--STORY-->
+<script id="data" type="application/json">/*DATA*/</script>
+<script>/*RADAR*/</script>
+<script>
+{
+const $ = id => document.getElementById(id), D = JSON.parse($('data').textContent), model = Radar.load(D.model), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const cv = $('crowd'), g = cv.getContext('2d'), ASK = 15, WAIT = 40, SLOT = .216, price = p => (30 + .85 * p) ** 2; // the SOL in the curve sets the price
+for (const s of D.scenes) { s.ev.forEach(e => e.push(price(e[4]))); if (s.crash) s.after = price(s.after); }
+let S, at, clock, last, guess, radar, over, dots, raw, chance, pull, age, sellers, times, shown = 0, W = 0, H = 0, ink, red; const right = { you: 0, radar: 0 };
+const pct = x => `${(100 * x).toFixed(0)}%`, warns = c => c >= D.alarm, amount = x => x >= .1 ? x.toFixed(2) : x >= .001 ? x.toFixed(3) : '&lt;0.001';
+const colour = name => { const e = document.createElement('i'); e.style.color = `var(${name})`; cv.parentNode.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+
+const pace = (from, seconds) => { // the trades from here on, spread over so many seconds, with long pauses cut short
+  let t = clock; const gaps = S.ev.slice(from).map(e => Math.min(e[2] * SLOT, 2) + .02), all = gaps.reduce((a, x) => a + x, 0); gaps.forEach((x, i) => { t += x * seconds / all; times[from + i] = t; });
+};
+const begin = n => {
+  shown = n; S = D.scenes[n]; at = 0; clock = 0; last = 0; guess = radar = null; over = false; dots = new Map(); raw = []; chance = null; pull = 0; age = 0; sellers = 0; times = []; pace(0, 1);
+  const first = times[Math.min(WAIT, S.ev.length) - 1]; times = times.map(t => t * 5 / first); // the first forty trades take five seconds
+  $('fake').hidden = $('real').hidden = false; $('fake').disabled = $('real').disabled = true; $('next').hidden = true; $('look').hidden = true; $('odds').textContent = '?'; $('odds').style.color = '';
+  $('say').innerHTML = `Coin ${n + 1} of ${D.scenes.length}. The first trades come in…`;
+};
+const place = i => { const a = i * 2.39996, r = Math.sqrt((i + .5) / Math.max(90, S.wallets)); return [Math.cos(a) * r, Math.sin(a) * r]; };
+const step = () => { // one trade: [wallet, SOL (minus = sold), slots since the last one, share sold, progress, price]
+  const [w, sol, gap, part, progress] = S.ev[at], known = dots.get(w); age += gap; if (sol < 0 && !known?.sold) sellers++;
+  if (!known) { const [x, y] = place(dots.size); dots.set(w, { x, y, sol: 0, left: 0, born: clock }); } const d = dots.get(w);
+  raw.push([sol > 0 ? 1 : 0, Math.abs(sol), gap, w === 0 ? 2 : known ? 1 : 0, sol > 0 ? 0 : part, progress, age, dots.size, sellers]);
+  d.sol += Math.max(0, sol); d.left = sol < 0 ? part : 0; d.sold ||= sol < 0; at++;
+};
+const think = () => {
+  const r = Radar.chance(model, raw); chance = r.chance; $('odds').textContent = pct(chance); $('odds').style.color = warns(chance) ? 'var(--red)' : '';
+  const top = r.look.sort((a, b) => b[0] - a[0]).slice(0, 4); $('look').hidden = false;
+  $('why').innerHTML = top.map(([v, i]) => { const e = S.ev[i]; return `<li><span>trade ${i + 1}: ${e[0] ? 'wallet ' + e[0] : 'the creator'} ${e[1] > 0 ? 'bought' : 'sold'} ${amount(Math.abs(e[1]))} SOL</span><i style="width:${100 * v / top[0][0]}%"></i></li>`; }).join('');
+};
+const answer = fake => {
+  if (guess !== null || at < ASK) return; guess = fake; think(); radar = { fake: warns(chance), at, chance }; $('fake').disabled = $('real').disabled = true; pace(at, Math.min(13, 3 + S.ev.length / 40));
+  $('say').innerHTML = `You say <b>${fake ? 'one person' : 'real crowd'}</b>, the radar says <b>${radar.fake ? 'one person' : 'real crowd'}</b> (${pct(chance)} chance of a crash). Watch…`;
+};
+const finish = () => {
+  over = true; right.you += guess === S.crash; right.radar += radar.fake === S.crash; $('tally').textContent = `${right.you} : ${right.radar}`; $('fake').hidden = $('real').hidden = true; $('next').hidden = false; $('next').focus({ preventScroll: true });
+  const drop = S.crash ? 1 - S.after / S.ev[at - 1][5] : 0, who = guess === S.crash ? radar.fake === S.crash ? 'You were both right.' : 'You were right, the radar was wrong.' : radar.fake === S.crash ? 'The radar was right, you were wrong.' : 'You were both wrong.';
+  $('say').innerHTML = S.crash ? `<b>${S.crew.length} wallets just sold in the same fifth of a second</b>, and ${pct(drop)} of the price is gone. That was one person. ${who}` : `<b>No crash here.</b> The ${S.wallets} wallets came and went on their own. ${who}`;
+};
+const size = () => { const r = cv.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1); if (r.width !== W || r.height !== H) { W = r.width; H = r.height; cv.width = W * k; cv.height = H * k; g.setTransform(k, 0, 0, k, 0, 0); } ink = colour('--dot'); red = colour('--red'); };
+const text = (t, x, y, font, align = 'left', fill = ink) => { g.font = font; g.textAlign = align; g.fillStyle = fill; g.fillText(t, x, y); };
+const draw = () => {
+  const low = 78, cx = W / 2, cy = (H - low) / 2, R = Math.min(cx, cy) - 8, wide = Math.min((cx - 10) / R, 1.9), crew = over && S.crash ? new Set(S.crew) : null; g.clearRect(0, 0, W, H);
+  for (const [w, d] of dots) {
+    const mine = crew?.has(w), k = mine ? 1 - pull : 1, r = Math.min(13, 2.2 + 3.2 * Math.sqrt(d.sol)) * (mine ? 1 - pull * .5 : 1) * Math.min(1, .3 + (clock - d.born) * 5), gone = d.left > .9 && !mine;
+    g.beginPath(); g.arc(cx + d.x * R * wide * k, cy + d.y * R * k, Math.max(1.5, r), 0, 7); g.fillStyle = g.strokeStyle = mine ? red : ink; g.lineWidth = 1.5; g.globalAlpha = gone ? .35 : 1; if (gone) g.stroke(); else g.fill();
+  }
+  g.globalAlpha = 1;
+  if (crew && pull > .3) {
+    const r = R * .56 * Math.min(1, (pull - .3) / .5); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = red; g.fill();
+    if (pull > .8) { const on = colour('--field'); text('1 person', cx, cy + 2, `700 ${Math.round(R * .22)}px "Space Grotesk",Inter,sans-serif`, 'center', on); text(`${S.crew.length} wallets`, cx, cy + R * .2, `600 ${Math.max(13, Math.round(R * .1))}px Inter,sans-serif`, 'center', on); }
+  }
+  const p = S.ev.slice(0, at).map(e => e[5]); if (over && S.crash) p.push(S.after); if (p.length < 2) return;
+  const top = Math.max(...p), end = times[times.length - 1], x = i => 2 + (W - 8) * times[i] / end, y = v => H - 4 - (low - 18) * v / top;
+  g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i < at; i++) g.lineTo(x(i), y(p[i])); g.strokeStyle = ink; g.lineWidth = 2; g.stroke();
+  if (p.length > at) { g.beginPath(); g.moveTo(x(at - 1), y(p[at - 1])); g.lineTo(x(at - 1) + 1, y(S.after)); g.strokeStyle = red; g.lineWidth = 5; g.stroke(); }
+  text('price', 2, H - low + 6, '600 13px Inter,sans-serif');
+  if (radar) { const X = x(radar.at - 1); g.beginPath(); g.moveTo(X, H - low + 12); g.lineTo(X, H - 2); g.lineWidth = 1.5; g.strokeStyle = ink; g.stroke(); text('you guessed here', Math.max(X, 50), H - low + 6, '13px Inter,sans-serif', X > W - 120 ? 'right' : 'left'); }
+};
+const frame = now => {
+  const dt = Math.min(.1, (now - (last || now)) / 1000); last = now; size(); const stop = guess === null ? Math.min(WAIT, S.ev.length) : S.ev.length;
+  if (!over && at < stop) { clock += dt; const before = at; while (at < stop && times[at] <= clock) step(); if (at > before && guess !== null) think(); }
+  else if (over) { clock += dt; if (S.crash) pull = still ? 1 : Math.min(1, pull + dt * 1.1); } else clock += guess === null ? 0 : dt;
+  if (guess === null && at >= ASK && $('fake').disabled) { $('fake').disabled = $('real').disabled = false; $('say').innerHTML = `Coin ${shown + 1} of ${D.scenes.length}. <b>What do you think?</b> A crowd of real people, or one person with a lot of wallets?`; }
+  if (guess !== null && !over && at >= S.ev.length) finish();
+  draw(); requestAnimationFrame(frame);
+};
+$('fake').onclick = () => answer(true); $('real').onclick = () => answer(false); $('next').onclick = () => begin((shown + 1) % D.scenes.length);
+begin(0); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
