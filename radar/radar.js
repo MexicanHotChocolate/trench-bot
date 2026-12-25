@@ -1,4 +1,4 @@
-// The crash radar in the browser: the same tiny transformer as radar/model.py and the same tokens as radar/events.py, without any library.
+// The crash radar in the browser: the same transformer as radar/model.py and the same tokens as radar/events.py, without any library.
 // tests/offline_checks.py runs it in Node and compares its answers with Python's.
 const Radar = (() => {
   const SOL = [.002, .005, .01, .02, .04, .07, .1, .15, .2, .3, .4, .55, .75, 1, 1.35, 1.8, 2.4, 3.2, 4.5, 6.5, 10, 16, 25];
@@ -11,9 +11,9 @@ const Radar = (() => {
   const bin = (x, edges) => { let i = 0; while (i < edges.length && x >= edges[i]) i++; return i; };
   const even = x => { const f = Math.floor(x), d = x - f; return d > .5 || (d === .5 && f % 2) ? f + 1 : f; };
 
-  // [buy, sol, gap, who, part, progress, age, wallets, sellers] -> nine small whole numbers
-  const token = ([buy, sol, gap, who, part, progress, age, wallets, sellers]) => [who + (buy ? 0 : 3), bin(sol, SOL), bin(gap, GAP), buy ? 0 : bin(part, PART),
-    bin(progress, PROGRESS), bin(age, AGE), Math.abs(sol * 10 - even(sol * 10)) < .01 ? 1 : 0, bin(wallets, WALLETS), bin(sellers / Math.max(1, wallets), SELLERS)];
+  // [buy, sol, gap, who, part, progress, age, wallets, sellers, app] -> ten small whole numbers
+  const token = ([buy, sol, gap, who, part, progress, age, wallets, sellers, app]) => [who + (buy ? 0 : 3), bin(sol, SOL), bin(gap, GAP), buy ? 0 : bin(part, PART),
+    bin(progress, PROGRESS), bin(age, AGE), Math.abs(sol * 10 - even(sol * 10)) < .01 ? 1 : 0, bin(wallets, WALLETS), bin(sellers / Math.max(1, wallets), SELLERS), app];
 
   const half = h => { // a 16-bit number from the weights file
     const s = h & 0x8000 ? -1 : 1, e = h >> 10 & 31, f = h & 1023;
@@ -43,31 +43,26 @@ const Radar = (() => {
     return x.map((v, i) => v * s * gain[i]);
   };
 
-  // tokens of the trades so far -> crash score after the last one, and how much the last trade looked at each earlier one
-  const run = (p, shape, ids) => {
-    const { width: d, heads, layers, inputs } = shape, size = d / heads, look = new Float32Array(ids.length);
-    let xs = ids.map((row, t) => {
-      const x = Float32Array.from(p.place.subarray(t * d, t * d + d));
-      for (let i = 0; i < inputs.length; i++) for (let j = 0, o = row[i] * d; j < d; j++) x[j] += p['in' + i][o + j];
-      return x;
-    });
+  // One net reads one more trade. It never looks ahead, so what it thought about the earlier trades (``past``) still holds and only the new one costs time.
+  const read = (p, shape, row, past) => {
+    const { width: d, heads, layers, inputs, questions } = shape, size = d / heads, t = past.length, look = new Float32Array(t + 1), mine = [];
+    let x = Float32Array.from(p.place.subarray(t * d, t * d + d));
+    for (let i = 0; i < inputs.length; i++) for (let j = 0, o = row[i] * d; j < d; j++) x[j] += p['in' + i][o + j];
+    past.push(mine);
     for (let n = 0; n < layers; n++) {
-      const ys = xs.map(x => norm(x, p[n + 'n1'])), q = ys.map(y => times(y, p[n + 'q'], d, d)), k = ys.map(y => times(y, p[n + 'k'], d, d)), v = ys.map(y => times(y, p[n + 'v'], d, d));
-      xs = xs.map((x, t) => {
-        if (n === layers - 1 && t < xs.length - 1) return x; // only the last trade's answer is needed
-        const seen = new Float32Array(d);
-        for (let h = 0; h < heads; h++) {
-          const a = new Float32Array(t + 1); let top = -Infinity, sum = 0;
-          for (let s = 0; s <= t; s++) { let z = 0; for (let j = h * size; j < (h + 1) * size; j++) z += q[t][j] * k[s][j]; a[s] = z / Math.sqrt(size); if (a[s] > top) top = a[s]; }
-          for (let s = 0; s <= t; s++) sum += a[s] = Math.exp(a[s] - top);
-          for (let s = 0; s <= t; s++) { const w = a[s] / sum; if (t === xs.length - 1) look[s] += w / heads / layers; for (let j = h * size; j < (h + 1) * size; j++) seen[j] += w * v[s][j]; }
-        }
-        const out = times(seen, p[n + 'o'], d, d), y = x.map((e, j) => e + out[j]);
-        const wide = times(norm(y, p[n + 'n2']), p[n + 'a'], d, 2 * d, p[n + 'ab']).map(e => Math.max(0, e)), more = times(wide, p[n + 'b'], 2 * d, d);
-        return y.map((e, j) => e + more[j]);
-      });
+      const y = norm(x, p[n + 'n1']), q = times(y, p[n + 'q'], d, d), seen = new Float32Array(d);
+      mine.push([times(y, p[n + 'k'], d, d), times(y, p[n + 'v'], d, d)]);
+      for (let h = 0; h < heads; h++) {
+        const a = new Float32Array(t + 1), from = h * size, to = from + size; let top = -Infinity, sum = 0;
+        for (let s = 0; s <= t; s++) { const k = past[s][n][0]; let z = 0; for (let j = from; j < to; j++) z += q[j] * k[j]; a[s] = z / Math.sqrt(size); if (a[s] > top) top = a[s]; }
+        for (let s = 0; s <= t; s++) sum += a[s] = Math.exp(a[s] - top);
+        for (let s = 0; s <= t; s++) { const w = a[s] / sum, v = past[s][n][1]; look[s] += w / heads / layers; for (let j = from; j < to; j++) seen[j] += w * v[j]; }
+      }
+      const out = times(seen, p[n + 'o'], d, d); for (let j = 0; j < d; j++) x[j] += out[j];
+      const wide = times(norm(x, p[n + 'n2']), p[n + 'a'], d, 2 * d, p[n + 'ab']); for (let j = 0; j < 2 * d; j++) if (wide[j] < 0) wide[j] = 0;
+      const more = times(wide, p[n + 'b'], 2 * d, d); for (let j = 0; j < d; j++) x[j] += more[j];
     }
-    return { score: times(norm(xs[xs.length - 1], p.norm), p.crash, d, 1, p.crashb)[0], look };
+    return { answers: times(norm(x, p.norm), p.ask, d, questions, p.askb), look };
   };
 
   // the linear half: totals over all trades so far, nothing about their order (facts() in radar/train.py)
@@ -81,13 +76,25 @@ const Radar = (() => {
     return x.reduce((a, v, i) => a + model.linear[i] * Math.max(-3, Math.min(3, (v - model.mean[i]) / model.size[i])), model.linear[x.length]);
   };
 
-  // every trade so far -> the chance of a crash, and [how much it looked at a trade, which trade]
-  const chance = (model, raw) => {
-    const n = raw.length, seen = raw.map((_, i) => i).filter(i => n <= model.length || i < model.head || i >= n - model.length + model.head); // the launch always stays in view
-    const ids = seen.map(i => token(raw[i])), all = model.nets.map(p => run(p, model, ids)), deep = mean(all.map(r => r.score));
-    const score = model.deep * deep + model.wide * totals(model, raw) + model.shift;
-    return { chance: 1 / (1 + Math.exp(-score)), look: seen.map((i, k) => [mean(all.map(r => r.look[k])), i]) };
+  // Follows one coin. add(trade) after every trade, think() for the chance of a crash, what the radar looked at, and a score for every trade's wallet.
+  const follow = model => {
+    const raw = [], suspect = [], fresh = () => model.nets.map(() => []); let past = fresh(), last = null;
+    const together = (ids, at) => { // one more trade for every net; at = which trade of the coin each place in view belongs to
+      const all = model.nets.map((p, n) => read(p, model, ids, past[n])), here = at[at.length - 1], s = mean(all.map(r => r.answers[1])), old = suspect[here];
+      suspect[here] = old ? [old[0] + s, old[1] + 1] : [s, 1];
+      last = { deep: mean(all.map(r => r.answers[0])), look: at.map((i, k) => [mean(all.map(r => r.look[k])), i]) };
+    };
+    const add = trade => { raw.push(trade); if (raw.length <= model.length) together(token(trade), raw.map((_, i) => i)); else last = null; };
+    const think = () => {
+      if (!last) { // the view has moved on: the launch and the newest trades are read again
+        const n = raw.length, seen = raw.map((_, i) => i).filter(i => i < model.head || i >= n - model.length + model.head); past = fresh();
+        seen.forEach((i, k) => together(token(raw[i]), seen.slice(0, k + 1)));
+      }
+      return { chance: 1 / (1 + Math.exp(-(model.deep * last.deep + model.wide * totals(model, raw) + model.shift))), look: last.look, suspect: suspect.map(s => s ? s[0] / s[1] : 0) };
+    };
+    return { add, think, raw };
   };
-  return { token, load, chance };
+  const chance = (model, trades) => { const coin = follow(model); trades.forEach(coin.add); return coin.think(); };
+  return { token, load, follow, chance };
 })();
 if (typeof module !== 'undefined') module.exports = Radar;

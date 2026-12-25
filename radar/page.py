@@ -24,11 +24,11 @@ def model_file() -> dict[str, Any]:
 
 
 def scene(z: dict[str, np.ndarray], i: int) -> dict[str, Any]:
-    """One coin for the page: [wallet, SOL (minus = sold), slots since the last trade, share sold, progress %] per trade before the crash."""
+    """One coin for the page: [wallet, SOL (minus = sold), slots since the last trade, share sold, progress %, app] per trade before the crash."""
     a = int(z["trades"][:i].sum())
     cut, stop = a + int(z["before"][i]), a + int(z["trades"][i])
-    trades = [[int(w), float(f"{s:.4g}"), int(g), round(p / 1000, 3), round(q / 100, 2)] for w, s, g, p, q in
-              zip(z["wallet"][a:cut], z["sol"][a:cut], z["gap"][a:cut], z["part"][a:cut], z["progress"][a:cut], strict=True)]
+    trades = [[int(w), float(f"{s:.4g}"), int(g), round(p / 1000, 3), round(q / 100, 2), int(app)] for w, s, g, p, q, app in
+              zip(z["wallet"][a:cut], z["sol"][a:cut], z["gap"][a:cut], z["part"][a:cut], z["progress"][a:cut], z["app"][a:cut], strict=True)]
     trades[0][2] = min(trades[0][2], 5)
     out = {"ev": trades, "crash": bool(z["crash"][i]), "wallets": len({t[0] for t in trades}), "crew": [], "after": None}
     if out["crash"]:
@@ -43,7 +43,7 @@ def build(scenes: list[int], story: str) -> str:
     with np.load(HERE / "coins.npz") as f:
         z = {k: f[k] for k in f.files}
     model = model_file()
-    data = {"model": model, "alarm": model.pop("alarm"), "scenes": [scene(z, i) for i in scenes]}
+    data = {"model": model, "alarm": model.pop("alarm"), "suspect": model.pop("suspect"), "scenes": [scene(z, i) for i in scenes]}
     page = (HERE / "page.html").read_text(encoding="utf-8")
     for mark, text in (("<!--STORY-->", story), ("/*DATA*/", json.dumps(data, separators=(",", ":"))), ("/*RADAR*/", (HERE / "radar.js").read_text(encoding="utf-8"))):
         assert page.count(mark) == 1, mark
