@@ -1539,6 +1539,52 @@ def main() -> int:
 
     check("whole market: one connection hears everything, the other the coins that matter, and when the free server cuts one they swap",
           _aio_guard.run(_two_connections()) == [["market", "logs"], ["logs", "market"], ["logs", "market"], ["", "market"], ["1"]])
+
+    async def _two_servers() -> list[list[str]]:
+        """The market is on a server 28 blocks behind the other one: what both connections listen to, look by look."""
+        pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
+        slow, fast = pair.streams
+        jobs = lambda: ["+".join(sorted(k.split(":")[0] for k in s._desired)) for s in pair.streams]  # noqa: E731
+        await pair.watch_market()
+        await pair.watch_coin(coin, coin)
+        for s, tip in ((slow, 1000), (fast, 1028)):
+            s.connected.set()
+            s.tip = tip
+        await pair.prefer_faster()
+        await pair.prefer_faster()
+        seen = [jobs()]  # two looks are not enough: it could be a hiccup
+        await pair.prefer_faster()
+        seen.append(jobs())  # both are heard now...
+        slow.tip = 1033
+        await pair.prefer_faster()
+        seen.append(jobs())  # ...still: the slow one has not told everything the fast one started with
+        slow.tip = 1034
+        await pair.prefer_faster()
+        seen.append(jobs())
+        slow.tip = fast.tip = 1050  # equal servers: it stays where it is
+        for _ in range(5):
+            await pair.prefer_faster()
+        return [*seen, jobs(), [str(pair.switches)]]
+
+    check("whole market: it moves to the server that is ahead, and hears both until nothing is missing",
+          _aio_guard.run(_two_servers()) == [["market", "logs"], ["market", "logs+market"], ["market", "logs+market"], ["logs", "market"], ["logs", "market"], ["1"]])
+
+    async def _cut_while_moving(which: int) -> list[str]:
+        """One of the two is cut while both are heard (0: the slow one, 1: the fast one)."""
+        pair = _Spared("wss://unused", None, name="t", on_curve=None, on_trades=_hear)
+        await pair.watch_market()
+        await pair.watch_coin(coin, coin)
+        for s, tip in zip(pair.streams, (1000, 1028), strict=True):
+            s.connected.set()
+            s.tip = tip
+        for _ in range(3):
+            await pair.prefer_faster()
+        pair.streams[which].connected.clear()
+        await pair._take_over(pair.streams[which])
+        return ["+".join(sorted(k.split(":")[0] for k in s._desired)) for s in pair.streams]
+
+    check("whole market: a cut in the middle of the move leaves one connection with everything and one with the coins that matter",
+          _aio_guard.run(_cut_while_moving(0)) == ["logs", "market"] and _aio_guard.run(_cut_while_moving(1)) == ["market", "logs"])
     holed = _Crowd(from_birth=True, born_slot=1)
     left = 793_100_000 * 10**6
     for n in range(1, 41):

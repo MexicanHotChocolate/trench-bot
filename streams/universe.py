@@ -73,6 +73,7 @@ ROLE = "market"
 # replay needs to value a post-graduation hold coin by coin. Dexscreener lists a new pool a median 3.7 min late, after the hold is over.
 TESTED_SALE_MIN_PCT = 0.5  # % of the supply: the lowest panic limit a bot can have
 GRAD_SAMPLE_OFFSETS_S = (30, 60, 120, 180, 300)
+ANOTHER_SERVER_S = 20.0  # while the feed is behind, call the free address again this often: it may answer with a faster server
 BIRTH_TXS = 40  # at most this many transactions of a coin's first moment are fetched (most coins have 1 to 20)
 GRAD_SAMPLE_HEADROOM = 500.0  # poll credits always left for the curve poller
 GRAD_SAMPLE_MAX_OPEN = 40
@@ -257,6 +258,7 @@ class MarketService:
         self.crews = Crews()
         self.operators = Operators()
         self.lag = FeedLag()
+        self._hung_up = 0.0  # when we last looked for a faster server
         self._dump_times: deque[float] = deque(maxlen=200)
         self._watching_since = time.time()
         self._tier_wake = asyncio.Event()  # a coin just took off: do not wait for the next round of tiers
@@ -918,6 +920,10 @@ class MarketService:
         if self.lag.should_rest(now, listening):
             logger.warning("Your internet cannot keep up (%d times now). The big feed rests for %.0f minutes; the coins that matter go on.",
                            self.lag.rests, (self.lag.rest_until - now) / 60)
+        await self.public_logs.prefer_faster()
+        if listening and self.lag.behind(now) >= SLOW_S and now - self._hung_up > ANOTHER_SERVER_S:
+            self._hung_up = now
+            await self.public_logs.try_another_server()
         wanted = quick.load()["whole_market"] and not self.lag.resting(now)
         if wanted and not listening:
             await self.public_logs.watch_market()

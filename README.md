@@ -126,7 +126,7 @@ python -m tests.offline_checks
 - It uses a lot of internet, 0.5 to 1 GB an hour, because it listens to every trade on pump.fun. Don't run it on a hotspot or a slow holiday Wi-Fi, I jammed one that way. You can turn that feed off in Settings, but then it skips most coins. The free server has holes too: once a coin is a quarter of the way the bot heard 97 to 100% of its trades in my tests, but about 4 in 10 trades of tiny coins got lost. The bot notices that and doesn't judge those coins
 - There's also a limit for how far the price would fall if a coin's big wallets sold at once. I don't know the right number yet, so it blocks nothing until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
 - Some big wallets test their sale right before they dump, and the bot can see that now. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (33%, normally it's about 5%). But most dumps come without a warning: 37 coins halved like that, and only 4 of them had one. And a few of the coins with a warning shot up instead, so selling on it did worse on average. It's off until you switch it on in Settings, and `python -m tools.holder_report` works out if it would have paid on your own trades
-- The wallet copying bots barely traded, so I don't know if that idea works
+- Copying good wallets doesn't work. In my recordings, wallets that had been doing well made 19% on their next coin on average, but someone who follows them a second later loses about 3%. Even landing in the same block only gets you to about zero. They win because they're first
 - Two weeks is a short test, and I've only run it on my own PC
 
 ## Please don't use this to trade real money

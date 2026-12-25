@@ -43,6 +43,9 @@ PUBLIC_WS = "wss://api.mainnet-beta.solana.com"  # free, no key; allows about fi
 DRY_RUN_SIGNATURE = str(Signature.default())
 HEALTHY_AFTER_S = 10.0  # a connection that lasted this long was fine: reconnect without a pause
 SPARE_DELAY_S = 5.0  # the spare connection starts this much later
+FASTER_BLOCKS = 5  # the other server is this many blocks ahead...
+FASTER_LOOKS = 3  # ...three looks in a row: listen to the market there
+OVERLAP_BLOCKS = 6  # both are heard until the slow one has told what the fast one began with
 
 
 def _unsubscribe_method(key: str) -> str:
@@ -116,6 +119,7 @@ class HeliusStream:
         self._send_lock = asyncio.Lock()
         self.connected = asyncio.Event()
         self.last_slot = 0
+        self.tip = 0  # the newest block THIS server knows; another one may be seconds ahead
         self.bytes_received = 0  # unpacked, as Helius bills it
         self._wire_before = 0  # over the internet, by the connections that are gone
         self.stall_timeout_s = 30.0
@@ -240,6 +244,7 @@ class HeliusStream:
                     self._active.clear()
                     self._key_to_sub_id.clear()
                     self._pending.clear()
+                    self.tip = 0
                     for sub in list(self._desired.values()):
                         await self._subscribe(sub)
                     self.connected.set()
@@ -300,7 +305,7 @@ class HeliusStream:
         try:
             if method == "slotNotification":
                 slot = int(result.get("slot", 0))
-                self.last_slot = max(self.last_slot, slot)
+                self.last_slot, self.tip = max(self.last_slot, slot), max(self.tip, slot)
                 if self._on_slot is not None:
                     await self._on_slot(slot)
             elif method == "accountNotification" and key is not None:
@@ -352,15 +357,22 @@ class HeliusStream:
 class SparedStream:
     """The whole market over one connection. The free public server cuts every connection about once a minute, and then a second one takes over.
     That leaves holes: the address stands for many servers, some of them six seconds behind the others, and what happened in between is never
-    told when the job moves from a slow one to a fast one (2026-12-24: a sixth of all trades was missing). So the second connection listens to
-    the few coins that matter (``watch_coin``) all the time, and launches, few and urgent, are heard on both. Listening to everything twice
-    would double the data; a tiny coin that fell into a hole is found out by its ledger instead (crowd.py ``missed_pct``)."""
+    told when the job moves from a slow one to a fast one (2026-12-24: a sixth of all trades was missing). Hence three rules:
+
+    * the market is always heard on the faster of the two servers (``prefer_faster``). Moving there, both are heard for a moment until nothing is
+      missing. A cut then hands over to an equal or slower server, which only repeats things;
+    * the other connection listens to the few coins that matter (``watch_coin``) all the time, and launches, few and urgent, are heard on both;
+    * whatever still falls into a hole is found out by the coin's ledger (crowd.py ``missed_pct``). Listening to everything twice would close
+      every hole, for twice the data."""
 
     def __init__(self, ws_url: str, budget: Any, *, name: str, **handlers: Any) -> None:
         self.streams = tuple(HeliusStream(ws_url, budget, name=f"{name}-{i + 1}", compression="deflate", logs_at="confirmed", on_down=self._take_over, **handlers)
                              for i in range(2))
         self.coins: dict[Pubkey, Pubkey] = {}  # the ones that matter: mint -> curve
         self.takeovers = 0
+        self.switches = 0
+        self._ahead = 0  # looks in a row at which the other server was ahead
+        self._leaving: tuple[HeliusStream, int] | None = None  # a slow server that still has to tell everything up to this block
 
     @property
     def is_connected(self) -> bool:
@@ -389,6 +401,7 @@ class SparedStream:
 
     async def rest_market(self) -> None:
         """Only the coins that matter and the launches from now on."""
+        self._leaving = None
         for stream in self.streams:
             await stream.unwatch_market()
 
@@ -406,15 +419,47 @@ class SparedStream:
             for stream in self.streams:
                 await stream.unwatch_logs(mint)
 
+    def _other(self, stream: HeliusStream) -> HeliusStream:
+        return self.streams[0] if stream is self.streams[1] else self.streams[1]
+
+    async def _settle(self, market: HeliusStream, coins: HeliusStream) -> None:
+        """The whole market here, the coins that matter there. First the market, then its coins go: nothing falls in between."""
+        await market.watch_market()
+        await coins.unwatch_market()
+        for mint, curve in list(self.coins.items()):
+            await coins.watch_logs(mint, curve)
+            await market.unwatch_logs(mint)
+
     async def _take_over(self, cut: HeliusStream) -> None:
-        other = self.streams[0] if cut is self.streams[1] else self.streams[1]
+        other, self._leaving, self._ahead = self._other(cut), None, 0
         if cut.has_market and other.connected.is_set():  # with nobody there it stays with the first, which is back in a moment
-            await other.watch_market()  # first the market, then its coins go: nothing falls in between
-            await cut.unwatch_market()
-            for mint, curve in list(self.coins.items()):
-                await cut.watch_logs(mint, curve)
-                await other.unwatch_logs(mint)
+            await self._settle(market=other, coins=cut)
             self.takeovers += 1
+
+    async def prefer_faster(self) -> None:
+        """To be called about once a second."""
+        if self._leaving is not None:
+            slow, until = self._leaving
+            if slow.tip >= until:
+                self._leaving = None
+                await self._settle(market=self._other(slow), coins=slow)
+            return
+        market = next((s for s in self.streams if s.has_market and s.connected.is_set()), None)
+        if market is None or not market.tip or not self._other(market).connected.is_set():
+            self._ahead = 0
+            return
+        other = self._other(market)
+        self._ahead = self._ahead + 1 if other.tip - market.tip >= FASTER_BLOCKS else 0
+        if self._ahead >= FASTER_LOOKS:
+            self._ahead, self._leaving = 0, (market, other.tip + OVERLAP_BLOCKS)
+            self.switches += 1
+            await other.watch_market()
+
+    async def try_another_server(self) -> None:
+        """Both are slow: hang up the one without the market, the next call may reach a faster server."""
+        market = next((s for s in self.streams if s.has_market), None)
+        if market is not None and self._leaving is None and self._other(market).connected.is_set():
+            await self._other(market).close()
 
     async def watch_launches(self) -> None:
         for stream in self.streams:
