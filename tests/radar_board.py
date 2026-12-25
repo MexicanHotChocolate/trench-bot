@@ -64,6 +64,24 @@ class _Market:
         return next((c for c in self.board.status()["coins"] if c["mint"] == name), None)
 
 
+def check_demo(check: Check) -> None:
+    """The recorded coins in python -m tools.demo."""
+    from tools.demo_radar import Player
+
+    player = Player()
+
+    async def play() -> None:
+        for _ in range(170):
+            await player._step()
+
+    asyncio.run(play())
+    player._show()
+    view = player.view({"learned": {}, "running": False})
+    ended = [c for c in view["screen"]["coins"] if c["state"] == "crashed"]
+    check("radar screen: the demo plays recorded coins through the real radar, says that it is a recording, and shows no address",
+          view["demo"] and view["running"] and view["screen"]["watching"] > 5 and len(ended) >= 1 and all(c["sold"] >= 30 for c in ended) and all(c["mint"].startswith("recorded-") for c in view["screen"]["coins"]))
+
+
 def check_board(check: Check) -> None:
     from radar.predict import Radar
 

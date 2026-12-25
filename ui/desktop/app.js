@@ -1209,6 +1209,7 @@ async function refreshRadar() {
 }
 
 function radarNote(r) {
+  if (r.demo) return "This is a recording from December 23, 2026, played three times as fast. The model never learned from these coins. With the bot running you see the live market here.";
   if (!r.running || !r.screen.coins) return "";
   if (r.old) return `No news from the radar for ${dur(r.screen.age_s)}. What you see here is from then. The Health page says which part of the bot has stopped.`;
   if (!isNum(r.screen.alarm)) return "The radar's model could not be read, so it has no opinion about any coin. The bot goes on without it.";
@@ -1732,6 +1733,7 @@ async function tradeDetail(id) {
 }
 
 function linkRow(mint) {
+  if (String(mint).startsWith("recorded-")) return ""; // the demo plays recorded coins whose addresses were never stored
   return `<div class="link-row">
     <button class="btn small" data-link="pumpfun" data-mint="${esc(mint)}">${icon("external")}pump.fun</button>
     <button class="btn small" data-link="solscan" data-mint="${esc(mint)}">${icon("external")}Solscan</button>

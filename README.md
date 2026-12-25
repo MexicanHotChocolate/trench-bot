@@ -6,7 +6,7 @@
 
 - **Play against it:** download [`radar/index.html`](radar/index.html) and open it in your browser. Ten real coins, you guess, then the model guesses. It runs right in the page
 - **Ask it about any coin:** `python -m radar.check COIN_ADDRESS`
-- **Watch it live:** the bot's app has a radar screen for every new coin on pump.fun
+- **Watch it work:** `python -m tools.demo` opens the app without any keys and plays recorded coins through the radar. With the bot running you see every new coin on pump.fun live
 - **Read how it works:** [the paper](paper/a_crowd_of_one.pdf), with the theory, the proofs, where it fails and what didn't work
 
 ## What this is
@@ -104,6 +104,8 @@ I kept 871 newer coins away from it, and 44 of them crashed:
 
 Before new coins existed I wrote down [what has to come true](paper/predictions.md) if all of this is right. How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
 
+![The radar screen of the app: a list of coins with their chance of a crash. Seven of eight crashes were warned about, typically 44 seconds before](images/radar.png)
+
 ## Try it without any keys
 
 ```
@@ -111,7 +113,7 @@ pip install -r requirements.txt
 python -m tools.demo
 ```
 
-This opens the app in your browser with all my recorded trades in it.
+This opens the app in your browser with all my recorded trades in it. The Radar page plays recorded coins, so you can watch it warn.
 
 ![The app showing all 20 bots ranked by profit](images/app.png)
 
@@ -158,7 +160,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-312 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+313 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 

@@ -3,7 +3,8 @@
     python -m tools.demo            then open http://127.0.0.1:8765/
     python -m tools.demo --no-open  do not open the browser
 
-Builds data/demo.sqlite3 from results/ and serves the normal app on it, read-only. Nothing is traded and your own data is not touched.
+Builds data/demo.sqlite3 from results/ and serves the normal app on it, read-only. The Radar page plays recorded coins. Nothing is traded and your own
+data is not touched.
 """
 
 from __future__ import annotations
@@ -79,10 +80,17 @@ def main() -> None:
     path = ROOT / "data" / "demo.sqlite3"
     count = build(path)
     os.environ["TRENCH_DB_PATH"] = str(path)  # must be set before the app reads its settings
+    from tools.demo_radar import Player
     from tools.ui_preview import make_handler
     from ui.desktop_api import DesktopApi
 
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(DesktopApi(), False))
+    player = Player().start()
+
+    class DemoApi(DesktopApi):
+        def radar(self) -> dict:
+            return player.view(super().radar())
+
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(DemoApi(), False))
     print(f"Demo with {count:,} recorded paper trades: http://127.0.0.1:{PORT}/  (Ctrl+C to stop)", flush=True)
     if "--no-open" not in sys.argv:
         webbrowser.open(f"http://127.0.0.1:{PORT}/")
