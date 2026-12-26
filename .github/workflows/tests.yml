@@ -26,3 +26,4 @@ jobs:
       - run: pip install .
       - run: cd /tmp && crash-radar --example | grep ALARM
       - run: python -m playground playground/rules/take_profit.py  # needs only NumPy too
+      - run: python -m luck results/paper_trades.csv
