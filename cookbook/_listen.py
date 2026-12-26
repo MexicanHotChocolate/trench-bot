@@ -1,4 +1,4 @@
-"""Used by the watch_ scripts: every transaction that mentions an address, live and without a key."""
+"""Used by watch_launches: every transaction that mentions an address, live and without a key."""
 
 from __future__ import annotations
 

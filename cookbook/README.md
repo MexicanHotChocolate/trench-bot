@@ -5,7 +5,7 @@ Small scripts that do one thing each. No keys, no wallet, no config. Run them fr
 | Run this | What you get | Internet |
 |---|---|---|
 | `python -m cookbook.watch_launches 60` | every new pump.fun coin the moment it's created | very little |
-| `python -m cookbook.watch_graduations 300` | every coin that graduates | very little |
+| `python -m cookbook.watch_graduations 600` | every coin that graduates (some hours that's only one every few minutes) | very little |
 | `python -m cookbook.coin_right_now COIN` | how full a coin's curve is, or what's left in its pool | one or two requests |
 | `python -m cookbook.score_a_coin` | how the crash radar gets more and more sure about a real coin | none |
 | `python -m cookbook.what_a_trade_costs 0.1 20` | what 0.1 SOL really buys when the curve is 20% full, and what you've lost before anything happened | none |
