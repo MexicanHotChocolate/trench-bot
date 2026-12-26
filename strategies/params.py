@@ -116,7 +116,7 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
         _p("tp_initials_at_pct", 0.0, 0.0, 300.0, sigma=0.0),  # at this profit sell just enough to get the stake back (0 = off)
         # 30 s (2026-11-29): on-chain pool prices of 2,825 graduations: +30 s beat +120 s in 58% of coins, geometric mean x1.49; the
         # graduation pump peaks early and fades within two minutes
-        # At most 4 minutes: a quarter of the recorded graduates was emptied within one block, nearly all of them after minute 4 (tools/after_report.py)
+        # At most 4 minutes: 48 of 136 graduates were emptied, 42 of them after minute 4 (paper/results.md)
         _p("post_grad_hold_s", 30, 0, 240, "int", sigma=0.0),  # ride the buying after graduation this long, then sell (0 = at once)
         # -5% at the loosest for every bot (2026-11-29): cold-market entries lost -4.44 SOL over 259 trades out of sample, 205 of them
         # by bots whose brake evolution had loosened. The Settings switch still turns the brake off for everyone (apply_to_params)
