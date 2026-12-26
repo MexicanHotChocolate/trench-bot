@@ -28,7 +28,7 @@ def running(db: sqlite3.Connection) -> list[str]:
         return ["The bot has not stored anything yet."]
     span = hours[-1] - hours[0] + 1
     when = datetime.datetime.fromtimestamp(hours[-1] * 3600 + 3599)
-    return [f"In the last {span} hours it was at work in {len(hours)}. Last sign of life: {when:%B %d, %H}:xx."]
+    return [f"In the last {span} hour{'s' if span > 1 else ''} it was at work in {len(hours)}. Last sign of life: {when:%B %d, %H}:xx."]
 
 
 def trouble(folder: Path = LOG_DIR) -> list[str]:

@@ -28,7 +28,7 @@ import orjson
 from solders.pubkey import Pubkey
 from solders.signature import Signature
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from chain.constants import MINT_AUTHORITY_PDA, PUMP_PROGRAM_ID, bonding_curve_pda
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
@@ -265,29 +265,47 @@ class HeliusStream:
                         await self._dispatch(raw)
             except asyncio.CancelledError:
                 raise
-            except (ConnectionClosed, InvalidStatus, OSError, TimeoutError) as exc:
+            except (ConnectionClosed, InvalidHandshake, OSError, TimeoutError) as exc:
                 lived = time.monotonic() - opened if opened else 0.0
                 if lived > HEALTHY_AFTER_S:
                     logger.info("%s WebSocket cut after %.0fs (%s); back at once.", self.name, lived, type(exc).__name__)
                 else:
                     logger.warning("%s WebSocket disconnected (%s); reconnecting in %.0fs.", self.name, type(exc).__name__, backoff)
+            except Exception:  # whatever it was: without this feed the bot is blind, so it always tries again
+                logger.exception("%s WebSocket failed; reconnecting in %.0fs.", self.name, backoff)
             finally:
                 self._wire_before, self._ws = self.wire_bytes, None
                 self.connected.clear()
                 if self._on_down is not None and opened:
-                    await self._on_down(self)
+                    try:
+                        await self._on_down(self)
+                    except Exception:  # both cut in the same moment: each comes back on its own
+                        logger.exception("%s: the other connection could not take over", self.name)
             if opened and time.monotonic() - opened > HEALTHY_AFTER_S:
                 continue  # it worked until the server cut it, as the free one does about once a minute: come back at once
             await asyncio.sleep(backoff)
             backoff = min(30.0, backoff * 2)
 
     async def _dispatch(self, raw: str | bytes) -> None:
+        """One message. Whatever it is, it must never stop the feed."""
         try:
             message = orjson.loads(raw)
         except orjson.JSONDecodeError:
             return
+        if not isinstance(message, dict):
+            return
+        try:
+            await self._understand(message)
+        except (ConnectionClosed, OSError):
+            raise  # the line is cut: run() connects again
+        except Exception:
+            logger.exception("%s: a message could not be handled: %s", self.name, str(raw[:200]))
+
+    async def _understand(self, message: dict[str, Any]) -> None:
+        asked = message.get("id")
+        asked = asked if isinstance(asked, int) else -1  # servers answer without one when they could not even read the question
         if "id" in message and "result" in message:
-            key = self._pending.pop(int(message["id"]), None)
+            key = self._pending.pop(asked, None)
             if key is not None and isinstance(message["result"], int):
                 if key in self._desired:
                     self._active[message["result"]] = key
@@ -296,13 +314,16 @@ class HeliusStream:
                     await self._send({"jsonrpc": "2.0", "id": next(self._ids), "method": _unsubscribe_method(key), "params": [message["result"]]})
             return
         if "error" in message:
-            key = self._pending.pop(int(message.get("id", -1)), None) if "id" in message else None
+            key = self._pending.pop(asked, None)
             logger.warning("%s subscription error for %s: %s", self.name, key, message["error"])
             return
         method = message.get("method")
-        params = message.get("params") or {}
-        key = self._active.get(params.get("subscription", -1))
-        result = params.get("result") or {}
+        params = message.get("params")
+        params = params if isinstance(params, dict) else {}
+        result, subscription = params.get("result"), params.get("subscription")
+        key = self._active.get(subscription) if isinstance(subscription, int) else None
+        if not isinstance(result, dict):
+            return
         try:
             if method == "slotNotification":
                 slot = int(result.get("slot", 0))

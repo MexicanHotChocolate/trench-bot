@@ -21,7 +21,7 @@ from typing import Any
 
 import orjson
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from ipc.shm_counters import SharedCounters
 
@@ -151,8 +151,10 @@ class PumpPortalStream:
                         await self._dispatch(raw)
             except asyncio.CancelledError:
                 raise
-            except (ConnectionClosed, InvalidStatus, OSError, TimeoutError) as exc:
+            except (ConnectionClosed, InvalidHandshake, OSError, TimeoutError) as exc:
                 logger.warning("PumpPortal disconnected (%s); reconnecting in %.0fs.", type(exc).__name__, backoff)
+            except Exception:  # whatever it was, it always tries again
+                logger.exception("PumpPortal failed; reconnecting in %.0fs.", backoff)
             finally:
                 self._ws = None
                 self.connected.clear()

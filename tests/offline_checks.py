@@ -2539,10 +2539,12 @@ def main() -> int:
           and quiet is None and kept and "kept" in kept and after_keep["since_ms"] == after_reset["since_ms"] and len(after_keep["history"]) == 1)
 
     from tests.backup import check_backup, check_long_runs
+    from tests.feeds import check_feeds
     from tests.radar_steady import check_steady
 
     check_backup(check)
     check_long_runs(check)
+    check_feeds(check, LAUNCH_LOGS)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")

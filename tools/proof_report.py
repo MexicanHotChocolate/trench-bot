@@ -89,7 +89,7 @@ def bots(database: Path) -> list[str]:
             say = "not with these results"
         else:
             hours = more / pace
-            say = f"about {more:,} more trades like these, " + ("an hour or so" if hours < 1.5 else f"{hours:,.0f} hours" if hours < 72 else f"{hours / 24:,.0f} days") + " at this pace"
+            say = "not within a year" if hours > 365 * 24 else f"about {more:,} more trades like these, " + ("an hour or so" if hours < 1.5 else f"{hours:,.0f} hours" if hours < 72 else f"{hours / 24:,.0f} days") + " at this pace"
         lines.append(f"{bot:12}{names[bot]:20}{len(rois):>7}{pace:>10.1f}{result['mean']:>+10.1f}%{result['money']:>10.2f}   {say}")
     return lines
 
