@@ -73,20 +73,22 @@ And I found no sign that the order of the trades matters. If it doesn't, just co
 
 ## The second crash
 
-When a coin fills its curve it "graduates" to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, 15 of them in a single block. 14 of the 16 were hit between minute 4 and 9. Someone who bought at minute 3 and sold at minute 9 lost 22% on average.
+When a coin fills its curve it "graduates" to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, usually in a single block. Almost all of them were from one morning, so I wrote down rules and then checked random coins from eleven other days, straight from the blockchain. **32 of those 75 coins got emptied in their first 15 minutes.** Someone who bought at minute 3 and sold at minute 9 lost 13.6% on average.
 
-What surprised me is that the crash radar had rung for 8 of 12 coins that were emptied later, and only for 2 of 13 others (the ones I know from their first trade). It never learned that a second crash exists.
+![Every red dot is a pool that was emptied, at the minute after graduation when it happened. Most of them come after minute 4](radar/after.svg)
 
-![Every red dot is a pool that was emptied, at the minute after graduation when it happened](radar/after.svg)
+I had also predicted an exact time window, minute 4.5 to 8, and that part failed. It's spread out more. But in both groups almost nothing happens between minute 1 and 4, and then it starts. I think I know why: for about five minutes pump.fun itself buys every fresh graduate, once every 11 seconds, with 17.6 SOL that it kept back (they call it BOOST). When that money is used up, the big holders sell. The buying is measured, the reason is still a guess, and the [test for it](paper/predictions_boost.md) is written down.
 
-But almost all of these coins are from one morning, and I found the time window by looking at them. So this isn't proven. The bot now reads the pool of every new graduate for 20 minutes and shows them with a danger clock in the app. `python -m tools.after_report` checks my predictions on them once there are 200, and `python -m tools.after_report paper/graduates.json` shows the 61 I have.
+In my recordings the crash radar had rung for 8 of 12 coins that were emptied later, and only for 2 of 13 others. It never learned that a second crash exists.
+
+The bot reads the pool of every new graduate for 20 minutes and shows them with a clock in the app. `python -m tools.graduate COIN` does it for any coin, and [what came out](paper/results.md) has all results, also the bad ones.
 
 ## The papers
 
 - [A Crowd of One](paper/a_crowd_of_one.pdf): who is behind these crashes, what they earn, how the radar works, the proofs, and everything that didn't work
 - [First in Line](paper/first_in_line.pdf): what speed is worth when you copy famous traders. First place in line makes 8%, third place already loses
 
-Before I had any new data I wrote down [five predictions](paper/predictions.md) about the radar and [four](paper/predictions_second_crash.md) about the second crash. If one of them turns out wrong, it stays there as wrong.
+Before I had any new data I wrote down [five predictions](paper/predictions.md) about the radar and [four](paper/predictions_second_crash.md) about the second crash. If one of them turns out wrong, it stays there as wrong. The first check is in: [one passed and one failed](paper/results.md).
 
 ## The bot
 
@@ -123,7 +125,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 392 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 398 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
