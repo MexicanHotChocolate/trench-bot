@@ -177,6 +177,11 @@ class Board:
             row.sold, row.right = len(sellers), None if row.suspects is None else len(row.suspects & sellers)
             self._end(row, CRASHED)
 
+    def highest(self, rec: Any) -> float | None:
+        """The most it ever said about this coin. None if it had no opinion, or missed too many trades to have one."""
+        row = self.rows.get(rec.mint)
+        return row.highest if row is not None and row.asked and not row.holes else None
+
     def graduated(self, rec: Any) -> None:
         row = self.rows.get(rec.mint)
         if row is not None and row.state == WATCHING:
