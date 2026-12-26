@@ -289,7 +289,7 @@ def around() -> str:
     """The price around a purchase by a known trader, and around similar purchases by other ones."""
     d = result("race")["path"]
     t = [b * 0.216 for b in d["blocks"]]
-    p = Plot(700, 236, (-5.5, 5.5), (-16, 24), left=56, bottom=42)
+    p = Plot(700, 214, (-5.5, 5.5), (-16, 24), left=56, bottom=42)
     p.grid_y([-10, 0, 10, 20], lambda v: f"{v:+.0f}".replace("-", "\u2212").replace("+0", "0"), "price change (%)")
     p.ticks_x(range(-5, 6), lambda v: f"{v:.0f}".replace("-", "\u2212"), "seconds from the purchase")
     edge = [(p.px(a), p.py(min(24, b))) for a, b in zip(t, d["high"], strict=True)] + [(p.px(a), p.py(max(-16, b))) for a, b in zip(t[::-1], d["low"][::-1], strict=True)]
@@ -298,7 +298,7 @@ def around() -> str:
     p.line([(p.px(0), p.y0), (p.px(0), p.y1)], SOFT, 0.6, "2 3")
     p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["others"], strict=True)], INK, 1.3, "5 3")
     p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["known"], strict=True)], INK, 1.8)
-    for k, (dash, words) in enumerate((("", "known traders"), ("5 3", "matched purchases by others"))):
+    for k, (dash, words) in enumerate((("", "known traders"), ("5 3", "similar purchases by others"))):
         p.line([(p.x0 + 18, p.y1 + 12 + 18 * k), (p.x0 + 46, p.y1 + 12 + 18 * k)], INK, 1.3 if dash else 1.8, dash)
         p.text(p.x0 + 53, p.y1 + 16 + 18 * k, words)
     return p.svg()
@@ -307,10 +307,10 @@ def around() -> str:
 def line_up() -> str:
     """What each position behind the trader returns, and an order at another time."""
     d = result("race")
-    p = Plot(340, 236, (0.4, 7.6), (-8, 17), left=50, bottom=42)
-    p.grid_y([-5, 0, 5, 10, 15], lambda v: f"{v:+.0f}".replace("-", "\u2212").replace("+0", "0"), "mean return (%)")
-    p.ticks_x(range(1, 8), lambda v: f"{v:.0f}", "position behind the trader")
-    q = Plot(340, 236, (-5.8, 5.8), (-8, 34), left=50, bottom=42)
+    p = Plot(340, 212, (0.4, 7.6), (-8, 17), left=50, bottom=42)
+    p.grid_y([-5, 0, 5, 10, 15], lambda v: f"{v:+.0f}".replace("-", "\u2212").replace("+0", "0"), "average return (%)")
+    p.ticks_x(range(1, 8), lambda v: f"{v:.0f}", "place behind the trader")
+    q = Plot(340, 212, (-5.8, 5.8), (-8, 34), left=50, bottom=42)
     q.grid_y([0, 10, 20, 30], lambda v: f"{v:+.0f}".replace("+0", "0"))
     q.ticks_x(range(-5, 6), lambda v: f"{v:.0f}".replace("-", "\u2212"), "seconds from the trader's purchase")
     times = [(-r["blocks"] * 0.216, r) for r in d["early"]] + [(r["blocks"] * 0.216, r) for r in d["late"]]
