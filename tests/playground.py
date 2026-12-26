@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,6 +76,21 @@ def check_playground(check: Callable[[str, bool], None]) -> None:
     real_scores = {p.stem: engine.test(command.load(p))[1] for p in command.RULES.glob("*.py")}
     check("playground: the table in its README says what the rules really make",
           table == {n: (str(s.trades), f"{s.won:.0%}"[:-1], f"{s.average:+.1f}", f"{s.typical:+.1f}") for n, s in real_scores.items()} and len(table) >= 7)
+    from playground.page import build, packed
+
+    packed_coins = Path(tempfile.gettempdir()) / "trench_playground.bin"
+    packed_coins.write_bytes(packed())
+    script = """const fs = require("fs"), e = require("./playground/engine.js"), { RULES } = require("./playground/rules.js"), b = fs.readFileSync(process.argv[1]), out = {};
+const d = e.unpack(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+for (const [name, code] of Object.entries(RULES)) { const r = e.test(new Function(code + "; return rule;")(), d); out[name.toLowerCase().replaceAll(" ", "_")] = [r.fresh, r.old].flatMap((s) => [s.trades, s.average, s.typical, s.crashed, s.money]); }
+console.log(JSON.stringify(out));"""
+    if shutil.which("node"):
+        there = json.loads(subprocess.run(["node", "-e", script, str(packed_coins)], capture_output=True, text=True, cwd=Path(__file__).parents[1], check=True).stdout)
+        here = {p.stem: [v for s in (new, old) for v in (s.trades, s.average, s.typical, s.crashed, s.money)] for p in command.RULES.glob("*.py") for old, new, _ in [engine.test(command.load(p))]}
+        check("playground: the browser makes exactly the same trades as Python", there.keys() == here.keys() and all(np.allclose(there[n], here[n], atol=1e-9) for n in here))
+    page_now = (command.RULES.parent / "index.html").read_text(encoding="utf-8")
+    strip = lambda page: re.sub(r'(<script id="data"[^>]*>)[^<]*', r"\1", page)  # noqa: E731 (the same data can be squeezed differently on another system)
+    check("playground: its page is built from the current files", strip(page_now) == strip(build()))
     needs = subprocess.run([sys.executable, "-c", "import sys, playground.__main__, playground.engine as e; e.recordings(); print(sorted({m.split('.')[0] for m in sys.modules} & {'solders', 'streams', 'chain', 'config', 'pydantic', 'sklearn', 'scipy', 'orjson', 'tools', 'trainer'}))"],
                            capture_output=True, text=True, cwd=Path(__file__).parents[1], check=False)
     check("playground: it needs nothing but NumPy", needs.stdout.strip() == "[]")
@@ -81,9 +98,12 @@ def check_playground(check: Callable[[str, bool], None]) -> None:
         real, command.TRIED = command.TRIED, Path(folder) / "tried.json"
         try:
             mine = Path(folder) / "mine.py"
-            mine.write_text((command.RULES / "buy_everything.py").read_text(encoding="utf-8"), encoding="utf-8")
+            example = (command.RULES / "buy_everything.py").read_text(encoding="utf-8")
+            mine.write_text(example, encoding="utf-8")
+            _said(str(mine))  # an example does not count
+            mine.write_text(example.replace("> 15", "> 25"), encoding="utf-8")
             first, again = _said(str(mine)), _said(str(mine))
-            mine.write_text(mine.read_text(encoding="utf-8").replace("15", "20", 1).replace("> 15", "> 20"), encoding="utf-8")
+            mine.write_text(example.replace("> 15", "> 20"), encoding="utf-8")
             second = _said(str(mine))
             mine.write_text("def rule(coin):\n    return coin.nothing\n", encoding="utf-8")
             broken = _said(str(mine))
