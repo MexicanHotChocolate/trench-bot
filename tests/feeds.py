@@ -54,13 +54,15 @@ async def _survives(make: Callable[[str], Any], good: str, heard: Callable[[], b
             server.close()
             await real_sleep(0.02)
         server = await serve(rubbish, "127.0.0.1", port)  # ...then somebody does, but talks rubbish
-        for _ in range(60):
+        for _ in range(500):  # Windows takes two seconds to notice that nobody listens on a port, and a busy one longer
             await real_sleep(0.05)
             if heard() or running.done():
                 break
         alive = not running.done()
         if not alive:
             print("   the feed stopped:", repr(running.exception()))
+        elif not heard():
+            print("   the feed runs, but has not heard anything after", connections, "connections")
         running.cancel()
         await asyncio.gather(running, return_exceptions=True)
         server.close()
@@ -122,7 +124,7 @@ def check_feeds(check: Callable[[str, bool], None], trade_logs: list[str]) -> No
                 feed = HeliusStream(f"ws://127.0.0.1:{listening.sockets[0].getsockname()[1]}", Budget(), name="test", on_curve=nothing, on_trades=traded, on_slot=slot)
                 await feed.watch_logs(Pubkey.new_unique(), Pubkey.new_unique())
                 running = asyncio.create_task(feed.run())
-                for _ in range(80):
+                for _ in range(500):
                     await asyncio.sleep(0.05)
                     if len(trades) >= 2:
                         break

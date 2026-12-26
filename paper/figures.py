@@ -11,8 +11,8 @@ from typing import Any
 import numpy as np
 
 HERE = Path(__file__).parent
-INK, SOFT, GRID, RADAR, OTHER = "#14161a", "#5d636d", "#dfe2e6", "#d62f1c", "#2a5fb8"
-FONT = 'font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif"'
+INK, SOFT, GRID, RADAR, OTHER, PALE = "#111", "#333", "#dcdcdc", "#a32020", "#27507f", "#8a8a8a"
+FONT = 'font-family="Palatino Linotype,Palatino,Book Antiqua,serif"'
 
 
 def result(name: str) -> Any:
@@ -49,14 +49,17 @@ class Plot:
         self.parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(0.5, width):.1f}" height="{height:.1f}" rx="2" fill="{colour}"/>')
 
     def grid_y(self, values: Sequence[float], label: Callable[[float], str], title: str = "") -> None:
+        self.line([(self.x0, self.y1), (self.x0, self.y0)], INK, 0.8)
         for v in values:
-            self.line([(self.x0, self.py(v)), (self.x1, self.py(v))], GRID, 1)
+            self.line([(self.x0, self.py(v)), (self.x0 + 4, self.py(v))], INK, 0.8)
             self.text(self.x0 - 7, self.py(v) + 4, label(v), colour=SOFT, anchor="end")
         if title:
             self.text(13, (self.y0 + self.y1) / 2, title, colour=SOFT, anchor="middle", turn=True)
 
     def ticks_x(self, values: Sequence[float], label: Callable[[float], str], title: str = "") -> None:
+        self.line([(self.x0, self.y0), (self.x1, self.y0)], INK, 0.8)
         for v in values:
+            self.line([(self.px(v), self.y0), (self.px(v), self.y0 - 4)], INK, 0.8)
             self.text(self.px(v), self.y0 + 17, label(v), colour=SOFT, anchor="middle")
         if title:
             self.text((self.x0 + self.x1) / 2, self.h - 6, title, colour=SOFT, anchor="middle")
@@ -72,9 +75,10 @@ def short(n: float) -> str:
 def scores() -> str:
     """The radar next to simpler methods at five moments, with ranges from drawing whole groups again."""
     rows, ranges = result("test")["rows"], result("strangers")["rows"]
-    kinds = (("creator", "creator's purchase alone", "#8d949e"), ("boosting", "boosted trees", OTHER), ("radar", "radar", RADAR))
+    kinds = (("creator", "creator's purchase alone", PALE), ("boosting", "boosted trees", OTHER), ("radar", "radar", RADAR))
     p = Plot(700, 262, (0, len(rows)), (0.76, 1.0), right=10, bottom=58)
     p.grid_y([0.8, 0.85, 0.9, 0.95, 1.0], lambda v: f"{v:.2f}", "score on newer coins")
+    p.line([(p.x0, p.y0), (p.x1, p.y0)], INK, 0.8)
     for i, (r, q) in enumerate(zip(rows, ranges, strict=True)):
         for dx, (key, _, colour) in zip((-36, 0, 36), kinds, strict=True):
             x, y = p.px(i + 0.5) + dx, p.py(r[key])
@@ -173,18 +177,14 @@ def promise() -> str:
     p.grid_y([0, 0.1, 0.2, 0.3, 0.4], lambda v: f"{v:.0%}", "false alarms, whole life")
     p.ticks_x([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "promised at most")
     p.line([(p.px(0), p.py(0)), (p.px(0.2), p.py(0.2))], INK, 1.5, "4 4")
-    for start, end, colour, words, up in (("evening", "morning", RADAR, "set in the evening, used in the morning", -12), ("morning", "evening", OTHER, "set in the morning, used in the evening", 0),
-                                          ("first half of the morning", "second half of the morning", "#8d949e", "half an hour later", 0)):
+    for k, (start, end, colour, words) in enumerate((("evening", "morning", RADAR, "set in the evening, used in the morning"), ("first half of the morning", "second half of the morning", PALE, "used half an hour later"),
+                                                     ("morning", "evening", OTHER, "set in the morning, used in the evening"))):
         rows = [r for r in d["shift"] if r["from"] == start and r["to"] == end]
         p.line([(p.px(r["promise"]), p.py(min(0.4, r["false_alarms"]))) for r in rows], colour)
         for r in rows:
             p.dot(p.px(r["promise"]), p.py(min(0.4, r["false_alarms"])), colour, 4)
-        if up:
-            p.text(p.px(0.2) + 4, p.py(min(0.4, rows[-1]["false_alarms"])) + up, words, size=10.5, anchor="end")
-        elif start == "morning":
-            p.text(p.px(0.2) + 4, p.py(0.017), words, size=10.5, anchor="end")
-        else:
-            p.text(p.px(0.1) - 4, p.py(rows[3]["false_alarms"]) - 4, words, size=10.5, anchor="end")
+        p.line([(p.x0 + 12, p.y1 + 6 + 16 * k), (p.x0 + 30, p.y1 + 6 + 16 * k)], colour)
+        p.text(p.x0 + 36, p.y1 + 10 + 16 * k, words, size=11)
     q = Plot(340, 280, (0, 0.21), (0, 1.0), left=52)
     q.grid_y([0, 0.25, 0.5, 0.75, 1.0], lambda v: f"{v:.0%}", "crashes with an alarm")
     q.ticks_x([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "promised at most")
@@ -201,14 +201,15 @@ def shared() -> str:
     crash, normal = d["shared_by_age"][:7], d["ordinary"]["shared_by_age"][:7]
     p = Plot(700, 230, (0, len(crash)), (0, 0.2), left=62, right=10, bottom=58)
     p.grid_y([0, 0.05, 0.1, 0.15, 0.2], lambda v: f"{v:.0%}", "wallets in common")
+    p.line([(p.x0, p.y0), (p.x1, p.y0)], INK, 0.8)
     for i, (a, b) in enumerate(zip(crash, normal, strict=True)):
-        for dx, r, colour in ((-19, a, RADAR), (19, b, "#a9afb8")):
+        for dx, r, colour in ((-19, a, RADAR), (19, b, "#b4b4b4")):
             x, share = p.px(i + 0.5) + dx, r["shared"]
             p.bar(x - 17, p.py(share), 34, max(1.5, p.y0 - p.py(share)), colour)
             p.text(x, p.py(share) - 5, f"{share:.0%}" if share >= 0.01 else f"{share:.1%}" if share >= 0.0005 else "0%", size=11, anchor="middle")
         p.text(p.px(i + 0.5), p.y0 + 17, f"{a['minutes'][0]} to {a['minutes'][1]}", colour=SOFT, anchor="middle")
     p.text(p.x0 + 4, p.h - 6, "minutes between two coins", colour=SOFT)
-    for k, (colour, words) in enumerate(((RADAR, "two crashes"), ("#a9afb8", "two ordinary coins with 60 wallets or more"))):
+    for k, (colour, words) in enumerate(((RADAR, "two crashes"), ("#b4b4b4", "two ordinary coins with 60 wallets or more"))):
         p.bar(p.x0 + 220 + k * 120, p.h - 16, 12, 12, colour)
         p.text(p.x0 + 238 + k * 120, p.h - 6, words)
     return p.svg()
@@ -268,7 +269,7 @@ def strangers() -> str:
     """Rows of the table with whole groups drawn again."""
     out = []
     for r in result("strangers")["rows"]:
-        span = lambda v, plus="": f"{v[0]:{plus}.3f} to {v[1]:{plus}.3f}"  # noqa: E731
+        span = lambda v, plus="": f"{v[0]:{plus}.3f} to {v[1]:{plus}.3f}".replace("-", "\u2212")  # noqa: E731
         out.append(f"<tr><td>{r['moment']}</td><td>{r['groups']}</td><td>{r['score']['radar']:.3f}</td><td>{span(r['range']['radar'])}</td><td>{span(r['lead_range']['boosting'], '+')}</td>"
                    f"<td>{span(r['lead_range']['creator'], '+')}</td></tr>")
     return "".join(out)
@@ -285,47 +286,50 @@ def steady() -> str:
 
 
 def around() -> str:
-    """The price around a purchase by a known trader, and around similar purchases by unknown ones."""
+    """The price around a purchase by a known trader, and around similar purchases by other ones."""
     d = result("race")["path"]
     t = [b * 0.216 for b in d["blocks"]]
-    p = Plot(700, 300, (-5.5, 5.5), (-15, 25), left=56)
-    p.grid_y([-10, 0, 10, 20], lambda v: f"{v:+.0f}%" if v else "0%", "price")
-    p.ticks_x([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5], lambda v: f"{v:+.0f} s" if v else "purchase")
-    p.line([(p.px(0), p.y0), (p.px(0), p.y1)], SOFT, 1, "3 4")
-    edge = [(p.px(a), p.py(min(25, b))) for a, b in zip(t, d["high"], strict=True)] + [(p.px(a), p.py(max(-15, b))) for a, b in zip(t[::-1], d["low"][::-1], strict=True)]
-    p.parts.append(f'<path d="M{" L".join(f"{x:.1f} {y:.1f}" for x, y in edge)}Z" fill="{RADAR}" opacity="0.13"/>')
-    p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["others"], strict=True)], "#8d949e", 2)
-    p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["known"], strict=True)], RADAR, 2.4)
-    p.text(p.px(2.1), p.py(d["known"][35]) - 26, "known traders", colour=INK, size=12.5, weight=600)
-    p.text(p.px(0.7), p.py(d["others"][35]) + 24, "unknown traders, similar purchases", colour=SOFT, size=12.5)
+    p = Plot(700, 236, (-5.5, 5.5), (-16, 24), left=56, bottom=42)
+    p.grid_y([-10, 0, 10, 20], lambda v: f"{v:+.0f}".replace("-", "\u2212").replace("+0", "0"), "price change (%)")
+    p.ticks_x(range(-5, 6), lambda v: f"{v:.0f}".replace("-", "\u2212"), "seconds from the purchase")
+    edge = [(p.px(a), p.py(min(24, b))) for a, b in zip(t, d["high"], strict=True)] + [(p.px(a), p.py(max(-16, b))) for a, b in zip(t[::-1], d["low"][::-1], strict=True)]
+    p.parts.append(f'<path d="M{" L".join(f"{x:.1f} {y:.1f}" for x, y in edge)}Z" fill="{INK}" opacity="0.10"/>')
+    p.line([(p.x0, p.py(0)), (p.x1, p.py(0))], SOFT, 0.6, "2 3")
+    p.line([(p.px(0), p.y0), (p.px(0), p.y1)], SOFT, 0.6, "2 3")
+    p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["others"], strict=True)], INK, 1.3, "5 3")
+    p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["known"], strict=True)], INK, 1.8)
+    for k, (dash, words) in enumerate((("", "known traders"), ("5 3", "matched purchases by others"))):
+        p.line([(p.x0 + 18, p.y1 + 12 + 18 * k), (p.x0 + 46, p.y1 + 12 + 18 * k)], INK, 1.3 if dash else 1.8, dash)
+        p.text(p.x0 + 53, p.y1 + 16 + 18 * k, words)
     return p.svg()
 
 
 def line_up() -> str:
-    """What each place in the line pays, and what it pays to be early or late."""
+    """What each position behind the trader returns, and an order at another time."""
     d = result("race")
-    p = Plot(340, 290, (0.5, 7.5), (-8, 17), left=50)
-    p.grid_y([-5, 0, 5, 10, 15], lambda v: f"{v:+.0f}%" if v else "0%", "result of a trade")
-    p.ticks_x(range(1, 8), lambda v: f"{v:.0f}", "place behind the trader")
-    for r in d["places"]:
-        colour, x = (RADAR if r["range"][0] > 0 else "#8d949e"), p.px(r["place"])
-        p.line([(x, p.py(r["range"][0])), (x, p.py(min(17, r["range"][1])))], colour, 2)
-        p.dot(x, p.py(r["mean"]), colour, 5)
-        p.text(x + 8, p.py(r["mean"]) - 7, f"{r['mean']:+.1f}", size=11)
-    q = Plot(340, 290, (-5.8, 5.8), (-8, 33), left=50)
-    q.grid_y([-5, 0, 10, 20, 30], lambda v: f"{v:+.0f}%" if v else "0%")
-    q.ticks_x([-5, -2.5, 0, 2.5, 5], lambda v: f"{v:+.1f} s" if v else "purchase", "when we buy")
-    q.line([(q.px(0), q.y0), (q.px(0), q.y1)], SOFT, 1, "3 4")
-    points = [(-r["blocks"] * 0.216, r) for r in d["early"]] + [(r["blocks"] * 0.216, r) for r in d["late"]]
-    q.line([(q.px(x), q.py(r["mean"])) for x, r in points], INK, 1.2)
-    for x, r in points:
-        colour = RADAR if r["range"][0] > 0 else "#8d949e"
-        q.line([(q.px(x), q.py(r["range"][0])), (q.px(x), q.py(min(33, r["range"][1])))], colour, 2)
-        q.dot(q.px(x), q.py(r["mean"]), colour, 4.5)
+    p = Plot(340, 236, (0.4, 7.6), (-8, 17), left=50, bottom=42)
+    p.grid_y([-5, 0, 5, 10, 15], lambda v: f"{v:+.0f}".replace("-", "\u2212").replace("+0", "0"), "mean return (%)")
+    p.ticks_x(range(1, 8), lambda v: f"{v:.0f}", "position behind the trader")
+    q = Plot(340, 236, (-5.8, 5.8), (-8, 34), left=50, bottom=42)
+    q.grid_y([0, 10, 20, 30], lambda v: f"{v:+.0f}".replace("+0", "0"))
+    q.ticks_x(range(-5, 6), lambda v: f"{v:.0f}".replace("-", "\u2212"), "seconds from the trader's purchase")
+    times = [(-r["blocks"] * 0.216, r) for r in d["early"]] + [(r["blocks"] * 0.216, r) for r in d["late"]]
+    for plot, points in ((p, [(r["place"], r) for r in d["places"]]), (q, times)):
+        plot.line([(plot.x0, plot.py(0)), (plot.x1, plot.py(0))], SOFT, 0.6, "2 3")
+        for x, r in points:
+            plot.line([(plot.px(x), plot.py(v)) for v in r["range"]], INK, 1)
+            plot.dot(plot.px(x), plot.py(r["mean"]), INK, 3.8, None if r["range"][0] > 0 else "#fff")
     return p.svg() + q.svg()
 
 
-FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers, "steady": steady, "around": around, "line": line_up}
+def positions() -> str:
+    """Rows of the table with the return of every position."""
+    minus = lambda v: f"{v:.1f}".replace("-", "\u2212")  # noqa: E731
+    return "".join(f"<tr><td>{r['place']}</td><td>{r['n']}</td><td>{minus(r['mean'])}</td><td>{minus(r['range'][0])} to {minus(r['range'][1])}</td><td>{minus(r['median'])}</td><td>{r['paid_off']:.0%}</td></tr>"
+                   for r in result("race")["places"])
+
+
+FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers, "steady": steady, "around": around, "line": line_up, "positions": positions}
 
 if __name__ == "__main__":
     for name, draw in FIGURES.items():

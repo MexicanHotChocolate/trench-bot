@@ -1,6 +1,6 @@
 # Two papers
 
-[First in line](first_in_line.pdf): what a place behind a famous trader is worth, in three pages. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
+[First in line](first_in_line.pdf): what a place in the queue behind a famous trader is worth. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
 
 ## A crowd of one
 

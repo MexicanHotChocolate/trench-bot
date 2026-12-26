@@ -40,6 +40,13 @@ def fill(html: str) -> str:
     return re.sub(r"\{\{(.+?)\}\}", value, html)
 
 
+def typeset(html: str) -> str:
+    """Curly quotes and apostrophes in the text, but not in tags, styles or code."""
+    parts = re.split(r"(<style>.*?</style>|<svg.*?</svg>|<code>.*?</code>|<[^>]+>)", html, flags=re.S)
+    parts[::2] = [re.sub(r"'", "\u2019", re.sub(r'"([^"]+)"', "\u201c\\1\u201d", text)) for text in parts[::2]]
+    return "".join(parts)
+
+
 def page(name: str = "paper.html") -> str:
     html = (HERE / name).read_text(encoding="utf-8")
     if "<!--STYLE-->" in html:  # both papers look the same
@@ -49,6 +56,7 @@ def page(name: str = "paper.html") -> str:
         mark = f"<!--{figure}-->"
         if mark in html:
             html = html.replace(mark, draw(), 1)
+    html = typeset(html)
     left = re.findall(r"<!--\w+-->|\{\{", html)
     assert not left, f"{name} has places nobody filled: {left}"
     return html
