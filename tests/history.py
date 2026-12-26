@@ -12,7 +12,8 @@ from typing import Any
 from solders.pubkey import Pubkey
 
 import tools.chain_history as history
-from chain.constants import WSOL_MINT
+import tools.graduate as graduate
+from chain.constants import WSOL_MINT, bonding_curve_pda
 from chain.pump_amm import canonical_pool
 from tools.after_report import pools
 
@@ -69,6 +70,26 @@ def check_history(check: Callable[[str, bool], None]) -> None:
     before = len(chain.asked)
     tiny = history.follow(chain.ask, clock, (t0, f"{small}@{t0}"))
     check("history: a pool that is not normal costs one request, and other transactions are no graduations", len(tiny["looks"]) == 1 and len(chain.asked) == before + 1 and history.follow(chain.ask, clock, (t0, f"other@{t0}")) is None)
+
+    curve = str(bonding_curve_pda(Pubkey.from_string(dies)))
+
+    def alone(method: str, questions: list[list[Any]]) -> list[Any]:
+        """What one coin needs on top: the last transactions of its curve, and a block from later (the first two slots have none)."""
+        if not questions:
+            return []
+        q = questions[0]
+        if q[0] == curve:
+            return [[{"signature": f"other@{t0 + 9}", "blockTime": t0 + 9, "err": None}, {"signature": f"{dies}@{t0 + 5}", "blockTime": t0 + 5, "err": None}, {"signature": f"bad@{t0}", "blockTime": t0, "err": {"x": 1}}]]
+        if method == "getBlock":
+            return [{"signatures": [f"block@{t0 + 1025}"]} if q[0] % 3 == 0 else None]
+        if q[0] == history.GRADUATIONS:
+            return [[{"signature": m[1].lstrip("!"), "blockTime": m[0], "err": m[1].startswith("!") or None} for m in reversed(clock) if m[0] > t0 + 5]]
+        return chain.ask(method, questions)
+
+    start, tx = graduate.graduation(alone, dies)
+    text = graduate.words(history.follow(alone, graduate.clock_after(alone, start, 3000), start, tx))
+    check("history: one coin can be looked up by its address, and the text says when it was emptied",
+          start == (t0 + 5, f"{dies}@{t0 + 5}") and "with 90 SOL" in text and "emptied at minute 7" in text and "-100%" in text and "not emptied" in graduate.words(good) and "no normal pool" in graduate.words(tiny))
 
     listed = [{"signature": f"g@{t0 - k}", "blockTime": t0 - k, "err": {"x": 1} if k % 5 == 0 else None} for k in range(2500)]
 
