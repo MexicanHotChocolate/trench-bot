@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>First in Line: The Value of Queue Position<br>in Memecoin Copy Trading</h1>
-<p class="who">MexicanHotChocolate<br>December 2026</p>
+<p class="who">Sonny Rosas<br><small>github.com/MexicanHotChocolate</small><br>December 2026</p>
 
 <div class="abstract">
 <p>Copy trading bots watch famous traders and buy whatever they buy, a fraction of a second later. I wanted to know what that is actually worth. On pump.fun the price follows a fixed formula, which means I can put one extra order at any place in line and calculate exactly what it would have made. I did this for {{r.race["purchases"]}} purchases by {{r.race["traders"]}} known traders. Buying 0.1 SOL right behind the trader and selling two blocks (0.4&nbsp;s) later makes {{r.race["places"][0]["mean"]|+.1f}}% after fees (95% interval {{r.race["places"][0]["range"][0]|.1f}}% to {{r.race["places"][0]["range"][1]|.1f}}%). Second place makes {{r.race["places"][1]["mean"]|+.1f}}%, third place {{r.race["places"][2]["mean"]|+.1f}}%, and an order that is one block late {{r.race["late"][1]["mean"]|+.1f}}%. Being there two blocks <i>before</i> the trader would have made {{r.race["early"][-1]["mean"]|+.1f}}%. When I pick the traders without a leaderboard and test them on later data, first place makes {{r.race["followed"]["mean"]|+.1f}}% ({{r.race["followed"]["range"][0]|.1f}}% to {{r.race["followed"]["range"][1]|.1f}}%). I also trained a model to predict these purchases. It does better than guessing (AUC {{r.ahead["score"]|.2f}}), but it only had {{r.ahead["learned"]}} examples to learn from and is not close to being useful yet. I can't see what the bots pay for their place in line, so all of these returns are upper limits.</p>
