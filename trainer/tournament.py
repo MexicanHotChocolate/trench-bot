@@ -69,8 +69,9 @@ def _utc_date(ts: float | None = None) -> str:
     return datetime.fromtimestamp(time.time() if ts is None else ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
-# Raw trades and thoughts are up to 1 GB a day and thrown away after a few days anyway. Seven copies of them would fill the disk
-NOT_KEPT = ("trades", "decisions")
+# Raw trades and thoughts are up to 1 GB a day and thrown away after a few days anyway, and the pools of graduates are 40,000 looks a day. Seven
+# copies of them would fill the disk
+NOT_KEPT = ("trades", "decisions", "grad_samples")
 
 
 def _copy_database(source: Path, target: Path) -> None:
