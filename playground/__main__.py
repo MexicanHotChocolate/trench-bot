@@ -43,14 +43,17 @@ def load(path: Path) -> Rule:
 
 
 def remember(path: Path) -> int:
-    """How many different rules have been tried on the newer coins, this one included. A changed rule is a new one."""
+    """How many different rules have been tried on the newer coins, this one included. A changed rule is a new one, and the examples don't count."""
+    def marked(file: Path) -> str:
+        return hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:16]
+
     tried = json.loads(TRIED.read_text(encoding="utf-8")) if TRIED.exists() else []
-    mark = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:16]
-    if mark not in tried:
+    mark = marked(path)
+    if mark not in tried and mark not in map(marked, RULES.glob("*.py")):
         tried.append(mark)
         TRIED.parent.mkdir(exist_ok=True)
         TRIED.write_text(json.dumps(tried), encoding="utf-8")
-    return len(tried)
+    return max(1, len(tried))
 
 
 def verdict(s: Score, tried: int) -> str:
