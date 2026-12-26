@@ -951,7 +951,6 @@ def main() -> int:
     check("Thinking-view explanations match entries with quiet hours (1200 random times)", mismatches == 0)
     check("the replay's quiet hours match live: 07-11 UTC masked, the rest not",
           list(rp.quiet_mask(np.array([day0 + h * 3600 + 5 for h in range(24)]), 7, 4)) == [7 <= h < 11 for h in range(24)])
-    from types import SimpleNamespace
 
     from execution.parity_executor import PUMP_SUPPLY, top_holder_pct
     from strategies import worst_devs as _wd
@@ -2534,6 +2533,7 @@ def main() -> int:
 
     from tests.backup import check_backup, check_long_runs
     from tests.feeds import check_feeds
+    from tests.graduates import check_graduates
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
 
@@ -2542,6 +2542,7 @@ def main() -> int:
     check_feeds(check, LAUNCH_LOGS)
     check_traders(check)
     check_ahead(check)
+    check_graduates(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")
