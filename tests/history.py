@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 from solders.pubkey import Pubkey
 
 import tools.chain_history as history
@@ -115,7 +117,68 @@ def check_history(check: Callable[[str, bool], None]) -> None:
     more = history.graduations(pages, t0 - 2400, None, marks)
     check("history: the list of graduations is read page by page, can be continued, and remembers which ones failed",
           len(marks) == 2000 and kept == [1000, 2000] and [t for t, _ in more] == [t0 - k for k in range(2500)] and marks[5][1] == f"!g@{t0 - 5}" and marks[6][1] == f"g@{t0 - 6}")
+    _july(check)
     _server(check)
+
+
+def _windows(days: history.Days) -> list[int]:
+    share = np.random.default_rng(history.SEED + 1).random((days.until - days.since) // 86400)
+    return [days.since + 86400 * k + int(86400 * x) for k, x in enumerate(share)]
+
+
+def _july(check: Callable[[str, bool], None]) -> None:
+    """The way to a day in July, and the test that is waiting there (paper/predictions_boost.md)."""
+    now, asked = 486_000_000, []
+
+    def when(slot: int) -> int:  # blocks were slower in the past, so a straight line misses
+        return int(1_600_000_000 + slot * 0.40 + 1.2e7 * (slot / now) ** 3)
+
+    def ask(method: str, questions: list[list[Any]]) -> list[Any]:
+        asked.append(method)
+        slot = questions[0][0] if questions[0] else 0
+        if method == "getSlot":
+            return [now]
+        if method == "getBlockTime":
+            return [None if slot % 5 == 0 else when(slot)]
+        return [None if slot % 3 == 0 else {"signatures": [f"s@{when(slot)}"]}]
+
+    off = [int(history.signature_at(ask, t).split("@")[1]) - t for t in (when(300_000_000), when(400_000_000), when(485_000_000))]
+    try:
+        history.signature_at(ask, when(now) + 5)
+        early = False
+    except OSError:
+        early = True
+    check("history: any past moment is found with a few small questions, and a transaction from right after it", all(0 <= x <= 660 for x in off) and len(asked) < 150 and early)
+
+    def busy(method: str, questions: list[list[Any]]) -> list[Any]:
+        """A graduation transaction every 50 seconds, and three of four fail."""
+        if method != "getSignaturesForAddress":
+            return ask(method, questions)
+        before = int(questions[0][1]["before"].rsplit("@", 1)[1])
+        first = (before - 1) // 50 * 50
+        return [[{"signature": f"g@{t}", "blockTime": t, "err": None if t // 50 % 4 == 0 else {"x": 1}} for t in range(first, first - 50 * 40, -50)]]
+
+    begin = when(420_000_000) // 86400 * 86400
+    week = history.Days(begin, begin + 7 * 86400, 60, 20.0, Path(), Path())
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        store = Path(folder) / "days.json"
+        clock, drawn = history.windows(busy, week, store)
+        same_again = history.windows(lambda *_a: [][0], week, store) == (clock, drawn)  # nothing is asked twice
+    begins = _windows(week)
+    inside = lambda t: any(b <= t < b + history.WINDOW_S for b in begins)  # noqa: E731
+    check("history: from every July day an hour and a half is drawn, with every graduation in it and a clock that goes on after it",
+          same_again and len(begins) == 7 and all(begin + 86400 * k <= b < begin + 86400 * (k + 1) for k, b in enumerate(begins)) and all(inside(t) for t, _ in drawn)
+          and [t for t, _ in drawn] == [t for b in begins for t in range(b, b + history.WINDOW_S) if t % 200 == 0] and all(any(b + history.WINDOW_S + 900 <= t for t, _ in clock if t < b + 86400) for b in begins))
+
+    coin = lambda gone, until=15.0: {"gone": gone, "until": until}  # noqa: E731
+    before = [coin(0.5)] * 3 + [coin(2.0)] * 9 + [coin(None)] * 48 + [coin(None, 3.0)] * 5
+    after = [coin(3.0)] + [coin(7.0)] * 20 + [coin(None)] * 39
+    says, same = history.boost_test(before, after), history.boost_test(after, after)
+    check("history: the July test counts what the rules say, and knows a clear difference from none",
+          history.waited(before) == (9, 57) and history.waited(after) == (1, 60) and abs(history.by_luck(9, 60, 1, 60) - 0.0079) < 0.0005 and "came true" in says and "failed" in same)
+    held = {n: (time.strftime("%m-%d", time.gmtime(d.since)), time.strftime("%m-%d", time.gmtime(d.until - 1)), d.coins, d.limit_mb) for n, d in history.TESTS.items()}
+    check("history: the days, the number of coins and the data limits are the ones in the rules",
+          held == {"december": ("12-12", "12-22", 200, 30.0), "before": ("07-07", "07-19", 60, 20.0), "after": ("07-23", "08-04", 60, 20.0)})
 
 
 def _server(check: Callable[[str, bool], None]) -> None:

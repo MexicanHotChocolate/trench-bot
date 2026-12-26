@@ -1,8 +1,11 @@
-"""Reads what happened to coins after they graduated, on any past day, from the free public Solana server.  python -m tools.chain_history [SIGNATURE]
+"""Reads what happened to coins after they graduated, on any past day, from the free public Solana server.  python -m tools.chain_history december|before|after
 
-The rules are in paper/predictions_history.md: random graduates of December 12 to 22, 2026, looked at about every 30 seconds for 15 minutes. It stops at
-30 MB and goes on where it was when it is started again. SIGNATURE is any transaction from after those days, so that it does not have to page back from
-today. Nothing here trades, and no key is needed.
+december: random graduates of December 12 to 22, 2026, looked at about every 30 seconds for 15 minutes (paper/predictions_history.md, done).
+before, after: the same for July, before and after pump.fun began to buy every graduate (paper/predictions_boost.md). Once both are there it prints the test.
+In July nine of ten graduation transactions failed, and a list of all of them would cost 16 of the 20 MB. So it takes an hour and a half from every day,
+beginning at a random moment, and draws from the graduations in there. Every graduation still has the same chance.
+
+It stops at the data limit of its test and goes on where it was when it is started again. Nothing here trades, and no key is needed.
 
 A transaction says how much was in the pool after it, so all it needs is the last one before each moment. One request lists the last
 1,000 of a pool. For the busy ones there is a trick for the rest: "the last transaction of this pool before that signature" is one tiny request, and the
@@ -20,7 +23,9 @@ import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from math import comb
 from pathlib import Path
 from typing import Any
 
@@ -30,25 +35,51 @@ from solders.pubkey import Pubkey
 from chain.constants import WSOL_MINT
 from chain.pump_amm import canonical_pool
 from streams.graduates import GONE, GONE_WITHIN_S
-from tools.after_report import LEAST, MINUTES, NORMAL_SOL, from_file, judge, words
+from tools.after_report import (
+    LEAST,
+    MINUTES,
+    NORMAL_SOL,
+    Pool,
+    from_file,
+    judge,
+    words,
+)
 
 HOST = "api.mainnet-beta.solana.com"
 GRADUATIONS = "39azUYFWPz3VHgKCf3VChUwbpURdCHRxjWVowf5jUJjg"  # signs every graduation
 LAUNCHES = "TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM"  # in every launch: about 50 a minute
-SINCE, UNTIL = (int(datetime(2026, 12, day, tzinfo=UTC).timestamp()) for day in (12, 23))
 SEED = 26
-LIMIT_MB = 30.0
 EVERY_S = 30
 FAR_S = 45  # graduations further apart than this need launches in between
 NEAR_S = 15  # a moment is looked at if there is a signature this close to it
 A_SECOND, AT_ONCE = 0.9, 1  # questions of one kind. The free server takes 10 in 10 seconds, counts refused ones too, and refuses half of them in groups
 PAGE, PAGES = 1000, 1  # signatures of the pool itself
+WINDOW_S = 5400  # out of every day in July
 TOGETHER = 8  # coins at the same time: for old days the server needs 4 to 19 seconds per answer, but it answers many at once
 HEADERS = 900  # bytes around every answer
-HOME = Path("data/history")
-SHARED = Path("paper/graduates_history.json")
 
 Mark = tuple[int, str]  # (unix time, signature)
+
+
+def _day(month: int, day: int) -> int:
+    return int(datetime(2026, month, day, tzinfo=UTC).timestamp())
+
+
+@dataclass(frozen=True)
+class Days:
+    since: int
+    until: int
+    coins: int
+    limit_mb: float
+    home: Path  # what was read so far, not in Git
+    shared: Path
+
+
+TESTS = {
+    "december": Days(_day(12, 12), _day(12, 23), LEAST, 30.0, Path("data/history"), Path("paper/graduates_history.json")),
+    "before": Days(_day(7, 7), _day(7, 20), 60, 20.0, Path("data/history_before"), Path("paper/graduates_before.json")),
+    "after": Days(_day(7, 23), _day(8, 5), 60, 20.0, Path("data/history_after"), Path("paper/graduates_after.json")),
+}
 
 
 class Enough(Exception):
@@ -126,6 +157,45 @@ def graduations(ask: Ask, since: int, before: str | None = None, known: list[Mar
         if save:
             save(marks)
     return marks
+
+
+def signature_at(ask: Ask, when: int) -> str:
+    """A transaction from up to ten minutes after that moment. The list of graduations can begin there instead of today."""
+    def block_time(slot: int) -> tuple[int, int]:
+        for k in range(slot, slot + 20):  # not every slot has a block
+            if (t := ask("getBlockTime", [[k]])[0]) is not None:
+                return k, t
+        raise OSError(f"no block near {slot}")
+
+    high = block_time(ask("getSlot", [[]])[0] - 200)
+    low = block_time(high[0] - 200_000_000)  # about two years. The server doesn't know when the very old blocks were
+    if not low[1] < when < high[1]:
+        raise OSError("that moment is too long ago or not over yet")
+    at = high
+    for k in range(40):
+        if 0 <= at[1] - when <= 600 or high[0] - low[0] < 40:
+            break
+        share = (when + 300 - low[1]) / (high[1] - low[1]) if k % 3 else 0.5  # mostly a straight line, and every third time the middle, so it always gets there
+        at = block_time(min(high[0] - 1, max(low[0] + 1, low[0] + round(share * (high[0] - low[0])))))
+        low, high = (at, high) if at[1] < when else (low, at)
+    for k in range(high[0] if at[1] < when else at[0], high[0] + 100):
+        block = ask("getBlock", [[k, {"transactionDetails": "signatures", "rewards": False, "maxSupportedTransactionVersion": 1}]])[0]
+        if block and block.get("signatures"):
+            return block["signatures"][0]
+    raise OSError("no block with transactions")
+
+
+def windows(ask: Ask, days: Days, store: Path) -> tuple[list[Mark], list[Mark]]:
+    """(the clock, the graduations to draw from): WINDOW_S out of every day, beginning at a random moment. Finished days are stored."""
+    done = json.loads(store.read_text()) if store.exists() else {}
+    begins = [day + int(x * 86400) for day, x in zip(range(days.since, days.until, 86400), np.random.default_rng(SEED + 1).random((days.until - days.since) // 86400), strict=True)]
+    for begin in begins:
+        if str(begin) not in done:
+            last = signature_at(ask, begin + WINDOW_S + 60 * MINUTES + 120)
+            done[str(begin)] = [m for m in graduations(ask, begin, last) if m[0] >= begin]
+            store.write_text(json.dumps(done))
+    clock = sorted({(t, s) for begin in begins for t, s in done[str(begin)]})
+    return clock, sorted({m for begin in begins for m in clock if begin <= m[0] < begin + WINDOW_S and not m[1].startswith("!")})
 
 
 def pool_after(tx: dict[str, Any] | None, pool: str) -> tuple[float, float] | None:
@@ -264,27 +334,67 @@ def collect(server: Server, clock: list[Mark], order: list[Mark], store: Path, w
     return coins[:wanted]
 
 
+def waited(coins: list[Pool]) -> tuple[int, int]:
+    """Of the coins that were not empty after one minute: (emptied between minute 1 and 4, all of them). A coin that was lost from sight before minute 4 doesn't count."""
+    gone = [p["gone"] for p in coins if p["gone"] is not None or p["until"] >= 4]
+    alive = [g for g in gone if g is None or g > 1]
+    return sum(g is not None and g <= 4 for g in alive), len(alive)
+
+
+def by_luck(a: int, n: int, b: int, m: int) -> float:
+    """Fisher's exact test, one-sided: how often a or more of the a + b would fall into the first group if it made no difference."""
+    return sum(comb(n, k) * comb(m, a + b - k) for k in range(a, min(n, a + b) + 1)) / comb(n + m, a + b)
+
+
+def boost_test(before: list[Pool], after: list[Pool]) -> str:
+    (a, n), (b, m) = waited(before), waited(after)
+    if not n or not m:
+        return "Not enough coins for the test."
+    p = by_luck(a, n, b, m)
+    says = "So they did get emptied earlier before pump.fun's buying: the prediction came true." if p < 0.01 else "That's no clear difference: the prediction failed."
+    return (f"Emptied between minute 1 and 4, of the coins that were not empty after one minute:\n  before July 21: {a} of {n} ({a / n:.0%})\n  after it:       {b} of {m} ({b / m:.0%})\n"
+            f"By luck that would happen in {p:.1%} of all cases (needed: below 1%). {says}")
+
+
 def main() -> int:
-    HOME.mkdir(parents=True, exist_ok=True)
-    listed, spent = HOME / "graduations.json", HOME / "bytes.txt"
-    server = Server(LIMIT_MB, int(spent.read_text()) if spent.exists() else 0)
+    if len(sys.argv) != 2 or sys.argv[1] not in TESTS:
+        print("python -m tools.chain_history december|before|after")
+        return 2
+    days = TESTS[sys.argv[1]]
+    days.home.mkdir(parents=True, exist_ok=True)
+    listed, spent = days.home / "graduations.json", days.home / "bytes.txt"
+    server = Server(days.limit_mb, int(spent.read_text()) if spent.exists() else 0)
     try:
-        known = [(t, s) for t, s in json.loads(listed.read_text())] if listed.exists() else []
-        marks = graduations(server.ask, SINCE, sys.argv[1] if len(sys.argv) > 1 else None, known, lambda m: listed.write_text(json.dumps(m)) and None)
-        clock = sorted(marks)
-        drawn = [m for m in clock if SINCE <= m[0] < UNTIL and not m[1].startswith("!")]
+        if sys.argv[1] == "december":
+            known = [(t, s) for t, s in json.loads(listed.read_text())] if listed.exists() else []
+            begin = None if known else signature_at(server.ask, days.until + 60 * MINUTES + 600)
+            clock = sorted(graduations(server.ask, days.since, begin, known, lambda m: listed.write_text(json.dumps(m)) and None))
+            drawn = [m for m in clock if days.since <= m[0] < days.until and not m[1].startswith("!")]
+        else:
+            clock, drawn = windows(server.ask, days, listed)
         order = [drawn[i] for i in np.random.default_rng(SEED).permutation(len(drawn))]
-        print(f"{len(drawn):,} graduation transactions in that time, {server.used / 1e6:.1f} MB so far")
-        coins = collect(server, clock, order, HOME / "coins.jsonl")
+        print(f"{len(drawn):,} graduations to draw from, {server.used / 1e6:.1f} MB so far", flush=True)
+        coins = collect(server, clock, order, days.home / "coins.jsonl", days.coins)
     except Enough:
         print("The data limit was reached before the list was complete.")
         return 1
+    except OSError as exc:
+        print(f"Stopped: {exc}. Start it again later, it goes on where it was.")
+        return 1
     finally:
         spent.write_text(str(server.used))
+    if len(coins) < days.coins and server.used < server.limit:
+        print(f"{len(coins)} of {days.coins} coins so far. Start it again, it goes on where it was. I don't show half a result, that would be peeking.")
+        return 1
     rows = [{"day": time.strftime("%Y-%m-%d", time.gmtime(c["start"])), "looks": [[t, round(base, 1), round(sol, 3)] for t, base, sol in c["looks"]], "radar_highest": None} for c in coins]
-    SHARED.write_text("[\n" + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n", encoding="utf-8", newline="\n")
-    found = from_file(SHARED)
-    print(words(judge(found), len(found)))
+    days.shared.write_text("[\n" + ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n", encoding="utf-8", newline="\n")
+    if sys.argv[1] == "december":
+        found = from_file(days.shared)
+        print(words(judge(found), len(found)))
+    elif all(TESTS[name].shared.exists() for name in ("before", "after")):
+        print(boost_test(from_file(TESTS["before"].shared), from_file(TESTS["after"].shared)))
+    else:
+        print(f"{len(coins)} coins are in {days.shared}. The test needs the other group too.")
     return 0
 
 
