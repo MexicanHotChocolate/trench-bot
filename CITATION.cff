@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: If you use the crash radar, the data or one of the papers, please cite it like this.
+title: "Trench Bot: early warning for coordinated memecoin crashes"
+type: software
+authors:
+  - family-names: Rosas
+    given-names: Sonny
+    alias: MexicanHotChocolate
+repository-code: https://github.com/MexicanHotChocolate/trench-bot
+license: MIT
+date-released: 2026-12-25
+references:
+  - type: report
+    title: "A Crowd of One: Coordinated Crashes on a Memecoin Launchpad"
+    authors:
+      - family-names: Rosas
+        given-names: Sonny
+    year: 2026
+  - type: report
+    title: "First in Line: The Value of Queue Position in Memecoin Copy Trading"
+    authors:
+      - family-names: Rosas
+        given-names: Sonny
+    year: 2026
