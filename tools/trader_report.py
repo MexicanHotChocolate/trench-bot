@@ -13,6 +13,7 @@ import sqlite3
 import sys
 from pathlib import Path
 from statistics import NormalDist
+from typing import Any
 
 import numpy as np
 from solders.pubkey import Pubkey
@@ -35,8 +36,8 @@ def from_book(path: Path) -> Pages:
     return pages
 
 
-def from_recordings(folder: Path) -> Pages:
-    """Every trade once, coin by coin in the order of the chain. Only coins with the normal curve, like the bot."""
+def trades_of(folder: Path) -> list[dict[str, Any]]:
+    """The recordings: every trade once, coin by coin in the order of the chain. Only coins with the normal curve, like the bot."""
     rows: list[tuple] = []
     for path in sorted(folder.glob("*.sqlite3")):
         db = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
@@ -47,18 +48,24 @@ def from_recordings(folder: Path) -> Pages:
     for r in rows:
         if abs(r[6] * r[7] / CURVE - 1) < 0.005:
             coins.setdefault(r[0], {}).setdefault((r[1], r[2], r[6], r[7]), r)  # recordings overlap
-    pages: Pages = {}
-    in_order, teams = [sorted(trades.values(), key=lambda r: r[1]) for trades in coins.values()], Teams()
-    for t in in_order:
-        teams.add([r[1] for r in t], [r[2] for r in t], [bool(r[3]) for r in t])
-    for t in in_order:
+    out = []
+    for trades in coins.values():
+        t = sorted(trades.values(), key=lambda r: r[1])
+        columns = {name: np.array([r[k] for r in t], kind) for name, k, kind in (("slot", 1, np.int64), ("buy", 3, bool), ("sol", 4, float), ("tok", 5, float), ("vs", 6, float), ("vt", 7, float))}
+        out.append({**columns, "who": [r[2] for r in t], "ts": t[0][8]})
+    return out
+
+
+def from_recordings(folder: Path) -> Pages:
+    coins, teams, pages = trades_of(folder), Teams(), {}
+    for c in coins:
+        teams.add(c["slot"].tolist(), c["who"], c["buy"].tolist())
+    for c in coins:
         numbers: dict[str, int] = {}
-        who = np.array([numbers.setdefault(r[2], len(numbers)) for r in t])
-        slot, buy, sol, tok, vs, vt = (np.array([r[k] for r in t], kind) for k, kind in ((1, np.int64), (3, bool), (4, float), (5, float), (6, float), (7, float)))
-        names, day = list(numbers), t[0][8] // 86400
-        for v in visits(slot, who, buy, sol, tok, vs, vt, teams=lambda a, b, n=names: teams.same(n[a], n[b])):
+        who = np.array([numbers.setdefault(w, len(numbers)) for w in c["who"]])
+        names, page = list(numbers), pages.setdefault(c["ts"] // 86400, {})
+        for v in visits(c["slot"], who, c["buy"], c["sol"], c["tok"], c["vs"], c["vt"], teams=lambda a, b, n=names: teams.same(n[a], n[b])):
             if not v["creator"]:
-                page = pages.setdefault(day, {})
                 page[names[v["who"]]] = page.get(names[v["who"]], 0.0) + np.array(entry(v), float)
     return pages
 

@@ -84,6 +84,16 @@ def check_traders(check: Callable[[str, bool], None]) -> None:
           np.allclose(raced["good"], [place(x_behind), place(x_soon)]) and raced["good"][0] > 0 > raced["good"][1] and in_one["good"] == [] and raced["creator"] == []
           and teams.same("a", "b") and teams.same("b", "a") and not teams.same("a", "c") and not teams.same("a", "x1"))
 
+    from paper.experiments.race import result as in_line
+
+    slot, _, bought, sol, tok, vs, _ = arrays
+    alone, pushed = in_line(vs, sol, tok, bought, 1, 1), in_line(vs, sol, tok, bought, 1, 2)
+    net = BET * 1e9 / (1 + FEE)
+    tokens = K / x_behind - K / (x_behind + net)
+    x = x_behind + net + sol[2]  # "fan" buys for 3 SOL behind us, on the curve that we have moved
+    check("first in line: whoever buys behind us trades on the curve we have moved, and without them only the fees are lost",
+          np.isclose(alone, 100 * ((BET / (1 + FEE) * (1 - FEE) - TX) / (BET + TX) - 1)) and np.isclose(pushed, 100 * (((x - K / (K / x + tokens)) * (1 - FEE) / 1e9 - TX) / (BET + TX) - 1)))
+
     ids = {n: bytes([k + 1]) * 32 for k, n in enumerate(names)}
     watch = Watch(ids["creator"], 99)
     for slot, who, buy, sol, tok, x, _ in c.rows:

@@ -284,7 +284,48 @@ def steady() -> str:
     return "".join(out)
 
 
-FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers, "steady": steady}
+def around() -> str:
+    """The price around a purchase by a known trader, and around similar purchases by unknown ones."""
+    d = result("race")["path"]
+    t = [b * 0.216 for b in d["blocks"]]
+    p = Plot(700, 300, (-5.5, 5.5), (-15, 25), left=56)
+    p.grid_y([-10, 0, 10, 20], lambda v: f"{v:+.0f}%" if v else "0%", "price")
+    p.ticks_x([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5], lambda v: f"{v:+.0f} s" if v else "purchase")
+    p.line([(p.px(0), p.y0), (p.px(0), p.y1)], SOFT, 1, "3 4")
+    edge = [(p.px(a), p.py(min(25, b))) for a, b in zip(t, d["high"], strict=True)] + [(p.px(a), p.py(max(-15, b))) for a, b in zip(t[::-1], d["low"][::-1], strict=True)]
+    p.parts.append(f'<path d="M{" L".join(f"{x:.1f} {y:.1f}" for x, y in edge)}Z" fill="{RADAR}" opacity="0.13"/>')
+    p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["others"], strict=True)], "#8d949e", 2)
+    p.line([(p.px(a), p.py(b)) for a, b in zip(t, d["known"], strict=True)], RADAR, 2.4)
+    p.text(p.px(2.1), p.py(d["known"][35]) - 26, "known traders", colour=INK, size=12.5, weight=600)
+    p.text(p.px(0.7), p.py(d["others"][35]) + 24, "unknown traders, similar purchases", colour=SOFT, size=12.5)
+    return p.svg()
+
+
+def line_up() -> str:
+    """What each place in the line pays, and what it pays to be early or late."""
+    d = result("race")
+    p = Plot(340, 290, (0.5, 7.5), (-8, 17), left=50)
+    p.grid_y([-5, 0, 5, 10, 15], lambda v: f"{v:+.0f}%" if v else "0%", "result of a trade")
+    p.ticks_x(range(1, 8), lambda v: f"{v:.0f}", "place behind the trader")
+    for r in d["places"]:
+        colour, x = (RADAR if r["range"][0] > 0 else "#8d949e"), p.px(r["place"])
+        p.line([(x, p.py(r["range"][0])), (x, p.py(min(17, r["range"][1])))], colour, 2)
+        p.dot(x, p.py(r["mean"]), colour, 5)
+        p.text(x + 8, p.py(r["mean"]) - 7, f"{r['mean']:+.1f}", size=11)
+    q = Plot(340, 290, (-5.8, 5.8), (-8, 33), left=50)
+    q.grid_y([-5, 0, 10, 20, 30], lambda v: f"{v:+.0f}%" if v else "0%")
+    q.ticks_x([-5, -2.5, 0, 2.5, 5], lambda v: f"{v:+.1f} s" if v else "purchase", "when we buy")
+    q.line([(q.px(0), q.y0), (q.px(0), q.y1)], SOFT, 1, "3 4")
+    points = [(-r["blocks"] * 0.216, r) for r in d["early"]] + [(r["blocks"] * 0.216, r) for r in d["late"]]
+    q.line([(q.px(x), q.py(r["mean"])) for x, r in points], INK, 1.2)
+    for x, r in points:
+        colour = RADAR if r["range"][0] > 0 else "#8d949e"
+        q.line([(q.px(x), q.py(r["range"][0])), (q.px(x), q.py(min(33, r["range"][1])))], colour, 2)
+        q.dot(q.px(x), q.py(r["mean"]), colour, 4.5)
+    return p.svg() + q.svg()
+
+
+FIGURES: dict[str, Callable[[], str]] = {"scores": scores, "scaling": scaling, "probe": probe, "people": people, "shared": shared, "promise": promise, "theory": theory, "disguise": disguise, "strangers": strangers, "steady": steady, "around": around, "line": line_up}
 
 if __name__ == "__main__":
     for name, draw in FIGURES.items():

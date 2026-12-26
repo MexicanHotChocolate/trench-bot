@@ -1,4 +1,4 @@
-"""Puts the figures into the paper and prints it as a PDF.  python -m paper.build  (needs Edge or Chrome for the PDF)"""
+"""Puts the figures into both papers and prints them as PDFs.  python -m paper.build  (needs Edge or Chrome for the PDF)"""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import numpy as np
 from paper.figures import FIGURES, result
 
 HERE = Path(__file__).parent
+PAPERS = {"paper.html": "a_crowd_of_one.pdf", "race.html": "first_in_line.pdf"}
 BROWSERS = ("msedge", "chrome", "google-chrome", "chromium", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 
@@ -39,27 +40,31 @@ def fill(html: str) -> str:
     return re.sub(r"\{\{(.+?)\}\}", value, html)
 
 
-def page() -> str:
-    html = fill((HERE / "paper.html").read_text(encoding="utf-8"))
-    for name, draw in FIGURES.items():
-        mark = f"<!--{name}-->"
+def page(name: str = "paper.html") -> str:
+    html = (HERE / name).read_text(encoding="utf-8")
+    if "<!--STYLE-->" in html:  # both papers look the same
+        html = html.replace("<!--STYLE-->", re.search(r"<style>.*?</style>", (HERE / "paper.html").read_text(encoding="utf-8"), re.S).group(0))
+    html = fill(html)
+    for figure, draw in FIGURES.items():
+        mark = f"<!--{figure}-->"
         if mark in html:
             html = html.replace(mark, draw(), 1)
     left = re.findall(r"<!--\w+-->|\{\{", html)
-    assert not left, f"the paper has places nobody filled: {left}"
+    assert not left, f"{name} has places nobody filled: {left}"
     return html
 
 
 def main() -> None:
     browser = next((b for b in BROWSERS if shutil.which(b) or Path(b).is_file()), None)
     if browser is None:
-        raise SystemExit("No Edge or Chrome found, so there is nothing to print the PDF with.")
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        whole = Path(folder) / "paper.html"
-        whole.write_text(page(), encoding="utf-8")
-        subprocess.run([browser, "--headless", "--disable-gpu", f"--user-data-dir={folder}/browser", "--no-pdf-header-footer", f"--print-to-pdf={HERE / 'a_crowd_of_one.pdf'}", whole.as_uri()],
-                       check=True, capture_output=True, timeout=90)
-    print(f"paper/a_crowd_of_one.pdf, {(HERE / 'a_crowd_of_one.pdf').stat().st_size / 1000:.0f} KB")
+        raise SystemExit("No Edge or Chrome found, so there is nothing to print the PDFs with.")
+    for name, pdf in PAPERS.items():
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            whole = Path(folder) / name
+            whole.write_text(page(name), encoding="utf-8")
+            subprocess.run([browser, "--headless", "--disable-gpu", f"--user-data-dir={folder}/browser", "--no-pdf-header-footer", f"--print-to-pdf={HERE / pdf}", whole.as_uri()],
+                           check=True, capture_output=True, timeout=90)
+        print(f"paper/{pdf}, {(HERE / pdf).stat().st_size / 1000:.0f} KB")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First in line</title>
+<!--STYLE-->
+</head>
+<body>
+<h1>First in line</h1>
+<p class="sub">What a place behind a famous trader is worth, and what it takes to stand in front of them</p>
+<p class="who">MexicanHotChocolate, December 2026. Code and results: github.com/MexicanHotChocolate/trench-bot. Built with an AI assistant, see the end.</p>
+
+<div class="abstract">
+<p><b>Summary.</b> Many people copy well-known memecoin traders with bots. I played {{r.race["purchases"]}} purchases by {{r.race["traders"]}} such traders on pump.fun through again, trade by trade, with my own order in the line behind them. <b>The first place pays {{r.race["places"][0]["mean"]|+.1f}}%</b> (95% range {{r.race["places"][0]["range"][0]|+.1f}} to {{r.race["places"][0]["range"][1]|+.1f}}) if one sells 0.4 seconds later to those who came later, the second {{r.race["places"][1]["mean"]|+.1f}}%, and from the third on it's a loss. One block later, 0.2 seconds, the same trade loses {{-r.race["late"][1]["mean"]|.1f}}%. So copying is a race with one or two winners, and everybody else pays them. The money isn't in being fast after the purchase but in being there before it: 0.4 seconds early would have paid {{r.race["early"][-1]["mean"]|+.0f}}%. A first model that tries to know a purchase in advance beats guessing (score {{r.ahead["score"]|.2f}}), but isn't nearly good enough with four hours of data. Nothing here has been traded, and the costs of winning the race are not in these numbers.</p>
+</div>
+
+<h2>1. The question</h2>
+<p>Copying good traders sounds like a safe idea. Somebody is good, everything they do is public, so do the same. The usual advice is to be faster. I wanted to know what speed is worth, in the only unit that counts on a blockchain: the place in the line. A block on Solana takes about 0.2 seconds here, and nothing on the chain is finer than the order of the trades in it.</p>
+
+<h2>2. How I measured it</h2>
+<p>I recorded nearly every trade on pump.fun for about four hours on December 23 and 24, 2026. The known traders are the 50 on a public leaderboard of December 25. {{r.race["traders"]}} of them bought a coin for the first time while I was recording and were not alone in it. {{r.race["packages"]}} more purchases are left out: there, wallets that buy together coin after coin bought in the same block. They most likely belong to one person who sends all orders in one package, and nobody gets in between.</p>
+<p>pump.fun sells its coins along a fixed curve, so one can work out exactly what would have happened with one more order in the line. I put in 0.1 SOL at a certain place. Everybody behind it then trades on the curve that my order has moved, with the same SOL if they buy and the same tokens if they sell. All results include the fee of 1.25% each way and 0.0005 SOL per transaction, but no tip for the place. Ranges come from drawing whole traders again, because one trader's purchases resemble each other.</p>
+
+<h2>3. The crowd behind a famous purchase</h2>
+<figure><!--around--><figcaption><b>Figure 1.</b> The price around a purchase, 0% being the price right after it. Red: {{r.race["purchases"]}} purchases by known traders, with the 95% range. Grey: {{r.race["jump"]["others_n"]}} purchases by unknown traders for about as much money, at about the same age and point of a coin.</figcaption></figure>
+<p>Within 0.4 seconds of a purchase by a known trader the price goes up another {{r.race["jump"]["known"]|.0f}}%, against {{r.race["jump"]["others"]|.0f}}% behind similar purchases by unknown traders. {{r.race["buyers"]["known"]|.1f}} other wallets buy in that time, {{r.race["buyers"]["same_block"]|.1f}} of them still in the same block. After about a second nothing more happens. That jump is what the followers pay to each other.</p>
+
+<h2>4. What a place in the line is worth</h2>
+<figure><div class="two"><!--line--></div><figcaption><b>Figure 2.</b> A trade of 0.1 SOL with all fees. Left: bought at a certain place behind the known trader, sold 0.4 seconds after their purchase. Right: bought before or after it. Red means that the 95% range is above zero.</figcaption></figure>
+<p>The first place would have paid off in {{r.race["places"][0]["paid_off"]|.0%}} of the cases, a purchase 0.4 seconds after the trader in {{r.race["late"][2]["paid_off"]|.0%}}. The result doesn't hang on one name: without the best trader the first place still pays {{r.race["without_best"]|+.1f}}%, but only {{sum(t["mean"]>0 for t in r.race["each"])}} of the {{r.race["traders"]}} are above zero, so it matters who one follows. It also doesn't shrink with a larger bet, at least up to 2 SOL ({{r.race["bets"][-1]["mean"]|+.1f}}%).</p>
+<p>All of it together is not much. At 1 SOL a trade, somebody who always came first would have made about {{r.race["purchases"]*r.race["bets"][2]["mean"]/100|.1f}} SOL in four hours, before tips. The bots that fight for this place bid against each other, so I'd expect most of it to go to whoever sells the place. Studies of stock exchanges find the same kind of race, only many thousand times faster: a few firms win most of them, for small amounts each [1, 2].</p>
+
+<h2>5. Before instead of after</h2>
+<p>The right side of Figure 2 has a cliff in it. After the purchase every fraction of a second counts, before it hardly any: 0.4 seconds early pays {{r.race["early"][-1]["mean"]|+.0f}}% and paid off in {{r.race["early"][-1]["paid_off"]|.0%}} of the cases, 2 seconds early {{r.race["early"][1]["mean"]|+.0f}}%. Somebody who knows that a known trader is about to buy needs no fast connection at all.</p>
+<p>Nobody can see a purchase before it's made. But traders have habits, and what they look at is public. So I trained a model (boosted trees on 35 numbers about the coin at that moment) to say after every trade whether a known trader will buy within the next 5 seconds. It learned from the {{r.ahead["learned"]}} older purchases and was judged on the {{r.ahead["judged"]}} newest. It beats guessing, with a score of {{r.ahead["score"]|.2f}} (0.5 is guessing, 1 is perfect). But such moments are rare, {{r.ahead["base"]|.1%}} of all, and of the {{r.ahead["picks"][1]["trades"]}} trades it was surest about not one was right. It would have to be right about once in three. {{r.ahead["learned"]}} examples are far too few to learn a habit from. The bot now collects more, and <code>python -m tools.ahead_report</code> repeats the test on whatever it has.</p>
+
+<h2>6. What could be wrong</h2>
+<ul>
+<li><b>Few traders.</b> {{r.race["traders"]}} traders and four hours. The ranges take that into account, but not that another week could be different.</li>
+<li><b>The list came later.</b> The leaderboard is from the day after the recordings, so it favours people who did well around that time. I tried traders with many followers chosen on earlier coins only. Without packages, the first place behind them paid +0.9%, which can be luck. So this holds for famous names, not for everybody with followers.</li>
+<li><b>No tips and no failures.</b> I can't see what the others paid for their places, and an order that comes too late or fails costs money too.</li>
+<li><b>The others would react.</b> They'd buy for the same amount, I assume. A bot that sees somebody in front of it could also stay away.</li>
+<li><b>I looked for this.</b> I had tested copying until the trader sells before (it loses at every delay) and found this after that. New data has to confirm it.</li>
+</ul>
+
+<h2>7. Related work</h2>
+<p>Luo et al. [3] choose traders to copy with language models and estimate that a copier earns about 3% a trade under realistic conditions. I find less for everybody who isn't first. Bitquery reports that only 26% of the large gains it checked on pump.fun could have been copied at all, because many came from tokens that were sent, not bought (I only read a news report about it [4]). In two searches I found nobody who measured the value of each place in this line, or who tried to predict the purchase of a known trader. That doesn't mean that nobody has.</p>
+
+<h2>Reproduce it</h2>
+<p><code>python -m paper.experiments.race</code> and <code>ahead</code> make the results from recordings, and <code>python -m paper.build</code> fills them in here. The recordings and the traders' addresses are not in the repository. The bot measures the same on its own data (<code>python -m tools.trader_report</code>) and never sends a real trade. I built this with an AI assistant (Claude), which wrote most of the code and text and ran the experiments. The question came from me.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li>E. Budish, P. Cramton, J. Shim. The High-Frequency Trading Arms Race: Frequent Batch Auctions as a Market Design Response. Quarterly Journal of Economics, 2015.</li>
+<li>M. Aquilina, E. Budish, P. O'Neill. Quantifying the High-Frequency Trading "Arms Race". Quarterly Journal of Economics, 2022.</li>
+<li>Luo, Feng, Xu, Liu. Resisting Manipulative Bots in Meme Coin Copy Trading: A Multi-Agent Approach with Chain-of-Thought Reasoning. arXiv:2601.08641, 2026.</li>
+<li>Bitquery Study Reveals 74% of Pump.fun Gains Cannot Be Replicated by Copy Traders. KuCoin News, 2026.</li>
+</ol>
+</body>
+</html>

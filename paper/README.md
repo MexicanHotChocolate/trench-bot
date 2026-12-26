@@ -1,8 +1,12 @@
-# A crowd of one
+# Two papers
+
+[First in line](first_in_line.pdf): what a place behind a famous trader is worth, in three pages. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
+
+## A crowd of one
 
 [The paper](a_crowd_of_one.pdf): early warning for crashes in which hundreds of wallets are one person.
 
-`python -m paper.build` draws the figures from `results/` and prints the PDF (needs Edge or Chrome).
+`python -m paper.build` draws the figures from `results/` and prints both PDFs (needs Edge or Chrome).
 
 The experiments, run from the main folder:
 
