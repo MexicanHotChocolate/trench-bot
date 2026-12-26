@@ -708,7 +708,7 @@ def main() -> int:
 
     live_trades = _aio_train.run(_records())
     check("prove it first: a bot's record starts at its last rule change, failed orders do not count, and a small bet counts like a normal one",
-          set(live_trades) == {"Bot_01"} and [(round(n, 4), round(r, 1)) for n, r in live_trades["Bot_01"]] == [(-0.01, -10.0), (0.016, 20.0)])
+          set(live_trades) == {"Bot_01"} and [(round(n, 4), round(r, 1), closed - opened) for n, r, opened, closed in live_trades["Bot_01"]] == [(-0.01, -10.0, 60_000), (0.016, 20.0, 60_000)])
     from trainer import paper_ledger as _proofs
 
     lucky, solid = [900.0] + [-8.0] * 40, [40.0, 40.0, -30.0] * 40
@@ -2535,6 +2535,7 @@ def main() -> int:
     from tests.feeds import check_feeds
     from tests.graduates import check_graduates
     from tests.history import check_history
+    from tests.luck import check_luck
     from tests.playground import check_playground
     from tests.radar_simple import check_simple
     from tests.traders import check_ahead, check_traders
@@ -2549,6 +2550,7 @@ def main() -> int:
     check_history(check)
     check_simple(check)
     check_playground(check)
+    check_luck(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")
