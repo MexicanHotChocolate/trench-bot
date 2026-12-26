@@ -256,18 +256,18 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
   <div class="two">
     <div>
       <h2>Use it in your own code</h2>
-      <p>Give it one coin's trades since the launch. You get the chance of a crash and a score for every wallet. It runs on your computer and nothing is sent anywhere.</p>
+      <p>Give it one coin's trades since the launch. You get the chance of a crash and the wallets that are probably one person. It only needs NumPy. It runs on your computer and nothing is sent anywhere.</p>
       <p>The weights, the 2,560 recorded coins and the training code are in the same folder. The version in this page is the same model in plain JavaScript, and a test checks that both give the same answers.</p>
       <p><a href="https://github.com/MexicanHotChocolate/trench-bot">Get it on GitHub</a>, in the folder radar.</p>
     </div>
     <div class="code">
-<pre id="snippet" tabindex="0" aria-label="Python example">from radar.events import raw_trades
-from radar.predict import Radar
+<pre id="snippet" tabindex="0" aria-label="Python example"><span># pip install git+https://github.com/MexicanHotChocolate/trench-bot</span>
+from radar.simple import crash_chance
 
-radar = Radar.load()
-raw = raw_trades(wallet, sol, gap, part, progress, app)
-radar.chance(raw)           <span># 0.77</span>
-radar.wallets(raw, wallet)  <span># {0: -1.2, 1: 0.9, ...}</span></pre>
+<span># (wallet, SOL, tokens, slot), the creator first</span>
+said = crash_chance(trades)
+said.chance    <span># 0.80</span>
+said.suspects  <span># ["creator", "wallet 7", ...]</span></pre>
       <button data-copy="snippet">Copy the code</button>
     </div>
   </div>
