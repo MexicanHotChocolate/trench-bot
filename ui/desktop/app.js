@@ -1281,7 +1281,8 @@ function renderRadar() {
   put($("#radar-note"), note ? `<p class="warn-note">${esc(note)}</p>` : "");
   put($("#radar-stats"), live ? radarStats(s) : "");
   put($("#radar-learned"), radarLearned(r));
-  $(".radar-tabs").hidden = !live || !s.coins.length;
+  const graduates = (live && s.graduates) || [];
+  $(".radar-tabs").hidden = !live || !(s.coins.length || graduates.length);
   if (!live) {
     const starting = r.running && r.up_s < 90;
     put($("#radar-table"), !r.running ? emptyNote("The bot is not running", "The radar listens while it runs. Start it from the sidebar and new coins show up here within seconds.")
@@ -1289,6 +1290,7 @@ function renderRadar() {
         : emptyNote("No word from the radar yet", "The part of the bot that listens to the market has not reported. The Health page says if it is running."));
     return;
   }
+  if (state.radarOrder === "graduates") return put($("#radar-table"), graduatesTable(graduates));
   const over = (c) => isNum(c.ended_s);
   const coins = state.radarOrder === "ended" ? s.coins.filter(over).sort((a, b) => a.ended_s - b.ended_s)
     : state.radarOrder === "newest" ? s.coins.filter((c) => !over(c)).sort((a, b) => a.age_s - b.age_s) : s.coins;
@@ -1306,6 +1308,28 @@ function renderRadar() {
   ], coins, { rowAttrs: (c) => rowOpen("radar", c.mint) })
     : state.radarOrder === "ended" ? emptyNote("Nothing has ended yet", "Coins that crashed, graduated or rang for nothing stay here for ten minutes.")
       : emptyNote("Listening", "No new coin yet. pump.fun launches one every few seconds."));
+}
+
+/* ---- after graduation: in the recordings a quarter of the pools was emptied, mostly in the shaded minutes */
+const CLOCK_MIN = 20;
+const DANGER_MIN = [4.5, 8];
+
+function graduateClock(c) {
+  const at = (min) => `${Math.min(100, (100 * min) / CLOCK_MIN).toFixed(1)}%`;
+  const gone = isNum(c.emptied_s);
+  const text = gone ? `<span class="sub neg">emptied after ${esc(dur(c.emptied_s))}</span>` : `<span class="sub">${esc(dur(c.age_s))}</span>`;
+  return `<span class="grad-clock"><i style="left:${at(DANGER_MIN[0])};width:${at(DANGER_MIN[1] - DANGER_MIN[0])}"></i><b class="${gone ? "neg" : ""}" style="left:${at((gone ? c.emptied_s : c.age_s) / 60)}"></b></span>${text}`;
+}
+
+function graduatesTable(coins) {
+  if (!coins.length) return emptyNote("No new graduates", "Coins that fill their curve show up here for 20 minutes.");
+  return `<p class="grad-note">In my recordings a quarter of the graduates was emptied, mostly in the shaded minutes.</p>${table("graduates", [
+    { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol || "Unnamed")}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
+    { key: "age_s", label: "Since graduation", render: graduateClock },
+    { key: "sol", label: "SOL in the pool", num: true, render: (c) => num(c.sol) },
+    { key: "change", label: "Price", num: true, render: (c) => `<span class="${c.change < 0 ? "neg" : "pos"}">${pct(c.change, { digits: 0 })}</span>` },
+    { key: "radar", label: "Radar before", num: true, title: "The highest chance of a crash that the radar saw before it graduated", render: (c) => (isNum(c.radar) ? `<span class="${c.rang ? "warn" : ""}">${pct(c.radar, { signed: false, digits: 0 })}</span>` : DASH) },
+  ], coins)}`;
 }
 
 /* how the chance went up and down, with the alarm level as a dashed line */
