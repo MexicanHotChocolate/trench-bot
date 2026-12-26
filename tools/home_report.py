@@ -75,6 +75,13 @@ def traders() -> list[str]:
     return [f"{many:,} traders on {days} day{'s' if days != 1 else ''}, {good:,} of them in profit. Who they are and if copying pays: python -m tools.trader_report"]
 
 
+def graduates(database: Path) -> list[str]:
+    from tools.after_report import from_database, judge, words
+
+    coins = from_database(database) if database.exists() else []
+    return words(judge(coins), len(coins)).splitlines()
+
+
 def predictions() -> list[str]:
     from paper.experiments.future import ENOUGH, SINCE
     from radar.collect import read
@@ -105,7 +112,7 @@ def report(database: Path) -> str:
         parts.append(part("Is any bot close to proof?", [head, *bots(database)] if bots(database) else ["No trades with the current rules yet."]))
     else:
         parts.append("There is no database yet. Start the bot first.")
-    parts += [part("Trouble", trouble()), part("Radar", radar()), part("Traders", traders()), part("Predictions", predictions()), part("Disk", disk())]
+    parts += [part("Trouble", trouble()), part("Radar", radar()), part("Traders", traders()), part("After graduation", graduates(database)), part("Predictions", predictions()), part("Disk", disk())]
     return "\n\n".join(parts) + "\n"
 
 
