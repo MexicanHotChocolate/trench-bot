@@ -32,7 +32,7 @@ function play(rule, d, i) {
   let slot = 0, waiting = "", due = -1, entered = 0, start = 0;
   const slots = new Array(n);
   for (let k = 0; k < n; k++) slots[k] = slot += k ? d.gap[a + k] : 0;
-  const done = (k) => ({ coin: d.number[i], bought: entered, sold: slots[k] * SLOT_S, result: resultOf(START_SOL + PER_PERCENT * (d.progress[a + k] / 100), h.tokens), crashed: crash >= 0 && k >= crash });
+  const done = (k) => ({ coin: d.number[i], bought: entered, sold: slots[k] * SLOT_S, result: resultOf(START_SOL + PER_PERCENT * (d.progress[a + k] / 100), h.tokens), crashed: crash >= 0 && k >= crash, launch: d.start[i] });
   for (let k = 0; k < n; k++) {
     const wallet = d.wallet[a + k], sol = d.sol[a + k], progress = d.progress[a + k] / 100, x = START_SOL + PER_PERCENT * progress;
     start = start || x;
@@ -74,10 +74,18 @@ function play(rule, d, i) {
   return coin.holding ? done(n - 1) : null;
 }
 
-function gamblers(results) {
-  const logs = BETS.map(() => 0);
-  for (const r of results) BETS.forEach((bet, k) => { logs[k] += Math.log(Math.max(1e-9, 1 + (bet * r) / 100)); });
-  return logs.reduce((sum, log) => sum + Math.exp(Math.min(log, 50)), 0) / logs.length;
+// Gamblers who bet on every trade, with money that isn't in another one (luck/engine.js has the same with more words)
+function gamblers(trades) {
+  const events = trades.flatMap((t, i) => { const opened = t.launch + t.bought, closed = t.launch + t.sold; return [[closed, closed > opened ? 1 : 3, i], [opened, 2, i]]; }).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return BETS.reduce((all, bet) => {
+    const stake = [];
+    let free = 1;
+    for (const [, kind, i] of events) {
+      if (kind === 2) free -= stake[i] = bet * free;
+      else free = Math.min(1e18, free + stake[i] * (1 + trades[i].result / 100));
+    }
+    return all + free;
+  }, 0) / BETS.length;
 }
 
 function score(trades, coins) {
@@ -89,7 +97,7 @@ function score(trades, coins) {
   for (let k = 0; k < 1000; k++) { let s = 0; for (let j = 0; j < n; j++) s += r[Math.floor(random() * n)]; means.push(s / n); }
   means.sort((a, b) => a - b);
   return { coins, trades: n, won: r.filter((v) => v > 0).length / n, average: sum / n, typical: n % 2 ? sorted[n >> 1] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2, total: (sum / 100) * (BET + NETWORK),
-    low: means[25], high: means[974], withoutBest: n > 1 ? (sum - sorted[n - 1]) / (n - 1) : 0, crashed: trades.filter((t) => t.crashed).length, money: gamblers(r) };
+    low: means[25], high: means[974], withoutBest: n > 1 ? (sum - sorted[n - 1]) / (n - 1) : 0, crashed: trades.filter((t) => t.crashed).length, money: gamblers(trades) };
 }
 
 function test(rule, d) {

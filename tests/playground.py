@@ -64,9 +64,10 @@ def check_playground(check: Callable[[str, bool], None]) -> None:
     check("playground: nothing a rule can read says how the coin ends", not public & {"crash", "crashed", "end", "result", "future", "number"})
 
     rng = np.random.default_rng(1)
+    trades = lambda results: [engine.Trade(k, 0.0, 50.0, r, False, 100 * k) for k, r in enumerate(results)]  # noqa: E731
     results = rng.normal(2, 30, 60).tolist()
-    check("playground: the gamblers are the same as in the bot", abs(engine.gamblers(results) - proof(results)["money"]) < 0.01)
-    reached = sum(max(engine.gamblers(r[:k]) for k in range(10, 201, 10)) >= 100 for r in rng.choice([-50.0, 50.0], (300, 200)).tolist())
+    check("playground: the gamblers are the same as in the bot", abs(engine.gamblers(trades(results)) - proof(results)["money"]) < 0.01)
+    reached = sum(max(engine.gamblers(trades(r[:k])) for k in range(10, 201, 10)) >= 100 for r in rng.choice([-50.0, 50.0], (300, 200)).tolist())
     check("playground: a rule without an edge gets a proof in at most 1 of 100 cases", reached <= 8)
 
     old, new, trades = engine.test(command.load(command.RULES / "buy_everything.py"))

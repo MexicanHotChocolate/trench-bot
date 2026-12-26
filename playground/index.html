@@ -28,11 +28,12 @@ canvas{display:block;width:100%;height:150px;margin:6px 0 2px}
 table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums;margin-top:14px}th,td{text-align:right;padding:7px 0 7px 10px;border-top:1px solid var(--line)}thead th{border:0;font-weight:400;font-size:14px}th:first-child{text-align:left;padding-left:0;font-weight:600}
 .band{padding:clamp(28px,4vw,56px) var(--edge)}dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:0;font-size:15px}dt{font:14px/1.7 ui-monospace,Consolas,monospace}dd{margin:0}
 @media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:9px}nav{gap:16px;font-size:14px}}
+@media(max-width:480px){nav a:nth-child(4){display:none}}
 </style>
 </head>
 <body>
 <div class="field"><div class="wrap">
-  <nav><a href="https://github.com/MexicanHotChocolate/trench-bot">Trench Bot</a><a href="../radar/index.html">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/playground">Python version</a></nav>
+  <nav><a href="https://github.com/MexicanHotChocolate/trench-bot">Trench Bot</a><a href="../luck/index.html">Good or lucky?</a><a href="../radar/index.html">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/playground">Python version</a></nav>
   <h1>Does your strategy really work?</h1>
   <p class="intro">Write a rule and press Run. It trades 1,483 real memecoin launches with fake money, all fees, and orders that arrive late. So far every rule loses, mine too.</p>
   <div class="two">
@@ -109,7 +110,7 @@ function play(rule, d, i) {
   let slot = 0, waiting = "", due = -1, entered = 0, start = 0;
   const slots = new Array(n);
   for (let k = 0; k < n; k++) slots[k] = slot += k ? d.gap[a + k] : 0;
-  const done = (k) => ({ coin: d.number[i], bought: entered, sold: slots[k] * SLOT_S, result: resultOf(START_SOL + PER_PERCENT * (d.progress[a + k] / 100), h.tokens), crashed: crash >= 0 && k >= crash });
+  const done = (k) => ({ coin: d.number[i], bought: entered, sold: slots[k] * SLOT_S, result: resultOf(START_SOL + PER_PERCENT * (d.progress[a + k] / 100), h.tokens), crashed: crash >= 0 && k >= crash, launch: d.start[i] });
   for (let k = 0; k < n; k++) {
     const wallet = d.wallet[a + k], sol = d.sol[a + k], progress = d.progress[a + k] / 100, x = START_SOL + PER_PERCENT * progress;
     start = start || x;
@@ -151,10 +152,18 @@ function play(rule, d, i) {
   return coin.holding ? done(n - 1) : null;
 }
 
-function gamblers(results) {
-  const logs = BETS.map(() => 0);
-  for (const r of results) BETS.forEach((bet, k) => { logs[k] += Math.log(Math.max(1e-9, 1 + (bet * r) / 100)); });
-  return logs.reduce((sum, log) => sum + Math.exp(Math.min(log, 50)), 0) / logs.length;
+// Gamblers who bet on every trade, with money that isn't in another one (luck/engine.js has the same with more words)
+function gamblers(trades) {
+  const events = trades.flatMap((t, i) => { const opened = t.launch + t.bought, closed = t.launch + t.sold; return [[closed, closed > opened ? 1 : 3, i], [opened, 2, i]]; }).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return BETS.reduce((all, bet) => {
+    const stake = [];
+    let free = 1;
+    for (const [, kind, i] of events) {
+      if (kind === 2) free -= stake[i] = bet * free;
+      else free = Math.min(1e18, free + stake[i] * (1 + trades[i].result / 100));
+    }
+    return all + free;
+  }, 0) / BETS.length;
 }
 
 function score(trades, coins) {
@@ -166,7 +175,7 @@ function score(trades, coins) {
   for (let k = 0; k < 1000; k++) { let s = 0; for (let j = 0; j < n; j++) s += r[Math.floor(random() * n)]; means.push(s / n); }
   means.sort((a, b) => a - b);
   return { coins, trades: n, won: r.filter((v) => v > 0).length / n, average: sum / n, typical: n % 2 ? sorted[n >> 1] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2, total: (sum / 100) * (BET + NETWORK),
-    low: means[25], high: means[974], withoutBest: n > 1 ? (sum - sorted[n - 1]) / (n - 1) : 0, crashed: trades.filter((t) => t.crashed).length, money: gamblers(r) };
+    low: means[25], high: means[974], withoutBest: n > 1 ? (sum - sorted[n - 1]) / (n - 1) : 0, crashed: trades.filter((t) => t.crashed).length, money: gamblers(trades) };
 }
 
 function test(rule, d) {

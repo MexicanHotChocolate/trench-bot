@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -11,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from luck.engine import PROOF, follow  # noqa: F401 (the command gets PROOF from here)
 
 HERE = Path(__file__).parent
 COINS = HERE.parent / "radar" / "coins.npz"
@@ -21,7 +22,6 @@ BET = 0.1  # SOL
 K, START_SOL, PER_PERCENT = 32_190.0, 30.0, 0.85005  # the curve: SOL times millions of tokens
 FIRST = 8  # coins with fewer trades were not stored, so a rule must not act before: it would know that the coin lives on
 NEWER = 1_798_042_800  # coins launched after this are the test
-BETS, PROOF = (0.02, 0.05, 0.1, 0.2, 0.35, 0.5), 100.0  # the gamblers, like in trainer/paper_ledger.py
 
 Rule = Callable[["Coin"], Any]
 
@@ -78,6 +78,7 @@ class Trade:
     sold: float
     result: float  # % of the bet, all fees paid
     crashed: bool  # it was still in when one person sold everything
+    launch: int = 0  # when the coin was launched
 
 
 def _buy(x: float) -> float:
@@ -119,7 +120,7 @@ def play(rule: Rule, record: dict[str, Any], delay: int = DELAY) -> Trade | None
     last = len(slots) - 1
 
     def done(k: int) -> Trade:
-        return Trade(record["number"], entered, (slots[k] - first) * SLOT_S, _result(START_SOL + PER_PERCENT * record["progress"][k], coin._tokens), record["crash"] is not None and k >= record["crash"])
+        return Trade(record["number"], entered, (slots[k] - first) * SLOT_S, _result(START_SOL + PER_PERCENT * record["progress"][k], coin._tokens), record["crash"] is not None and k >= record["crash"], record["start"])
 
     for k, (slot, wallet, sol, progress, chance) in enumerate(zip(slots, record["wallet"], record["sol"], record["progress"], record["chance"], strict=True)):
         x = START_SOL + PER_PERCENT * progress
@@ -164,13 +165,10 @@ def play(rule: Rule, record: dict[str, Any], delay: int = DELAY) -> Trade | None
     return done(last) if coin.holding else None  # still in at the end: sold at the last price anybody paid
 
 
-def gamblers(results: Sequence[float]) -> float:
-    """What gamblers have made of 1 by betting on this rule, trade after trade. Without a real edge they reach 100 at most once in 100 times, however often
-    one looks (Ville's inequality)."""
-    logs = [0.0] * len(BETS)
-    for r in results:
-        logs = [log + math.log(max(1e-9, 1.0 + bet * r / 100.0)) for log, bet in zip(logs, BETS, strict=True)]
-    return sum(math.exp(min(log, 50.0)) for log in logs) / len(logs)
+def gamblers(trades: Sequence[Trade]) -> float:
+    """What gamblers have made of 1 by betting on every trade, with money that isn't in another one. Without a real edge they reach 100 at most once in 100
+    times, however often one looks (luck/engine.py)."""
+    return follow([t.result for t in trades], [t.launch + t.bought for t in trades], [t.launch + t.sold for t in trades])[0]
 
 
 @dataclass(frozen=True)
@@ -194,7 +192,7 @@ def score(trades: list[Trade], coins: int) -> Score:
         return Score(coins, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 1.0)
     draws = r[np.random.default_rng(0).integers(0, len(r), (2000, len(r)))].mean(1)
     return Score(coins, len(r), float((r > 0).mean()), float(r.mean()), float(np.median(r)), float(r.sum() / 100 * (BET + NETWORK)), float(np.percentile(draws, 2.5)), float(np.percentile(draws, 97.5)),
-                 float(np.sort(r)[:-1].mean()) if len(r) > 1 else 0.0, sum(t.crashed for t in trades), gamblers(r.tolist()))
+                 float(np.sort(r)[:-1].mean()) if len(r) > 1 else 0.0, sum(t.crashed for t in trades), gamblers(trades))
 
 
 def test(rule: Rule, delay: int = DELAY) -> tuple[Score, Score, list[Trade]]:
