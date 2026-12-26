@@ -25,3 +25,4 @@ jobs:
           python-version: "3.12"
       - run: pip install .
       - run: cd /tmp && crash-radar --example | grep ALARM
+      - run: python -m playground playground/rules/take_profit.py  # needs only NumPy too
