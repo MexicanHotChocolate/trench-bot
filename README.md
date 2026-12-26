@@ -29,6 +29,8 @@ No keys, no wallet, no sign-up. Nothing in here can send a real transaction.
 
 ## Does your strategy really work?
 
+![The playground: a rule on the left, and on the right what it made. The classic "out at +30% or -20%" loses 4% per trade](images/playground.png)
+
 ```python
 # my_rule.py
 def rule(coin):
