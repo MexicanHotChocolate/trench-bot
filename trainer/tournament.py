@@ -19,27 +19,36 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 import random
+import sqlite3
+import subprocess
+import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import aiosqlite
 import orjson
 from solders.pubkey import Pubkey
 
+from background import Jobs
 from chain.constants import bonding_curve_pda
 from chain.pump_state import BondingCurveAccount
-from config import DATA_DIR, Settings
+from config import DATA_DIR, PROJECT_ROOT, Settings
 from db.filters import not_arena
 from db.schema import open_writer
 from filters.anti_rug_ml import RugModel, fit_logistic
+from ipc import quick_settings as quick
 from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
 from ipc.shm_counters import CREDIT_COLUMNS
 from ipc.status_file import write_status
 from math_engine.bonding_curve import spot_price_lamports_per_token
 from math_engine.worker import RUG_MODEL_PATH
+from radar.grow import MIN_NEW, history, new_crashes
+from radar.watch import HOME as RADAR_HOME
 from rpc.helius_client import SolanaRpc
 from strategies.params import clamp_params, initial_population
 from trainer.learning import EntryModel, entry_features, fit_entry_model, keep_old_entry, loss_lesson, shadow_samples
@@ -48,7 +57,7 @@ from trainer.training import REQUESTS as TRAINING_REQUESTS, TrainingCoordinator
 from trainer.playbook import write_playbook
 from trainer.wallet_sources import fetch_cabalspy, worth_tracking
 from trainer.genetic_optimizer import GateConfig, GenomeState, TradeRecord, compute_metrics, evaluate_live_gate, evolve
-from trainer.wallet_harvester import TradeRow, score_wallets
+from trainer.wallet_harvester import harvest
 
 logger = logging.getLogger("trench.trainer")
 
@@ -58,6 +67,31 @@ _CLOSED = ("CLOSED_TP", "CLOSED_SL", "CLOSED_TIME", "CLOSED_ANTIRUG", "CLOSED_MI
 
 def _utc_date(ts: float | None = None) -> str:
     return datetime.fromtimestamp(time.time() if ts is None else ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+# Raw trades and thoughts are up to 1 GB a day and thrown away after a few days anyway, and the pools of graduates are 40,000 looks a day. Seven
+# copies of them would fill the disk
+NOT_KEPT = ("trades", "decisions", "grad_samples")
+
+
+def _copy_database(source: Path, target: Path) -> None:
+    """Everything but NOT_KEPT. On its own connection, because the shared one is busy. Only a finished copy gets the real name."""
+    part = target.with_suffix(".part")
+    part.unlink(missing_ok=True)
+    db = sqlite3.connect(part, uri=True, timeout=30)
+    try:
+        db.execute("ATTACH ? AS bot", (f"file:{source.as_posix()}?mode=ro",))
+        db.execute("BEGIN")  # one moment for all tables
+        parts = db.execute("SELECT type, name, sql FROM bot.sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type != 'table'").fetchall()
+        for kind, name, sql in parts:  # tables first, then their indexes
+            db.execute(sql)
+            if kind == "table" and name not in NOT_KEPT:
+                db.execute(f'INSERT INTO main."{name}" SELECT * FROM bot."{name}"')
+        db.execute(f"PRAGMA main.user_version = {int(db.execute('PRAGMA bot.user_version').fetchone()[0])}")
+        db.commit()
+    finally:
+        db.close()
+    part.replace(target)
 
 
 def slot_of(bot_id: str) -> int:
@@ -75,6 +109,7 @@ class TrainerService:
         evolve_hour_utc: int = 7,
         min_trades: int = 30,
     ) -> None:
+        self.jobs = Jobs(logger)
         self.settings = settings
         self.bus = bus
         self.rpc = rpc  # only for labelling outcomes (one call per 100 coins per hour)
@@ -116,9 +151,11 @@ class TrainerService:
         await self._market_brake_trial()
         await self._hold_trial()
         await self._strategy_b_trial()
+        await self._real_crowd_trial()
+        await self._launch_riders()
         await self._note_recovery()
         await asyncio.gather(self._ingest_loop(), self._metrics_loop(), self._nightly_loop(), self._harvest_loop(), self._librarian_loop(), self._overview_loop(), self._label_loop(), self._status_loop(),
-                             self._learning_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
+                             self._learning_loop(), self._radar_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
 
     # ------------------------------------------------------------------ learning from our own trades
 
@@ -413,6 +450,79 @@ class TrainerService:
                  orjson.dumps({"bots": changed}).decode()))
         await self.conn.commit()
         self._announce_genomes("strategy B trial")
+
+    REAL_CROWD_ORDER = ("C1", "C2", "C3", "C4")
+
+    async def _real_crowd_trial(self) -> None:
+        """Every second Final Stretch bot trades the real-crowd recipe (trainer/replay.py REAL_CROWD) from now on, in four close variants so they do
+        not all want the same coin at the same moment. The other half keeps its rules: live paper trades show which half is better."""
+        if await self._kv_get("real_crowd_trial_v1"):
+            return
+        from trainer.paper_ledger import reset_bot_portion
+        from trainer.replay import STRATEGY_PACKAGES
+
+        async with self.conn.execute("SELECT bot_id, strategy_type, params_json FROM bot_genomes WHERE is_alive = 1 AND strategy_type = 'final_stretch' "
+                                     "ORDER BY bot_id") as cur:
+            rows = await cur.fetchall()
+        changed, now = [], int(time.time())
+        for n, (bot_id, strategy, params_json) in enumerate(rows[1::2]):
+            package = self.REAL_CROWD_ORDER[n % len(self.REAL_CROWD_ORDER)]
+            old = orjson.loads(params_json)
+            new = clamp_params(strategy, {**old, **STRATEGY_PACKAGES[package]})
+            await self.conn.execute("UPDATE bot_genomes SET params_json = ?, updated_ts = ? WHERE bot_id = ?", (orjson.dumps(new).decode(), now, bot_id))
+            await self.conn.execute(
+                "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, bot_id, f"trial:real_crowd_{package}", None, orjson.dumps(old).decode(), orjson.dumps(new).decode(),
+                 orjson.dumps({"verdict": f"real-crowd trial, variant {package}: no known crash crew, -15% stop"}).decode()))
+            reset_bot_portion(bot_id, f"real-crowd trial {package}: fresh portion")  # new rules: a fresh portion (and off the bench)
+            changed.append(f"{bot_id} ({package})")
+        await self._kv_set("real_crowd_trial_v1", str(now))
+        if changed:
+            await self.conn.execute(
+                "INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, "trainer", "action", None, None,
+                 f"Real-crowd trial: {', '.join(changed)} only look at who is behind a coin (no known crash crew), "
+                 "get out 15% under their buy and otherwise hold for graduation. The other Final Stretch bots keep their rules, so you can compare both halves.",
+                 orjson.dumps({"bots": changed}).decode()))
+        await self.conn.commit()
+        self._announce_genomes("real-crowd trial")
+
+    # one takes every launch with a big creator buy, the other only the creators whose earlier launches paid (streams/operators.py)
+    LAUNCH_RIDERS = ({}, {"min_creator_buy_sol": 5.0, "min_operator_rides": 3})
+
+    async def _launch_riders(self) -> None:
+        """The two wallet copiers that traded least get a new job (strategies/launch_ride.py), each with its own idea of which launches to ride."""
+        if await self._kv_get("launch_riders_v1"):
+            return
+        from strategies.params import default_params
+        from trainer.paper_ledger import reset_bot_portion
+
+        async with self.conn.execute(
+            "SELECT g.bot_id, g.strategy_type, g.params_json FROM bot_genomes g WHERE g.is_alive = 1 AND g.strategy_type = 'wallet_convergence' "
+            "ORDER BY (SELECT COUNT(*) FROM positions_ledger p WHERE p.bot_id = g.bot_id), g.bot_id DESC LIMIT ?", (len(self.LAUNCH_RIDERS),)
+        ) as cur:
+            rows = await cur.fetchall()
+        changed, now = [], int(time.time())
+        for (bot_id, strategy, params_json), rules in zip(rows, self.LAUNCH_RIDERS, strict=False):
+            new = clamp_params("launch_ride", {**default_params("launch_ride"), **rules})
+            await self.conn.execute("UPDATE bot_genomes SET strategy_type = 'launch_ride', params_json = ?, updated_ts = ?, frozen_at_ts = NULL WHERE bot_id = ?",
+                                    (orjson.dumps(new).decode(), now, bot_id))
+            await self.conn.execute(
+                "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, bot_id, "trial:launch_ride", None, params_json, orjson.dumps(new).decode(),
+                 orjson.dumps({"verdict": f"was {strategy} and hardly ever traded; now rides launches for {new['hold_s']} s"}).decode()))
+            reset_bot_portion(bot_id, "launch rides: fresh portion")
+            changed.append(bot_id)
+        await self._kv_set("launch_riders_v1", str(now))
+        if changed:
+            await self.conn.execute(
+                "INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, "trainer", "action", None, None,
+                 f"{' and '.join(changed)} hardly ever found a trade as wallet copiers. They now ride launches: they buy within seconds and sell half a minute "
+                 "later, before the crew behind the coin dumps. One rides every launch whose creator buys 17+ SOL at once, the other only creators who always put in "
+                 "the same amount and whose last launches paid.", orjson.dumps({"bots": changed}).decode()))
+        await self.conn.commit()
+        self._announce_genomes("launch riders")
 
     POST_GRAD_TRIAL = ("Bot_01", "Bot_02", "Bot_05", "Bot_06", "Bot_15")  # crossed with the override trial: each mix has bots
 
@@ -887,12 +997,12 @@ class TrainerService:
                     wrote += await self._safe(self._write_alert, ts_ns, body)
                 elif kind == MsgKind.ACTION and body.get("action") in self.ACTIONS:
                     if float(body.get("ts") or time.time()) * 1000 >= self._started_ms - 5_000:  # never re-run buttons replayed from the ring
-                        asyncio.create_task(self._run_action(str(body["action"])))
+                        self.jobs.start(self._run_action(str(body["action"])))
                 elif kind == MsgKind.ACTION and body.get("action") in TRAINING_REQUESTS:
                     self.training.on_action(body)
                 elif kind == MsgKind.ACTION and body.get("action") in ("arena_start", "arena_stop"):
                     if float(body.get("ts") or time.time()) * 1000 >= self._started_ms - 5_000:
-                        asyncio.create_task(self._arena_action(body))
+                        self.jobs.start(self._arena_action(body))
             for kind, _ts, body in self._ai.poll(256):
                 if kind == MsgKind.AI_RESULT:
                     wrote += await self._safe(self._write_ai, body)
@@ -950,8 +1060,8 @@ class TrainerService:
                 entry_rent_lamports, tokens_remaining, high_water_mark_lamports, exit_signal_ts_ms, exit_reason,
                 exit_proceeds_lamports, exit_protocol_fee, exit_creator_fee, exit_tx_fee_lamports, exit_tip_lamports,
                 exit_rent_refund_lamports, net_realized_pnl_lamports, net_realized_roi_pct, is_out_of_sample, closed_ts_ms,
-                token_program, entry_progress, sim_mode, realized_lamports)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                token_program, entry_progress, sim_mode, realized_lamports, entry_holders_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(position_id) DO UPDATE SET
                 status=excluded.status, tokens_remaining=excluded.tokens_remaining, high_water_mark_lamports=excluded.high_water_mark_lamports,
                 exit_signal_ts_ms=excluded.exit_signal_ts_ms, exit_reason=excluded.exit_reason, exit_proceeds_lamports=excluded.exit_proceeds_lamports,
@@ -967,12 +1077,13 @@ class TrainerService:
                 int(p.get("realized") or 0), int(p.get("x_pf") or 0), int(p.get("x_cf") or 0), int(p.get("x_tx") or 0), int(p.get("x_tip") or 0),
                 int(p.get("x_rent") or 0), int(net or 0), (100.0 * int(net or 0) / spend) if closed and spend else 0.0, oos,
                 p.get("closed_ts_ms"), p.get("token_program"), p.get("entry_progress"), p.get("sim_mode"), int(p.get("realized") or 0),
+                orjson.dumps(p["holders"]).decode() if p.get("holders") else None,
             ),
         )
         if closed:
             self._dirty_bots.add(str(p["bot_id"]))
             if int(p.get("closed_ts_ms") or 0) >= self._started_ms - 60_000 and p.get("status") != "REVERTED_ENTRY":
-                self.training.on_closed_trade(str(p["bot_id"]), int(net or 0), spend)  # a big loss sends the bot to training
+                self.training.on_closed_trade(str(p["bot_id"]), int(net or 0), spend, str(p.get("strategy") or ""))  # a big loss sends the bot to training
 
     async def _write_fill(self, f: dict[str, Any]) -> None:
         await self.conn.execute(
@@ -1024,6 +1135,16 @@ class TrainerService:
                 "INSERT OR IGNORE INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES (?,?,?,?,?,?,?)",
                 (b["mint"], b.get("grad_ts"), int(b.get("t_rel") or 0), b.get("ts"), b.get("slot"), int(b.get("base") or 0), int(b.get("quote") or 0)),
             )
+        elif kind == MsgKind.GRAD_FACTS:
+            await self.conn.execute("INSERT OR IGNORE INTO grad_facts (mint, ts, facts) VALUES (?,?,?)", (b["mint"], b["ts"], orjson.dumps({k: v for k, v in b.items() if k not in ("mint", "ts")}).decode()))
+        elif kind == MsgKind.TESTED_SALE:
+            await self.conn.execute("INSERT OR IGNORE INTO tested_sales (mint, user_address, slot, ts, pct, progress) VALUES (?,?,?,?,?,?)",
+                                    (b["mint"], b["wallet"], b["slot"], b["ts"], b["pct"], b.get("progress")))
+        elif kind == MsgKind.MASS_DUMP:
+            await self.conn.execute("INSERT OR IGNORE INTO mass_dumps (mint, part, ts, slot, progress, wallets) VALUES (?,?,?,?,?,?)",
+                                    (b["mint"], int(b["part"]), b["ts"], b.get("slot"), b.get("progress"), b["wallets"]))
+        elif kind == MsgKind.LAUNCH_RIDE:
+            await self.conn.execute("INSERT OR IGNORE INTO launch_rides (mint, ts, sol, pct) VALUES (?,?,?,?)", (b["mint"], b["ts"], b["sol"], b["pct"]))
         elif kind == MsgKind.DEX_SNAPSHOT and b.get("tier") == "MIGRATED":
             # the price path after graduation: the data for "when to bow out" (BOOST buys, early-buyer dumps)
             await self.conn.execute(
@@ -1142,7 +1263,7 @@ class TrainerService:
         if target.exists():
             return
         await self.conn.commit()
-        await self.conn.execute("VACUUM INTO ?", (str(target),))
+        await asyncio.to_thread(_copy_database, Path(self.settings.db_path), target)
         for old in sorted(backups.glob("trench-*.sqlite3"))[:-keep]:
             old.unlink(missing_ok=True)
         self.status["last_backup"] = target.name
@@ -1318,6 +1439,17 @@ class TrainerService:
         logger.info("Evolution step: %s", summary)
         return summary
 
+    async def _throw_away(self, table: str, before: int, at_once: int = 20_000) -> int:
+        """In small bites: a day of the whole market is a million rows, and nobody else can write to the database meanwhile."""
+        gone = 0
+        while True:
+            cur = await self.conn.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE ts < ? LIMIT ?)", (before, at_once))
+            await self.conn.commit()
+            gone += cur.rowcount
+            if cur.rowcount < at_once:
+                return gone
+            await asyncio.sleep(0.05)
+
     async def _nightly_loop(self) -> None:
         while True:
             await asyncio.sleep(60)
@@ -1329,7 +1461,8 @@ class TrainerService:
                 try:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
-                    await self.conn.execute("DELETE FROM trades WHERE ts < ?", (int(time.time()) - 7 * 86_400,))
+                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9), ("launch_rides", 30), ("grad_samples", 60), ("grad_facts", 60)):
+                        await self._throw_away(table, int(time.time()) - days * 86_400)
                     await self.refit_rug_model()
                     await self.backup_db()
                 except Exception:
@@ -1338,16 +1471,38 @@ class TrainerService:
                     await self._kv_set("last_evolution_day", today)
                     await self.conn.commit()
 
+    async def _radar_loop(self) -> None:
+        """The crash radar trains itself on the coins the bot has watched, in its own slow process, as soon as enough of them crashed."""
+        while True:
+            await asyncio.sleep(1200)
+            try:
+                if self.arena.active or not quick.load()["radar_learns"] or await asyncio.to_thread(new_crashes, RADAR_HOME) < MIN_NEW:
+                    continue
+                before = history(RADAR_HOME)[-1:]
+                job = await asyncio.create_subprocess_exec(sys.executable, "-m", "radar.grow", "--parent", str(os.getpid()), cwd=str(PROJECT_ROOT), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                code = await job.wait()
+                rounds = history(RADAR_HOME)
+                if code or rounds[-1:] == before:  # (not by counting: the history keeps only the last 500)
+                    logger.warning("Crash radar: training ended without a result (code %s)", code)
+                    continue
+                await self._tell_radar(rounds[-1])
+            except Exception:
+                logger.exception("Crash radar training failed")
+
+    async def _tell_radar(self, r: dict[str, Any]) -> None:
+        title = f"The crash radar {'learned something new' if r['used'] else 'trained, but the old model stays'}: {r['old']:.3f} to {r['new']:.3f} on the newest {r['tested_on']} crashes, and it warns of {r['caught'][1]:.0%} of them instead of {r['caught'][0]:.0%}"
+        logger.info("%s", title)
+        self.status["radar"] = r
+        await self.conn.execute("INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)",
+                                (int(time.time() * 1000), "trainer", "action", None, None, title, orjson.dumps(r).decode()))
+        await self.conn.commit()
+
     # ------------------------------------------------------------------ smart-wallet harvest
 
     async def harvest_now(self) -> int:
-        cutoff = int(time.time()) - 48 * 3600
-        async with self.conn.execute(
-            "SELECT mint, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok FROM trades WHERE ts >= ?", (cutoff,)
-        ) as cur:
-            rows = [TradeRow(r[0], int(r[1]), r[2], bool(r[3]), int(r[4]), int(r[5]), int(r[6]), int(r[7])) for r in await cur.fetchall()]
-        scores = score_wallets(rows)
         now = int(time.time())
+        scores = await self.training._in_pool(harvest, str(self.settings.db_path), now - 48 * 3600)
         for s in scores[:400]:
             await self.conn.execute(
                 """INSERT INTO tracked_wallets (wallet_address, label, discovery_source, first_seen_ts, total_observed_trades, follower_2s_win_rate,

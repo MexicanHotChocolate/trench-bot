@@ -17,7 +17,7 @@ python-dotenv==1.2.4   # .env loading
 aiosqlite==0.22.1      # async SQLite (WAL) for the single DB writer
 psutil==7.2.2          # CPU affinity, process supervision
 rich==15.0.0           # terminal dashboard
-winloop==0.8.3         # faster asyncio event loop on Windows (optional at runtime)
+winloop==0.8.3; sys_platform == "win32"  # faster asyncio event loop on Windows (optional at runtime; there is no other version of it)
 pywebview==6.2.1       # native desktop window (WebView2) over local files, no web server; pulls in pythonnet
 anthropic==2.9.0         # optional Claude provider for smart jobs (bot analysis); used only with ANTHROPIC_API_KEY
 telethon==1.45.0         # optional Telegram channel listener (official API, free)

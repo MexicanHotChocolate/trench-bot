@@ -1,0 +1,399 @@
+{
+ "promise": 0.05,
+ "window": 150,
+ "step": 0.002,
+ "markets": 24,
+ "made_up": [
+  {
+   "how": "fixed",
+   "window": 0,
+   "step": 0.0,
+   "false": 0.10469536359655301,
+   "worst_market": 0.3187960687960688,
+   "worst_300": 0.2816666666666667,
+   "caught": 0.8008774412680442
+  },
+  {
+   "how": "extreme values",
+   "window": 100,
+   "step": 0.001,
+   "false": 0.05204628831590474,
+   "worst_market": 0.06027727546714889,
+   "worst_300": 0.1351388888888889,
+   "caught": 0.7468157373337108
+  },
+  {
+   "how": "extreme values",
+   "window": 100,
+   "step": 0.002,
+   "false": 0.05005777656760766,
+   "worst_market": 0.05575647980711272,
+   "worst_300": 0.11694444444444445,
+   "caught": 0.7439852816303425
+  },
+  {
+   "how": "extreme values",
+   "window": 100,
+   "step": 0.005,
+   "false": 0.0488245558836466,
+   "worst_market": 0.05183845690174804,
+   "worst_300": 0.09416666666666666,
+   "caught": 0.7414378714973111
+  },
+  {
+   "how": "extreme values",
+   "window": 100,
+   "step": 0.01,
+   "false": 0.04860587469726829,
+   "worst_market": 0.050331525015069316,
+   "worst_300": 0.08333333333333333,
+   "caught": 0.7224738182847439
+  },
+  {
+   "how": "extreme values",
+   "window": 150,
+   "step": 0.001,
+   "false": 0.05183823995171488,
+   "worst_market": 0.05997588908981314,
+   "worst_300": 0.13972222222222222,
+   "caught": 0.7490801018964053
+  },
+  {
+   "how": "extreme values",
+   "window": 150,
+   "step": 0.002,
+   "false": 0.05000542109979,
+   "worst_market": 0.05605786618444846,
+   "worst_300": 0.12069444444444444,
+   "caught": 0.744834418341353
+  },
+  {
+   "how": "extreme values",
+   "window": 150,
+   "step": 0.005,
+   "false": 0.04885387837622773,
+   "worst_market": 0.05183845690174804,
+   "worst_300": 0.09624999999999999,
+   "caught": 0.7422870082083215
+  },
+  {
+   "how": "extreme values",
+   "window": 150,
+   "step": 0.01,
+   "false": 0.04864597145298236,
+   "worst_market": 0.050331525015069316,
+   "worst_300": 0.08555555555555555,
+   "caught": 0.7223322954995754
+  },
+  {
+   "how": "extreme values",
+   "window": 250,
+   "step": 0.001,
+   "false": 0.051753555679136136,
+   "worst_market": 0.06148282097649186,
+   "worst_300": 0.14944444444444446,
+   "caught": 0.7459666006227003
+  },
+  {
+   "how": "extreme values",
+   "window": 250,
+   "step": 0.002,
+   "false": 0.04978523816395933,
+   "worst_market": 0.05605786618444846,
+   "worst_300": 0.1286111111111111,
+   "caught": 0.7425700537786584
+  },
+  {
+   "how": "extreme values",
+   "window": 250,
+   "step": 0.005,
+   "false": 0.04871578602411609,
+   "worst_market": 0.05183845690174804,
+   "worst_300": 0.10416666666666667,
+   "caught": 0.7417209170676479
+  },
+  {
+   "how": "extreme values",
+   "window": 250,
+   "step": 0.01,
+   "false": 0.0485210878044004,
+   "worst_market": 0.050331525015069316,
+   "worst_300": 0.09180555555555554,
+   "caught": 0.722190772714407
+  },
+  {
+   "how": "counting",
+   "window": 100,
+   "step": 0.001,
+   "false": 0.04959536552982868,
+   "worst_market": 0.05786618444846293,
+   "worst_300": 0.13097222222222224,
+   "caught": 0.7319558448910275
+  },
+  {
+   "how": "counting",
+   "window": 100,
+   "step": 0.002,
+   "false": 0.048834096807240435,
+   "worst_market": 0.05515370705244123,
+   "worst_300": 0.11819444444444445,
+   "caught": 0.7318143221058591
+  },
+  {
+   "how": "counting",
+   "window": 100,
+   "step": 0.005,
+   "false": 0.04828219938712477,
+   "worst_market": 0.05123568414707655,
+   "worst_300": 0.0984722222222222,
+   "caught": 0.729408434757996
+  },
+  {
+   "how": "counting",
+   "window": 100,
+   "step": 0.01,
+   "false": 0.04832779768722171,
+   "worst_market": 0.05063291139240506,
+   "worst_300": 0.08333333333333333,
+   "caught": 0.7151146334559864
+  },
+  {
+   "how": "counting",
+   "window": 150,
+   "step": 0.001,
+   "false": 0.04991562810719896,
+   "worst_market": 0.05877034358047016,
+   "worst_300": 0.1386111111111111,
+   "caught": 0.7384658930087744
+  },
+  {
+   "how": "counting",
+   "window": 150,
+   "step": 0.002,
+   "false": 0.048920332753612294,
+   "worst_market": 0.05605786618444846,
+   "worst_300": 0.12138888888888888,
+   "caught": 0.7369091423719218
+  },
+  {
+   "how": "counting",
+   "window": 150,
+   "step": 0.005,
+   "false": 0.048423911997217066,
+   "worst_market": 0.05183845690174804,
+   "worst_300": 0.10041666666666667,
+   "caught": 0.7360600056609115
+  },
+  {
+   "how": "counting",
+   "window": 150,
+   "step": 0.01,
+   "false": 0.04833086925802982,
+   "worst_market": 0.050331525015069316,
+   "worst_300": 0.08847222222222223,
+   "caught": 0.7183696575148599
+  },
+  {
+   "how": "counting",
+   "window": 250,
+   "step": 0.001,
+   "false": 0.05050375222227526,
+   "worst_market": 0.05997588908981314,
+   "worst_300": 0.14833333333333332,
+   "caught": 0.740022643645627
+  },
+  {
+   "how": "counting",
+   "window": 250,
+   "step": 0.002,
+   "false": 0.04896428235925079,
+   "worst_market": 0.05605786618444846,
+   "worst_300": 0.12999999999999998,
+   "caught": 0.7401641664307954
+  },
+  {
+   "how": "counting",
+   "window": 250,
+   "step": 0.005,
+   "false": 0.04838622214784386,
+   "worst_market": 0.05183845690174804,
+   "worst_300": 0.10847222222222223,
+   "caught": 0.7329465043872063
+  },
+  {
+   "how": "counting",
+   "window": 250,
+   "step": 0.01,
+   "false": 0.04829520889397602,
+   "worst_market": 0.050331525015069316,
+   "worst_300": 0.09277777777777778,
+   "caught": 0.7209170676478913
+  },
+  {
+   "how": "extreme values, booked late",
+   "window": 150,
+   "step": 0.002,
+   "false": 0.052157602542956254,
+   "worst_market": 0.06389391199517781,
+   "worst_300": 0.15791666666666668,
+   "caught": 0.7057741296348712
+  },
+  {
+   "how": "counting, booked late",
+   "window": 150,
+   "step": 0.005,
+   "false": 0.05071622097670211,
+   "worst_market": 0.06238698010849909,
+   "worst_300": 0.15055555555555555,
+   "caught": 0.6442117180866119
+  }
+ ],
+ "chosen": {
+  "how": "extreme values",
+  "window": 150,
+  "step": 0.002,
+  "false": 0.05000542109979,
+  "worst_market": 0.05605786618444846,
+  "worst_300": 0.12069444444444444,
+  "caught": 0.744834418341353
+ },
+ "rows": [
+  {
+   "change": "evening to morning",
+   "alarm": "fixed",
+   "normal": 341,
+   "crashes": 43,
+   "false": 0.15542521994134897,
+   "caught": 0.9534883720930233,
+   "best": 0.9534883720930233
+  },
+  {
+   "change": "evening to morning",
+   "alarm": "steady",
+   "normal": 341,
+   "crashes": 43,
+   "false": 0.07331378299120235,
+   "caught": 0.7441860465116279,
+   "best": 0.8604651162790697
+  },
+  {
+   "change": "evening to morning",
+   "alarm": "first version",
+   "normal": 341,
+   "crashes": 43,
+   "false": 0.05865102639296188,
+   "caught": 0.627906976744186,
+   "best": 0.8604651162790697
+  },
+  {
+   "change": "morning to evening",
+   "alarm": "fixed",
+   "normal": 287,
+   "crashes": 1,
+   "false": 0.0,
+   "caught": null,
+   "best": null
+  },
+  {
+   "change": "morning to evening",
+   "alarm": "steady",
+   "normal": 287,
+   "crashes": 1,
+   "false": 0.013937282229965157,
+   "caught": null,
+   "best": null
+  },
+  {
+   "change": "morning to evening",
+   "alarm": "first version",
+   "normal": 287,
+   "crashes": 1,
+   "false": 0.017421602787456445,
+   "caught": null,
+   "best": null
+  },
+  {
+   "change": "first to second half of the morning",
+   "alarm": "fixed",
+   "normal": 171,
+   "crashes": 17,
+   "false": 0.05847953216374269,
+   "caught": 0.7058823529411765,
+   "best": 0.7647058823529411
+  },
+  {
+   "change": "first to second half of the morning",
+   "alarm": "steady",
+   "normal": 171,
+   "crashes": 17,
+   "false": 0.05847953216374269,
+   "caught": 0.7647058823529411,
+   "best": 0.7647058823529411
+  },
+  {
+   "change": "first to second half of the morning",
+   "alarm": "first version",
+   "normal": 171,
+   "crashes": 17,
+   "false": 0.07017543859649122,
+   "caught": 0.7647058823529411,
+   "best": 0.8235294117647058
+  },
+  {
+   "change": "second to first half of the morning",
+   "alarm": "fixed",
+   "normal": 170,
+   "crashes": 26,
+   "false": 0.03529411764705882,
+   "caught": 0.5769230769230769,
+   "best": 0.7307692307692307
+  },
+  {
+   "change": "second to first half of the morning",
+   "alarm": "steady",
+   "normal": 170,
+   "crashes": 26,
+   "false": 0.03529411764705882,
+   "caught": 0.5384615384615384,
+   "best": 0.7307692307692307
+  },
+  {
+   "change": "second to first half of the morning",
+   "alarm": "first version",
+   "normal": 170,
+   "crashes": 26,
+   "false": 0.029411764705882353,
+   "caught": 0.5384615384615384,
+   "best": 0.5769230769230769
+  },
+  {
+   "change": "first half of the morning to everything after it",
+   "alarm": "fixed",
+   "normal": 458,
+   "crashes": 18,
+   "false": 0.021834061135371178,
+   "caught": 0.6666666666666666,
+   "best": 0.7222222222222222
+  },
+  {
+   "change": "first half of the morning to everything after it",
+   "alarm": "steady",
+   "normal": 458,
+   "crashes": 18,
+   "false": 0.03056768558951965,
+   "caught": 0.7222222222222222,
+   "best": 0.7777777777777778
+  },
+  {
+   "change": "first half of the morning to everything after it",
+   "alarm": "first version",
+   "normal": 458,
+   "crashes": 18,
+   "false": 0.034934497816593885,
+   "caught": 0.7222222222222222,
+   "best": 0.7777777777777778
+  }
+ ],
+ "alive": 136,
+ "normal_per_hour": 309
+}

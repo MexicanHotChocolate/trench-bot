@@ -21,7 +21,7 @@ from ui.desktop_api import DesktopApi  # noqa: E402
 
 UI = ROOT / "ui" / "desktop"
 READ_ONLY = {"status", "overview", "bots", "bot", "trades", "trade", "thinking", "decision", "coins", "health", "costs", "training",
-             "training_session", "wallet", "chatter", "team", "arena", "quick_settings", "terminal", "overview_periods"}
+             "training_session", "wallet", "chatter", "team", "arena", "quick_settings", "terminal", "overview_periods", "radar"}
 SHIM = """
 window.pywebview = { api: new Proxy({}, { get: (_t, name) => async (...args) => {
   const r = await fetch('/api/' + String(name), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) });

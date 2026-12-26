@@ -45,7 +45,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import orjson
 
+from background import Jobs
 from config import DATA_DIR
+from db.filters import CLOSED_TRADES, LAST_CHANGES
 from ipc.bus import MsgKind, publish
 from ipc.status_file import STATUS_DIR, write_status
 from strategies.council import SCORES_PATH as COUNCIL_SCORES
@@ -356,6 +358,7 @@ class TrainingCoordinator:
     """Queue and runner for training sessions inside the trainer process (one session at a time)."""
 
     def __init__(self, svc: TrainerService) -> None:
+        self.jobs = Jobs(logger)
         self.svc = svc
         self.queue: list[Session] = []
         self.active: Session | None = None
@@ -412,11 +415,13 @@ class TrainingCoordinator:
         self._dirty = True
         return session
 
-    def on_closed_trade(self, bot_id: str, net: int, spend: int) -> None:
+    def on_closed_trade(self, bot_id: str, net: int, spend: int, strategy: str = "") -> None:
         """A single trade that lost BIG_LOSS_PCT or more of its cost sends the bot to training."""
         if spend <= 0 or 100.0 * net / spend > -BIG_LOSS_PCT:
             return
         if time.time() - self._last_done.get(("big_loss", bot_id), 0.0) < BIG_LOSS_COOLDOWN_S:
+            return
+        if strategy == "launch_ride":  # most rides lose, half of those more than this; its rules are not trained on recorded coins anyway
             return
         if is_star(bot_id):  # 2026-11-20: Bot_06_g3 makes its money riding graduations and loses ~1 trade in 4 to an instant dump; pausing
             return  # and retraining it after each dump cost it trades (its skipped signals replayed +52%) and risked its proven rules
@@ -497,8 +502,8 @@ class TrainingCoordinator:
             if bot_id in benched:
                 continue  # sitting out: its portion stays spent until a session clears the bench
             if (portion.get("training") or spent) and not self._busy(bot_id):
-                if time.time() - self._last_done.get(("bot", bot_id), 0.0) < 120:
-                    continue  # the engine has not reloaded the reset portion yet
+                if time.time() - max((t for (_kind, b), t in self._last_done.items() if b == bot_id), default=0.0) < 120:
+                    continue  # it just finished a session, of any kind: the engine has not reloaded its portion yet
                 self.request("bot", bot_id, f"used up its {int(portion.get('size') or 0) / 1e9:.2f} SOL portion "
                                             f"({int(portion.get('balance') or 0) / 1e9:+.3f} SOL left)")
 
@@ -512,10 +517,10 @@ class TrainingCoordinator:
             "WHERE g.is_alive = 1 AND g.strategy_type = 'final_stretch' GROUP BY g.bot_id"
         ) as cur:
             rows = await cur.fetchall()
-        async with self.svc.conn.execute("SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id") as cur:
+        async with self.svc.conn.execute(LAST_CHANGES) as cur:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}
         for bot_id, _updated, last_entry in rows:
-            quiet_since = max(int(last_entry or 0), changed.get(bot_id, 0))
+            quiet_since = max(int(last_entry or 0), changed.get(bot_id, 0), self.svc._started_ms)  # a day of running, not of being switched off
             if now_ms - quiet_since < IDLE_AFTER_S * 1000 or self._busy(bot_id):
                 continue
             if time.time() - self._last_done.get(("idle", bot_id), 0.0) < IDLE_AFTER_S:
@@ -663,7 +668,8 @@ class TrainingCoordinator:
             await self.svc.conn.commit()
 
         with contextlib.suppress(RuntimeError):
-            asyncio.get_running_loop().create_task(write())
+            asyncio.get_running_loop()  # nothing to write to without one
+            self.jobs.start(write())
 
     async def _step_study(self, s: Session, bots: dict[str, dict[str, Any]]) -> str | None:
         fs = {b: v for b, v in bots.items() if v["strategy"] == "final_stretch"}
@@ -832,30 +838,32 @@ class TrainingCoordinator:
         self._reload_engine()
         return msg
 
-    async def _live_tiers(self) -> dict[str, tuple[str, dict[str, Any]]]:
-        """Each bot's tier and live record of training trades over the last RECORD_HOURS (compete-match trades excluded)."""
-        from db.filters import not_arena
-        from trainer.paper_ledger import RECORD_HOURS, stake_tier
-
-        since = int((time.time() - RECORD_HOURS * 3600) * 1000)
-        async with self.svc.conn.execute("SELECT bot_id, MAX(ts_ms) FROM rule_changes GROUP BY bot_id") as cur:
+    async def _live_trades(self, hours: float) -> dict[str, list[tuple[float, float]]]:
+        """Each bot's training trades with its CURRENT rules (since the last change, compete-match trades excluded), oldest first: (net SOL, ROI %).
+        A small bet (paper_ledger.py UNPROVEN_SHARE) counts as if it had the normal size, so the tiers mean the same for every bot."""
+        normal = self.svc.settings.min_position_sol
+        since = int((time.time() - hours * 3600) * 1000)
+        async with self.svc.conn.execute(LAST_CHANGES) as cur:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}  # the record judges the CURRENT rules: trades since the last change
-        async with self.svc.conn.execute(
-            "SELECT bot_id, entry_signal_ts_ms, net_realized_pnl_lamports FROM positions_ledger WHERE closed_ts_ms >= ? AND status != 'REVERTED_ENTRY' "
-            f"AND {not_arena()}", (since,)
-        ) as cur:
+        async with self.svc.conn.execute(CLOSED_TRADES, (since,)) as cur:
             rows = await cur.fetchall()
-        acc: dict[str, list[float]] = {}
-        for bot_id, entered, net in rows:
+        out: dict[str, list[tuple[float, float]]] = {}
+        for bot_id, entered, net, spent in rows:
             if int(entered or 0) < changed.get(bot_id, 0):
                 continue
-            a = acc.setdefault(bot_id, [0, 0.0, 0.0, 0.0])
-            n = int(net or 0) / 1e9
-            a[0] += 1
-            a[1] += n
-            a[2 if n > 0 else 3] += abs(n)
+            bet = int(spent or 0) / 1e9
+            roi = int(net or 0) / 1e9 / bet if bet > 0 else 0.0
+            out.setdefault(bot_id, []).append((roi * max(bet, normal), 100.0 * roi))
+        return out
+
+    async def _live_tiers(self) -> dict[str, tuple[str, dict[str, Any]]]:
+        """Each bot's tier and live record of training trades over the last RECORD_HOURS."""
+        from trainer.paper_ledger import RECORD_HOURS, stake_tier
+
         out = {}
-        for bot_id, (trades, net, won, lost) in acc.items():
+        for bot_id, record in (await self._live_trades(RECORD_HOURS)).items():
+            trades, net = len(record), sum(n for n, _roi in record)
+            won, lost = sum(n for n, _roi in record if n > 0), -sum(n for n, _roi in record if n <= 0)
             pf = (won / lost) if lost > 0 else None
             out[bot_id] = (stake_tier(int(trades), net, pf), {"trades": int(trades), "net_sol": round(net, 4),
                                                               "profit_factor": round(pf, 2) if pf is not None else None, "hours": RECORD_HOURS})
@@ -863,13 +871,19 @@ class TrainingCoordinator:
 
     async def _stake_review(self, s: Session, bots: dict[str, dict[str, Any]]) -> str:
         """Money follows results: each bot's share of the paper wallet from its live record of training trades over the last
-        RECORD_HOURS (star 0.40, normal 0.25, weak 0.15 SOL); a drainer sits out until it is replaced at the next evolution."""
-        from trainer.paper_ledger import RECORD_HOURS, TIER_STAKES, set_stake
+        RECORD_HOURS (star 0.40, normal 0.25, weak 0.15 SOL); a drainer sits out until it is replaced at the next evolution. And only a
+        bot whose record is proof bets the normal size (paper_ledger.py)."""
+        from trainer.paper_ledger import PROOF_HOURS, RECORD_HOURS, TIER_STAKES, proof, set_proof, set_stake
 
         tiers = await self._live_tiers()
+        long_record = await self._live_trades(PROOF_HOURS)
         ledger = read_paper_ledger()
-        changes, drained = [], []
+        changes, drained, proved = [], [], []
         for bot_id in bots:
+            result = proof([roi for _net, roi in long_record.get(bot_id, ())])
+            set_proof(bot_id, result)
+            if result["proven"] != bool((ledger["bots"].get(bot_id) or {}).get("proven")):
+                proved.append(f"{bot_id} {'proved itself and bets the normal size' if result['proven'] else 'bets small again'}")
             tier, record = tiers.get(bot_id) or ("normal", {"trades": 0, "net_sol": 0.0, "profit_factor": None, "hours": RECORD_HOURS})
             trades, net, pf = record["trades"], record["net_sol"], record["profit_factor"]
             entry = ledger["bots"].get(bot_id) or {}
@@ -888,6 +902,8 @@ class TrainingCoordinator:
         parts = []
         if changes:
             parts.append("stakes by live record: " + ", ".join(changes))
+        if proved:
+            parts.append("; ".join(proved))
         if drained:
             parts.append(f"{', '.join(drained)} sit out (drained the wallet) until evolution replaces them")
         return "; ".join(parts)
@@ -955,7 +971,8 @@ class TrainingCoordinator:
             await self.svc.conn.commit()
 
         with contextlib.suppress(RuntimeError):
-            asyncio.get_running_loop().create_task(write())
+            asyncio.get_running_loop()  # nothing to write to without one
+            self.jobs.start(write())
 
     def _summary(self, s: Session) -> str:
         parts = []
@@ -1007,7 +1024,7 @@ class TrainingCoordinator:
 
 EXIT_NAMES = {
     "reflex_whale": "panic exits on one big sell", "reflex_dev_sell": "exits when the creator sold", "stop_loss": "stop losses",
-    "stagnation": "stalled-coin exits", "progress_stop": "curve-fell exits", "trailing_stop": "trailing stops", "max_hold": "held-too-long exits",
+    "stagnation": "stalled-coin exits", "progress_stop": "curve-fell exits", "trailing_stop": "trailing stops", "max_hold": "held-too-long exits", "ride_over": "rides sold on the clock",
     "migrated": "graduations", "pre_graduation_tp": "profit taken before graduation", "migrated_hold": "sales a few minutes after graduation", "take_initials": "stake taken back at a profit", "dev_sold": "creator-selling exits",
 }
 

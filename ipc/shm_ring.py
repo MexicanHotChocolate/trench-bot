@@ -61,6 +61,7 @@ TICK_TRACKED_WALLET = 1 << 3
 TICK_DEV_WALLET = 1 << 4
 TICK_MAYHEM = 1 << 5
 TICK_STATE_ONLY = 1 << 6  # reserves update without a trade (accountSubscribe / poller)
+TICK_HISTORY = 1 << 7  # a trade fetched afterwards: for the recording only, the present must not jump back to it
 
 TICK_DTYPE = np.dtype(
     [

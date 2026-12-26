@@ -37,13 +37,14 @@ from trainer.genetic_optimizer import GateConfig
 
 LAMPORTS = 1_000_000_000
 GATE = GateConfig()
+RADAR_OLD_S = 20.0  # the radar's screen is written every two seconds: older than this, something is wrong
 USER_STOPPED_FLAG = PROJECT_ROOT / "data" / "stopped_by_user.flag"  # opening the app does not restart a bot you stopped
 EXPORT_DIR = PROJECT_ROOT / "exports"
 CHECK_LABELS = {
     "migrated": "Still on the bonding curve", "mayhem": "Not a Mayhem coin", "progress": "Curve progress (%)",
     "observed": "Watched long enough (s)", "dev_sold": "Creator sold (% of supply)", "in30": "Net buying, last 30 s (SOL)",
     "bs30": "Buy/sell ratio, 30 s", "u60": "Unique buyers, 60 s", "ur60": "Unique-buyer ratio, 60 s", "vel": "Curve speed (%/s)",
-    "gate": "Rug filter (risk)", "ai": "AI hype score", "wallets": "Tracked smart wallets buying", "mcap": "Market cap (SOL)", "mentions": "Social posts (Telegram / DEX Screener)", "voices": "Different authors", "source": "Track record of who posted it",
+    "crowd": "Real crowd (% of wallets that ever sold)", "crew": "Known crash crew (% of its wallets)", "creator_buy": "Creator's buy in the launch (SOL)", "launch_age": "Seconds since launch", "operator": "Earlier launches by the same creator amount", "gate": "Rug filter (risk)", "ai": "AI hype score", "wallets": "Tracked smart wallets buying", "mcap": "Market cap (SOL)", "mentions": "Social posts (Telegram / DEX Screener)", "voices": "Different authors", "source": "Track record of who posted it",
     "venue": "Venue supported", "in30_max": "No spike chasing (SOL in 30 s)", "u60_max": "Not too crowded (buyers in 60 s)",
     "observed_max": "Not a stale coin (s watched)", "vel_max": "Not parabolic (%/s)", "p_win": "Learned win odds", "hype": "Hype score (0-10)", "p_dump": "Dump risk (learned)", "market": "Market, last 2 h (avg result %)", "quiet": "Quiet hours (UTC)", "dev_record": "Dev's record (worst devs)", "age": "Coin age (s since launch)", "creator": "Creator's earlier launches",
 }
@@ -91,7 +92,8 @@ SKIP_LABELS = {
     "skip_benched": "sitting out: its rules lose on the newest coins",
     "skip_match": "paused: a compete match is running",
     "skip_coin_crowded": "enough bots already hold this coin", "skip_pool_full": "the shared wallet is already at its deployment cap", "skip_bot_share": "this bot already uses its share of the wallet",
-    "skip_training": "the bot is in a training session", "skip_twin": "a bot with the same strategy took this coin at the same moment", "skip_whale_holder": "rug guard: one wallet holds too much of the supply", "skip_council": "its councilor vetoed the trade", "skip_portion_spent": "the bot used up its wallet portion and goes to training",
+    "skip_training": "the bot is in a training session", "skip_twin": "a bot with the same strategy took this coin at the same moment", "skip_whale_holder": "rug guard: one wallet holds too much of the supply",
+    "skip_holder_group": "rug guard: a group of big wallets could crash the price together", "skip_tested_sale": "rug guard: a big wallet was just testing its sale", "skip_council": "its councilor vetoed the trade", "skip_portion_spent": "the bot used up its wallet portion and goes to training",
 }
 _CLOSED = ("CLOSED_TP", "CLOSED_SL", "CLOSED_TIME", "CLOSED_ANTIRUG", "CLOSED_MIRROR", "REVERTED_ENTRY")
 _OPEN = ("OPEN", "PARTIAL", "AWAITING_PUMPSWAP")
@@ -101,6 +103,7 @@ STRATEGY_NAMES = {
     "second_leg": "Second leg",
     "cex_momentum": "CEX momentum",
     "social_scout": "Social scout",
+    "launch_ride": "Launch ride",
 }
 EXIT_REASONS = {
     "pre_graduation_tp": "Took profit before graduation",
@@ -112,10 +115,12 @@ EXIT_REASONS = {
     "progress_stop": "Curve fell below entry",
     "stagnation": "Stalled, no progress",
     "max_hold": "Held too long",
+    "ride_over": "Ride over, sold on the clock",
     "migrated": "Coin graduated",
     "migrated_hold": "Sold a few minutes after graduation",
     "migrated_late": "Sold late after graduation (engine restart)",
     "dev_sold": "Creator sold",
+    "reflex_tested_sale": "A big wallet tested its sale (instant exit)",
     "whale_dump": "Large holder dumped",
     "smart_money_exit": "Tracked wallets sold",
     "tp1": "First take-profit",
@@ -193,7 +198,8 @@ OVERVIEW_VIEW_PATH = PROJECT_ROOT / "data" / "overview_view.json"
 # how a closed trade ended, grouped for the per-bot breakdown on the Overview (first matching prefix wins)
 EXIT_GROUPS = (("Graduated", ("migrated", "pre_graduation_tp", "take_initials")), ("Stop loss", ("stop_loss",)),
                ("Panic sell on one big sell", ("reflex_whale", "whale_dump")), ("Creator sold", ("reflex_dev_sell", "dev_sold")),
-               ("Stalled", ("stagnation",)), ("Curve fell", ("progress_stop",)), ("Trailing stop", ("trailing_stop",)), ("Time limit", ("max_hold",)))
+               ("A big wallet tested its sale", ("reflex_tested_sale",)),
+               ("Stalled", ("stagnation",)), ("Curve fell", ("progress_stop",)), ("Trailing stop", ("trailing_stop",)), ("Time limit", ("max_hold", "ride_over")))
 
 
 def _exit_group(reason: str | None) -> str:
@@ -207,6 +213,8 @@ class DesktopApi:
         self._conn: sqlite3.Connection | None = None
         self._bus: Bus | None = None
         self._bus_key: tuple[int, float] | None = None
+        self._radar_files: list[Any] = []  # the crash radar's files when they were last read...
+        self._radar_facts: dict[str, Any] = {}  # ...and what they said
 
     # ------------------------------------------------------------------ plumbing
 
@@ -281,6 +289,7 @@ class DesktopApi:
         alerts = self._q("SELECT COUNT(*) AS n FROM alerts WHERE ts_ms > ?", (int((time.time() - 86400) * 1000),))
         bots = self._q("SELECT COUNT(*) AS n FROM bot_genomes WHERE is_alive = 1")
         coins = sum(1 for _ in bus.table.iter_live()) if bus is not None else 0
+        radar = self._this_run("radar", runtime)
         processes_ok = 0
         processes_total = 0
         if bus is not None:
@@ -307,6 +316,7 @@ class DesktopApi:
                 "bots": bots[0]["n"] if bots else 0,
                 "trades": open_count[0]["n"] if open_count else 0,
                 "coins": coins,
+                "radar": radar.get("ringing", 0) if radar.get("age_s", 0) < RADAR_OLD_S else 0,
                 "alerts": alerts[0]["n"] if alerts else 0,
             },
         }
@@ -614,7 +624,7 @@ class DesktopApi:
             return {"error": "unknown bot"}
         r = rows[0]
         params = orjson.loads(r["params_json"])
-        space = specs(r["strategy_type"]) if r["strategy_type"] in ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum") else {}
+        space = specs(r["strategy_type"]) if r["strategy_type"] in ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "launch_ride") else {}
         rules = "\n".join(f"- {k} = {v}" + (f" [{space[k].low}..{space[k].high}]" if k in space and space[k].kind != "bool" else "") for k, v in params.items())
         lessons = [x["title"] for x in self._q("SELECT title FROM decisions WHERE kind = 'lesson' AND bot_id = ? ORDER BY ts_ms DESC LIMIT 10", (bot_id,))]
         trades = self._trade_rows("WHERE p.bot_id = ?", (bot_id,), 20)
@@ -780,7 +790,7 @@ class DesktopApi:
         results = {r["bot_id"]: r for r in self._q(
             "SELECT bot_id, COUNT(*) AS n, SUM(net_realized_pnl_lamports > 0) AS won, SUM(net_realized_pnl_lamports) AS net FROM positions_ledger "
             "WHERE closed_ts_ms >= ? AND status != 'REVERTED_ENTRY' GROUP BY bot_id", (round_since,))}
-        styles = {"final_stretch": "Late snipers (Final stretch)", "wallet_convergence": "Wallet copiers", "social_scout": "Social snipers"}
+        styles = {"final_stretch": "Late snipers (Final stretch)", "wallet_convergence": "Wallet copiers", "social_scout": "Social snipers", "launch_ride": "Launch riders"}
         snipers: dict[str, list[dict[str, Any]]] = {}
         for b in bots:
             params = orjson.loads(b["params_json"])
@@ -902,7 +912,7 @@ class DesktopApi:
             bots.append({"bot_id": bot_id, "strategy": STRATEGY_NAMES.get(strategy, strategy), "size_sol": _sol(x.get("size")),
                          "balance_sol": _sol(x.get("balance")), "free_sol": _sol(x.get("free")), "committed_sol": _sol(x.get("committed")),
                          "training": bool(x.get("training") or led.get("training")), "resets": int(led.get("resets", 0) or 0),
-                         "trainings": int(led.get("trainings", led.get("resets", 0)) or 0), "built": strategy in (STRATEGY_NAMES["final_stretch"], STRATEGY_NAMES["wallet_convergence"], STRATEGY_NAMES["social_scout"]),
+                         "trainings": int(led.get("trainings", led.get("resets", 0)) or 0), "built": strategy in (STRATEGY_NAMES["final_stretch"], STRATEGY_NAMES["wallet_convergence"], STRATEGY_NAMES["social_scout"], STRATEGY_NAMES["launch_ride"]),
                          "last_reset_ms": led.get("since_ms") or None, "known": bool(x),
                          "benched": ((led.get("benched") or {}).get("reason") or "") if (led.get("benched") or x.get("benched")) else ""})
         try:
@@ -1201,7 +1211,7 @@ class DesktopApi:
         return {"watching": watching[:8], "checks_hour": counts.get("check", 0) + counts.get("signal", 0), "signals_hour": counts.get("signal", 0),
                 "skips_hour": counts.get("skip", 0), "last_signal_ts": last_signal[0]["t"] if last_signal else None,
                 "last_entry_ts": last_entry[0]["t"] if last_entry else None, "tiers": market.get("tiers") or {},
-                "band_discovered": market.get("band_discovered")}
+                "discovered": market.get("discovered")}
 
     def _bot_series(self) -> dict[str, list[list[float]]]:
         rows = self._q(
@@ -1286,6 +1296,9 @@ class DesktopApi:
             if strategy == "social_scout":
                 return (f"Buys coins with {p['min_mentions']}+ social posts from {p['min_voices']}+ voices at {p['entry_progress_min']:.0f}–"
                         f"{p['entry_progress_max']:.0f}% of the curve when buying is real; stop {p['stop_loss_pct']:.0f}%")
+            if strategy == "launch_ride":
+                who = f" and the same amount paid in {p['min_operator_rides']:.0f}+ earlier launches" if p.get("min_operator_rides") else ""
+                return f"Rides launches whose creator buys {p['min_creator_buy_sol']:.0f}+ SOL at once{who}: in within {p['max_launch_age_s']:.0f} s, out {p['hold_s']:.0f} s later"
             if strategy == "second_leg":
                 return f"Buys {p['pullback_min_pct']:.0f}–{p['pullback_max_pct']:.0f}% pullbacks after graduation; stop {p['stop_loss_pct']:.0f}%"
             if strategy == "cex_momentum":
@@ -1303,6 +1316,8 @@ class DesktopApi:
             return ("trading", f"Trading on paper · {n} tracked wallets") if n else ("waiting", "Waiting for the wallet harvester to find wallets")
         if strategy == "social_scout":
             return "trading", "Trading on paper · buys coins posted on Telegram / DEX Screener when the chart agrees"
+        if strategy == "launch_ride":
+            return "trading", "Trading on paper · rides launches with a big creator buy for half a minute"
         if strategy == "second_leg":
             return "blocked", "Needs PumpSwap trading (not built yet)"
         return "blocked", "Needs the Alpaca service (not built yet)"
@@ -1336,10 +1351,11 @@ class DesktopApi:
         last_entry = {r["bot_id"]: r["t"] for r in self._q("SELECT bot_id, MAX(entry_signal_ts_ms) AS t FROM positions_ledger GROUP BY bot_id")}
         open_by_bot = {r["bot_id"]: r["n"] for r in self._q(
             f"SELECT bot_id, COUNT(*) AS n FROM positions_ledger WHERE status IN ({','.join('?' * len(_OPEN))}) GROUP BY bot_id", _OPEN)}
+        from ipc import quick_settings as quick
+        from trainer.paper_ledger import PROOF_MONEY, read_paper_ledger
+
         ledger_bots: dict[str, Any] = {}
         with contextlib.suppress(Exception):
-            from trainer.paper_ledger import read_paper_ledger
-
             ledger_bots = read_paper_ledger()["bots"]
         bots = []
         for rank, r in enumerate(rows, start=1):
@@ -1358,6 +1374,8 @@ class DesktopApi:
                 "reverts": r["reverted_simulations"], "series": series.get(r["bot_id"], []), "gate": self._gate(r),
                 "state": state, "state_label": state_label,
                 "tier": lb.get("tier") or "normal", "stake_sol": lb.get("portion_sol"), "record": lb.get("record") or {},
+                "small_bets": bool(quick.load()["prove_first"]) and not lb.get("proven"), "proof_trades": int((lb.get("proof") or {}).get("trades") or 0),
+                "proof_money": float((lb.get("proof") or {}).get("money") or 1.0), "proof_needs": PROOF_MONEY,
                 "benched": (lb.get("benched") or {}).get("reason") or "",
             })
         return {"bots": bots}
@@ -1410,6 +1428,7 @@ class DesktopApi:
                 "curve_fees_sol": _sol(curve_fees), "network_fees_sol": _sol(network), "tips_sol": _sol(tips),
                 "units": r["entry_sim_units"], "landing_ms": r["entry_landing_delay_ms"], "sim_mode": r["sim_mode"] or "",
                 "mode": r["execution_mode"],
+                "holders": orjson.loads(r.get("entry_holders_json") or "null"),  # the big wallets at the buy; none on trades from before it was saved
             })
         return out
 
@@ -1582,8 +1601,10 @@ class DesktopApi:
         market, engine, trainer = health.get("market") or {}, health.get("engine") or {}, health.get("trainer") or {}
         lines += [
             f"- Processes: {', '.join(f'{p['role']} ({'ok' if p['ok'] else 'NOT RESPONDING'}, {p['restarts']} restarts)' for p in health.get('processes', [])) or 'not running'}",
-            f"- Feeds: PumpPortal {'up' if market.get('pumpportal_connected') else 'down'}, Helius {'up' if market.get('helius_connected') else 'down'}, "
-            f"curve band {'up' if market.get('band_connected') else 'down'} ({market.get('band_discovered', 0)} coins discovered)",
+            f"- Feeds: PumpPortal {'up' if market.get('pumpportal_connected') else 'down'}, "
+            f"Helius {'not used (no key)' if market.get('has_key') is False else 'up' if market.get('helius_connected') else 'down'}, "
+            f"all of pump.fun {'up' if market.get('public_logs_connected') else 'down'} ({market.get('discovered', 0)} older coins discovered), "
+            f"new coins followed from birth {market.get('followed', 0)}",
             f"- Tiers: {market.get('tiers', {})}",
             f"- Engine counters: {engine.get('stats', {})}",
             f"- Safe mode: {engine.get('safe_mode')} {engine.get('safe_reason', '')}; paused: {engine.get('paused')}",
@@ -1644,6 +1665,50 @@ class DesktopApi:
                 "audited": bool(flags & STATE_AUDITED), "trade_data": bool(flags & STATE_TRADE_DATA), "migrated": bool(flags & STATE_MIGRATED),
             })
         return {"running": True, "coins": coins, "market": read_status("market") or {}}
+
+    # ------------------------------------------------------------------ crash radar
+
+    @staticmethod
+    def _this_run(name: str, runtime: dict[str, Any] | None) -> dict[str, Any]:
+        """A status file, with its age. Empty when the bot is off or has not written it since it started."""
+        status = (read_status(name) or {}) if runtime else {}
+        written = float(status.get("ts") or 0)
+        return {**status, "age_s": round(max(0.0, time.time() - written), 1)} if runtime and written >= float(runtime["started"]) else {}
+
+    def _radar_learned(self) -> dict[str, Any]:
+        """What the model in use has learned from, its last rounds of training, and how many new crashes wait. Read again only when a file changed."""
+        from radar.grow import HISTORY, MIN_NEW, history, new_crashes
+        from radar.predict import OWN_WEIGHTS, Radar
+        from radar.watch import HOME
+
+        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN_WEIGHTS, HOME / HISTORY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
+        if files != self._radar_files:
+            model, rounds = Radar.newest(HOME), history(HOME)
+            meta = model.meta
+            self._radar_facts = {"own": model.own, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
+                                 "promise": round(100 * meta.get("promise", 0), 1), "promised_on": meta.get("promised_on"), "waiting": self._radar_facts.get("waiting"), "needed": MIN_NEW,
+                                 "rounds": len(rounds), "won": sum(bool(r.get("used")) for r in rounds), "last": rounds[-6:][::-1]}
+            self._radar_files = files
+            # Two weeks of collected coins take half a minute to count, so the page does not wait for it
+            threading.Thread(target=lambda facts=self._radar_facts: facts.update(waiting=new_crashes(HOME)), daemon=True).start()
+        return self._radar_facts
+
+    @_safe
+    def radar(self) -> dict[str, Any]:
+        """The Radar view: what the crash radar hears right now (written by radar/board.py) and what it has learned so far."""
+        from ipc import quick_settings as quick
+
+        runtime = self._runtime()
+        screen, market, settings = self._this_run("radar", runtime), self._this_run("market", runtime), quick.load()
+        for coin in screen.get("coins", []):
+            coin["symbol"] = coin.get("symbol") or _short(coin["mint"])
+        try:
+            learned = self._radar_learned()
+        except Exception as exc:  # a file is damaged or just being replaced: the live part still works
+            learned = {"error": str(exc)}
+        return {"running": runtime is not None, "up_s": round(time.time() - float(runtime["started"])) if runtime else 0, "screen": screen, "old": screen.get("age_s", 0) > RADAR_OLD_S,
+                "learned": learned, "learns": settings["radar_learns"], "whole_market": settings["whole_market"], "behind_s": market.get("behind_s"),
+                "slow": bool(market.get("slow")), "resting": bool(market.get("market_rests")), "connected": market.get("public_logs_connected")}
 
     # ------------------------------------------------------------------ health & costs
 

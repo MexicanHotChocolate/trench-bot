@@ -452,8 +452,64 @@ CREATE TABLE IF NOT EXISTS grad_samples (       -- a graduated coin's PumpSwap p
 );
 """
 
+# What the coin's big holders had when the bot bought it (filters/holder_groups.py), so the rug guard's limits can be checked
+# against how those trades ended.
+SCHEMA_V11 = """
+ALTER TABLE positions_ledger ADD COLUMN entry_holders_json TEXT;
+"""
+
+# Big sales somebody tried out without sending them (streams/universe.py), at times seconds before the real one. Kept as long as the trades,
+# so tools/holder_report.py can check how often the price really crashed afterwards.
+SCHEMA_V12 = """
+CREATE TABLE IF NOT EXISTS tested_sales (
+    mint          TEXT NOT NULL,
+    user_address  TEXT NOT NULL,
+    slot          INTEGER NOT NULL,
+    ts            REAL NOT NULL,
+    pct           REAL NOT NULL,                 -- of the supply
+    progress      REAL,                          -- % of the curve at that moment
+    PRIMARY KEY (mint, user_address, slot)
+);
+"""
+
+# Mass dumps the bot watched: the wallets that sold one coin in one block (streams/crowd.py packs them, a few dozen per piece). The next coin
+# these wallets buy is recognised within seconds, also after a restart.
+SCHEMA_V13 = """
+CREATE TABLE IF NOT EXISTS mass_dumps (
+    mint      TEXT NOT NULL,
+    part      INTEGER NOT NULL,
+    ts        REAL NOT NULL,
+    slot      INTEGER,
+    progress  REAL,                              -- % of the curve before the crash
+    wallets   TEXT NOT NULL,
+    PRIMARY KEY (mint, part)
+);
+CREATE INDEX IF NOT EXISTS ix_mass_dumps_ts ON mass_dumps (ts);
+"""
+
+SCHEMA_V14 = """
+CREATE TABLE IF NOT EXISTS launch_rides (          -- what riding each launch would have made (streams/operators.py)
+    mint      TEXT PRIMARY KEY,
+    ts        REAL NOT NULL,
+    sol       REAL NOT NULL,                     -- the creator's buy in the launch, to the cent: the operator's fingerprint
+    pct       REAL NOT NULL                      -- result in %, fees paid
+);
+CREATE INDEX IF NOT EXISTS ix_launch_rides_ts ON launch_rides (ts);
+"""
+
+# What a coin looked like when it graduated. Its pool path is in grad_samples; together they answer who gets emptied (tools/after_report.py).
+SCHEMA_V15 = """
+CREATE TABLE IF NOT EXISTS grad_facts (
+    mint      TEXT PRIMARY KEY,
+    ts        REAL NOT NULL,
+    facts     TEXT NOT NULL                      -- JSON: wallets, holders, average purchase, what the crash radar thought
+);
+CREATE INDEX IF NOT EXISTS ix_grad_facts_ts ON grad_facts (ts);
+CREATE INDEX IF NOT EXISTS ix_grad_samples_ts ON grad_samples (ts);
+"""
+
 MIGRATIONS: dict[int, str] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8, 9: SCHEMA_V9,
-                              10: SCHEMA_V10}
+                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12, 13: SCHEMA_V13, 14: SCHEMA_V14, 15: SCHEMA_V15}
 LATEST_VERSION = max(MIGRATIONS)
 
 

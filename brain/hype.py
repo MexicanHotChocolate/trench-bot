@@ -29,6 +29,7 @@ from brain.social import MentionStore
 from brain.social import source_key
 from trainer.social_leads import SCORES_PATH, is_spam, read_scores
 from brain.telegram_feed import TelegramFeed, configured
+from background import Jobs
 from config import Settings
 from ipc.bus import Bus, Cursor, MsgKind, publish
 from ipc.status_file import write_status
@@ -36,6 +37,7 @@ from ipc.status_file import write_status
 logger = logging.getLogger("trench.brain")
 ROLE = "brain"
 SCORED_TIERS = ("FOCUS", "HOT", "WARM")
+COIN_MEMORY_S = 2 * 3600.0  # coins that never got anywhere are forgotten after this long
 RUGCHECK_URL = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
 
 
@@ -45,6 +47,7 @@ class CoinView:
     symbol: str = ""
     name: str = ""
     tier: str = ""
+    added: float = field(default_factory=time.time)
     dex: dict[str, Any] = field(default_factory=dict)
     last_scored: float = 0.0
     last_score: float | None = None
@@ -90,6 +93,7 @@ def combine(market: float, social: float | None, llm: dict[str, Any] | None, rug
 
 class BrainService:
     def __init__(self, settings: Settings, bus: Bus) -> None:
+        self.jobs = Jobs(logger)
         self.settings = settings
         self.bus = bus
         self._events = Cursor(bus.events)
@@ -132,6 +136,8 @@ class BrainService:
                     coin.symbol = str(body.get("symbol") or coin.symbol)
                     coin.name = str(body.get("name") or coin.name)
                     coin.tier = str(body.get("tier") or coin.tier)
+                    if coin.tier == "DEAD":
+                        del self.coins[mint]
                 elif kind == MsgKind.DEX_SNAPSHOT and mint in self.coins:
                     self.coins[mint].dex = body
                 elif kind == MsgKind.MIGRATION and mint in self.coins:
@@ -202,6 +208,7 @@ class BrainService:
             await asyncio.sleep(10)
             now = time.time()
             self.store.prune()
+            self.coins = {m: c for m, c in self.coins.items() if c.tier in SCORED_TIERS or now - c.added < COIN_MEMORY_S}
             social_on = self.telegram is not None or bool(self.store.by_mint)
             due = [c for c in self.coins.values() if c.tier in SCORED_TIERS and now - c.last_scored >= (30 if c.tier == "FOCUS" else 90)]
             due.sort(key=lambda c: SCORED_TIERS.index(c.tier))
@@ -212,7 +219,7 @@ class BrainService:
                 social = social_score(stats) if social_on else None
                 if (self.llm is not None and self.llm.available and len(self._llm_inflight) < 4 and coin.mint not in self._llm_inflight and len(stats["texts"]) >= 2
                         and (now - coin.llm_ts > 600 or stats["mentions"] >= 2 * max(1, coin.llm_mentions))):
-                    asyncio.create_task(self._llm_read(coin, stats["texts"], stats["mentions"]))
+                    self.jobs.start(self._llm_read(coin, stats["texts"], stats["mentions"]))
                 rug_danger = bool(coin.rug and coin.rug.get("danger"))
                 score = combine(market, social, coin.llm, rug_danger)
                 coin.last_scored = now

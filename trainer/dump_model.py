@@ -37,21 +37,24 @@ DUMP_ROI_PCT = -50.0
 MIN_AUC = 0.65
 MIN_DUMPS = 30
 SNAP_FEATURES = ("progress", "in30", "bs30", "u60", "ur60", "sr60", "gini", "cv", "vel", "obs", "dev_sold", "max_sell60", "p_rug")
-FEATURES = (*SNAP_FEATURES, "top10", "dev_pct", "bundler", "launches", "speed", "creator_prior", "creator_grads", "dev_buy_pct")
+OLD_FEATURES = (*SNAP_FEATURES, "top10", "dev_pct", "bundler", "launches", "speed", "creator_prior", "creator_grads", "dev_buy_pct")
+CROWD_FEATURES = ("sellers", "wallets", "crew", "top1")  # who is behind the coin (streams/crowd.py), since 2026-12-23
+FEATURES = (*OLD_FEATURES, *CROWD_FEATURES)
 LABELS = {"progress": "curve progress", "in30": "net buying 30 s", "bs30": "buy/sell ratio", "u60": "buyers 60 s", "ur60": "distinct-buyer share",
           "sr60": "wallet variety", "gini": "buy-size concentration", "cv": "buy rhythm", "vel": "curve speed", "obs": "time watched",
           "dev_sold": "creator sold", "max_sell60": "largest recent sell", "p_rug": "rug risk", "top10": "top-10 holders", "dev_pct": "creator holding",
           "bundler": "bundled at launch", "launches": "creator's other launches", "speed": "climb speed", "creator_prior": "creator's earlier coins",
-          "creator_grads": "creator's earlier graduates", "dev_buy_pct": "creator's first buy"}
+          "creator_grads": "creator's earlier graduates", "dev_buy_pct": "creator's first buy",
+          "sellers": "wallets that ever sold", "wallets": "wallets in the coin", "crew": "known crash wallets", "top1": "biggest wallet"}
 NEUTRAL_EXITS = {"reflex_sell_pct_supply": 3.0, "exit_on_dev_sell": True, "stop_loss_pct": 40.0, "trailing_stop_pct": 60.0, "max_hold_s": 1800,
                  "partial_exit_progress": 100.5, "partial_exit_fraction": 1.0, "stop_progress_drop": 12.0, "stagnation_s": 10**7,
                  "stagnation_min_gain": 0.0}
 
 
-def feature_row(values: Mapping[str, Any]) -> list[float]:
+def feature_row(values: Mapping[str, Any], names: tuple[str, ...] = FEATURES) -> list[float]:
     """The model's inputs in a fixed order; unknown values are NaN (the model handles missing values)."""
     out = []
-    for name in FEATURES:
+    for name in names:
         try:
             v = float(values.get(name))  # type: ignore[arg-type]
         except (TypeError, ValueError):
@@ -60,16 +63,18 @@ def feature_row(values: Mapping[str, Any]) -> list[float]:
     return out
 
 
-def live_features(snap: Any, audit: Mapping[str, Any] | None, p_rug: float) -> dict[str, float]:
-    """The same inputs from a live FeatureSnapshot and the coin's audit (math workers)."""
+def live_features(snap: Any, audit: Mapping[str, Any] | None, p_rug: float, crowd: Mapping[str, Any] | None = None) -> dict[str, float]:
+    """The same inputs from a live FeatureSnapshot, the coin's audit and its crowd (math workers)."""
     a = audit or {}
+    who = crowd if crowd is not None and crowd.get("born") else {}
     obs = float(snap.observed_s or 0.0)
     return {"progress": snap.progress, "in30": snap.net_inflow_30, "bs30": snap.buy_sell_ratio_30, "u60": float(snap.unique_buyers_60),
             "ur60": snap.unique_buyer_ratio_60, "sr60": snap.signer_ratio_60, "gini": snap.trade_gini_60, "cv": snap.inter_arrival_cv_60,
             "vel": snap.velocity_pct_s, "obs": obs, "dev_sold": snap.dev_sold_pct, "max_sell60": snap.max_sell_pct_60, "p_rug": p_rug,
             "top10": a.get("top10_pct"), "dev_pct": a.get("dev_pct"), "bundler": a.get("bundler_pct"), "launches": a.get("creator_launches_72h"),
             "speed": snap.progress / max(obs, 1.0) * 60.0, "creator_prior": a.get("creator_prior"), "creator_grads": a.get("creator_grads"),
-            "dev_buy_pct": a.get("dev_buy_pct")}
+            "dev_buy_pct": a.get("dev_buy_pct"), "sellers": who.get("sellers_pct"), "wallets": who.get("traders"), "crew": who.get("crew_pct"),
+            "top1": who.get("top_pct")}
 
 
 @dataclass(slots=True)
@@ -83,11 +88,16 @@ class DumpModel:
     fitted_ts: float = 0.0
     drivers: list[tuple[str, float]] = field(default_factory=list)
     lift: dict[str, float] = field(default_factory=dict)  # held-out: dump rate among the safest 20% vs everyone
+    features: tuple[str, ...] = FEATURES
+
+    def columns(self) -> list[int]:
+        """Which of today's inputs this model was trained on: one saved before the crowd columns keeps working until its next refit."""
+        return [FEATURES.index(name) for name in getattr(self, "features", OLD_FEATURES)]
 
     def probability(self, values: Mapping[str, Any]) -> float | None:
         if self.estimator is None:
             return None
-        x = np.array([feature_row(values)], dtype=np.float64)
+        x = np.array([feature_row(values)], dtype=np.float64)[:, self.columns()]
         return float(self.estimator.predict_proba(x)[0, 1])
 
     def save(self, path: Path = MODEL_PATH) -> None:
@@ -119,7 +129,7 @@ class DumpModel:
 
 def samples(corpus: Any, *, every_s: float = 10.0, lo: float = 58.0, hi: float = 96.0) -> dict[str, np.ndarray]:
     """Candidate entries from the corpus, their features, replayed outcome and coin."""
-    from trainer.replay import _C, simulate_position
+    from trainer.replay import simulate_position
 
     rows, coins = [], []
     for coin in range(corpus.coins):
@@ -151,7 +161,8 @@ def matrix(corpus: Any, rows: np.ndarray, coins: np.ndarray) -> np.ndarray:
     obs = corpus.m[rows, _C["obs"]]
     snap = [corpus.m[rows, _C[name]] for name in SNAP_FEATURES]
     speed = corpus.m[rows, 1] / np.maximum(obs, 1.0) * 60.0
-    return np.column_stack([*snap, a[:, 2], a[:, 3], a[:, 4], a[:, 5], speed, a[:, 6], a[:, 7], a[:, 8]]).astype(np.float64)
+    who = [corpus.m[rows, _C[name]] for name in CROWD_FEATURES]
+    return np.column_stack([*snap, a[:, 2], a[:, 3], a[:, 4], a[:, 5], speed, a[:, 6], a[:, 7], a[:, 8], *who]).astype(np.float64)
 
 
 def _fill_blank_columns(X: np.ndarray, rows: np.ndarray) -> np.ndarray:
@@ -220,7 +231,7 @@ def fit(corpus: Any, data: dict[str, np.ndarray] | None = None, old: DumpModel |
         yu = y[te][unseen]
         if yu.sum() >= 5 and len(yu) - yu.sum() >= 5:
             with contextlib.suppress(Exception):
-                old_p = old.estimator.predict_proba(X[te][unseen])[:, 1]
+                old_p = old.estimator.predict_proba(X[te][unseen][:, old.columns()])[:, 1]
                 model.lift = {"unseen_entries": float(len(yu)), "unseen_dumps": float(yu.sum()),
                               "new_auc_unseen": round(float(roc_auc_score(yu, p[unseen])), 4),
                               "old_auc_unseen": round(float(roc_auc_score(yu, old_p)), 4)}

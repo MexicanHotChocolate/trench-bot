@@ -127,7 +127,7 @@ def draw(trades: list[Trade], s: dict, path: Path) -> None:
     top.xaxis.set_major_locator(mdates.DayLocator(interval=2))
     top.grid(axis="y", color=grid)
     groups = {"Held past graduation": ("held_past_graduation", "graduation"), "Take profit": ("take_profit",), "Stop loss": ("stop_loss",),
-              "Stalled or timed out": ("stagnation", "max_hold", "progress_stop"), "Trailing stop": ("trailing_stop",)}
+              "Stalled or timed out": ("stagnation", "max_hold", "progress_stop", "ride_over"), "Trailing stop": ("trailing_stop",)}
     grouped = {name: sum(s["by_reason"].get(k, (0, 0.0))[1] for k in keys) for name, keys in groups.items()}
     grouped["Everything else"] = s["total_sol"] - sum(grouped.values())
     items = sorted(grouped.items(), key=lambda kv: -kv[1])

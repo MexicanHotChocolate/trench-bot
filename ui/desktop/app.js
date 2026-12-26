@@ -14,6 +14,7 @@ const state = {
   range: load("range", "all"),
   tradeFilter: "all",
   thinkFilter: "all",
+  radarOrder: "danger",
   mode: load("mode", "paper"),
   drawer: null,
   sorts: {},
@@ -186,9 +187,9 @@ function meter(met, total) {
   return `<span class="meter" aria-hidden="true">${cells}</span>`;
 }
 
-function bar(fraction, cls = "") {
+function bar(fraction, cls = "", mark = null) {
   const f = Math.max(0, Math.min(1, isNum(fraction) ? fraction : 0));
-  return `<span class="bar"><i class="${cls}" style="width:${(f * 100).toFixed(1)}%"></i></span>`;
+  return `<span class="bar"><i class="${cls}" style="width:${(f * 100).toFixed(1)}%"></i>${isNum(mark) ? `<b style="left:${(mark * 100).toFixed(1)}%"></b>` : ""}</span>`;
 }
 
 const STATUS_LABEL = {
@@ -247,6 +248,7 @@ function renderStatus() {
   setCount("bots", counts.bots);
   setCount("trades", counts.trades ? `${counts.trades} open` : "");
   setCount("coins", s.running ? counts.coins : "");
+  setCount("radar", s.running && counts.radar ? `${counts.radar} ringing` : "");
   setCount("health", counts.alerts ? `${counts.alerts} alert${counts.alerts > 1 ? "s" : ""}` : "", counts.alerts > 0);
   const competeCount = $(`[data-count="compete"]`);
   if (competeCount) { competeCount.textContent = s.compete ? "LIVE" : ""; competeCount.classList.toggle("live", !!s.compete); }
@@ -676,7 +678,7 @@ function renderThinking() {
     { key: "detail", label: "What's in the way", cls: "reason", render: (e) => `<span title="${esc(e.detail)}">${esc(e.detail || DASH)}</span>` },
   ], r.closest, { sortable: false, rowAttrs: (e) => rowOpen("decision", e.id) })
     : emptyNote(running ? "Nothing close yet" : "The bot is not running",
-      running ? "Coins show up here once they pass 50% of their bonding curve. The band stream finds them within seconds; checks repeat every 30 seconds while they stay interesting."
+      running ? "Coins show up here once they pass 50% of their bonding curve. The bot hears every trade, so that takes seconds; checks repeat every 30 seconds while they stay interesting."
         : "Start it from the sidebar. Every coin that gets near a trade will be checked here against all twenty bots."));
   const events = r.events || [];
   put($("#thinking-feed"), events.length ? events.slice(0, 200).map((e) => {
@@ -1081,7 +1083,8 @@ function botStateBadge(b) {
   const stake = b.tier === "star" ? `<span class="sub pos" title="${esc(`Money follows results: a bigger share of the wallet (${num(b.stake_sol, 2)} SOL).${rec}`)}">Star · stake ${num(b.stake_sol, 2)} SOL</span>`
     : b.tier === "weak" ? `<span class="sub" title="${esc(`Money follows results: a smaller share of the wallet (${num(b.stake_sol, 2)} SOL).${rec}`)}">Reduced stake ${num(b.stake_sol, 2)} SOL</span>`
     : b.tier === "drainer" ? `<span class="sub neg" title="${esc(`${b.benched}${rec}`)}">Sits out: drained the wallet</span>` : "";
-  return `<span class="badge ${cls}" title="${esc(b.state_label)}">${esc(short)}</span>${stake}`;
+  const proof = b.small_bets ? `<span class="sub" title="${esc(`Prove it first: a fifth of the normal bet until luck is ruled out. Picture gamblers who bet a fixed part of their money on every trade of this bot. Without an edge they turn 1 into ${num(b.proof_needs)} at most once in ${num(b.proof_needs)} times, however long one waits. After ${num(b.proof_trades)} trades their 1 is now ${num(b.proof_money, 2)}.`)}">Small bets · proof ${pct(Math.max(0, Math.min(100, (100 * Math.log(b.proof_money)) / Math.log(b.proof_needs))), { signed: false, digits: 0 })}</span>` : "";
+  return `<span class="badge ${cls}" title="${esc(b.state_label)}">${esc(short)}</span>${stake}${proof}`;
 }
 
 function gateCell(g) {
@@ -1196,6 +1199,209 @@ function renderCoins() {
     : emptyNote("No coins yet", "New pump.fun launches stream in within seconds of starting."));
 }
 
+/* ------------------------------------------------------------------ radar */
+
+async function refreshRadar() {
+  const r = await call("radar");
+  if (r.error) { $("#radar-meta").textContent = `Could not read the radar: ${r.error}`; return; }
+  state.cache.radar = r;
+  renderRadar();
+}
+
+function radarNote(r) {
+  if (r.demo) return "This is a recording from December 23, 2026, played three times as fast. The model never learned from these coins. With the bot running you see the live market here.";
+  if (!r.running || !r.screen.coins) return "";
+  if (r.old) return `No news from the radar for ${dur(r.screen.age_s)}. What you see here is from then. The Health page says which part of the bot has stopped.`;
+  if (!isNum(r.screen.alarm)) return "The radar's model could not be read, so it has no opinion about any coin. The bot goes on without it.";
+  if (r.connected === false) return "The connection to pump.fun is down. It comes back by itself.";
+  if (r.resting) return "Your internet cannot carry every trade right now, so the big feed rests for a few minutes and starts again by itself. Until then the radar only sees part of the market.";
+  if (r.slow) return `Your internet is ${dur(r.behind_s)} behind. A warning comes that much later, and a crash can be over before you see it here.`;
+  if (!r.whole_market) return "Listening to all of pump.fun is switched off in the settings. The radar misses most trades, so it can judge only a few coins.";
+  return "";
+}
+
+function radarState(c) {
+  const sub = (text, cls = "") => `<span class="sub ${cls}">${esc(text)}</span>`;
+  if (c.state === "alarm") return `<span class="badge wait">Alarm</span>${sub(`rang ${dur(c.rang_s)} ago`)}`;
+  if (c.state === "crashed") {
+    return `<span class="badge bad">Crashed</span>${isNum(c.warned_s) ? sub(`warned ${dur(c.warned_s)} before`, "pos") : sub(isNum(c.chance) ? "no warning" : "it could not judge this one")}`;
+  }
+  const rang = isNum(c.rang_s) ? sub("false alarm", "warn") : "";
+  if (c.state === "graduated") return `<span class="badge ok">Graduated</span>${rang}`;
+  if (c.state === "gone") return `<span class="badge off">Gone quiet</span>${rang}`;
+  return `<span class="badge off">Watching</span>${c.holes ? sub("trades were missed") : isNum(c.rang_s) ? sub(`calmer, rang ${dur(c.rang_s)} ago`) : ""}`;
+}
+
+// Right before the crash the chance often sinks again, and next to "warned" that looks like a mistake
+const radarChance = (c) => (c.state === "crashed" && isNum(c.highest) ? c.highest : c.chance);
+// The alarm moves with the market, but every coin keeps the level it was born with
+const radarLevel = (c, screen) => (isNum(c.alarm) ? c.alarm : screen.alarm);
+
+function radarSuspects(c) {
+  if (!c.suspects) return `<span class="faint">${isNum(c.suspects) ? "none" : DASH}</span>`;
+  return `${num(c.suspects)}<span class="sub">${isNum(c.right) ? `${num(c.right)} sold in it` : `of ${num(c.wallets)}`}</span>`;
+}
+
+function radarStats(s) {
+  const h = s.hour;
+  const since = Math.min(3600, Date.now() / 1000 - s.since);
+  const last = since >= 3570 ? "last hour" : since < 60 ? "just started" : `last ${num(since / 60)} min`;
+  const small = (text) => `<small>${esc(text)}</small>`;
+  return [
+    ["Coins watched now", `${num(s.watching)}${s.ringing ? small(`${num(s.ringing)} ringing`) : ""}`],
+    [`Alarms, ${last}`, num(h.alarms)],
+    [`Crashes, ${last}`, `${num(h.crashes)}${h.blind ? small(`+${num(h.blind)} not judged`) : ""}`, h.blind ? "Not judged: the bot missed the launch or some of the trades" : ""],
+    ["Warned in time", h.crashes ? `${num(h.warned)} of ${num(h.crashes)}${isNum(h.before_s) ? small(`typically ${dur(h.before_s)}`) : ""}` : DASH],
+    ["False alarms", `${num(h.false)}${h.normal ? small(`${pct((100 * h.false) / h.normal, { signed: false })} of ${num(h.normal)} coins`) : ""}`, "Coins that rang and then ended without a crash, out of all that ended without one"],
+  ].map(([k, v, tip]) => `<div${tip ? ` data-tip="${esc(tip)}"` : ""}><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("");
+}
+
+function radarLearned(r) {
+  const k = r.learned;
+  if (k.error) return `<div><dt>What it has learned</dt><dd class="small">Could not be read: ${esc(k.error)}</dd></div>`;
+  const last = k.last[0];
+  const small = (text) => `<small>${esc(text)}</small>`;
+  return [
+    ["Has learned from", `${num(k.coins)} coins${small(`${num(k.crashes)} crashed`)}`],
+    ["Last training", last ? clock(last.ts * 1000) : "Not yet"],
+    ["Result", last ? (last.used ? "New model took over" : "Old model stays") : "Still the original model"],
+    ["New crashes collected", !r.learns ? "Learning is off" : !isNum(k.waiting) ? "Counting" : `<span class="radar-wait">${num(k.waiting)} of ${num(k.needed)}${bar(k.waiting / k.needed, k.waiting >= k.needed ? "pos" : "")}</span>`],
+    ["More", `<button class="link" data-open="rounds" data-id="radar">How it learns</button>`],
+  ].map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${b}</dd></div>`).join("");
+}
+
+function renderRadar() {
+  const r = state.cache.radar;
+  $$("[data-radar]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.radar === state.radarOrder)));
+  if (!r) return put($("#radar-table"), LOADING);
+  const s = r.screen;
+  const live = r.running && s.coins;
+  $("#radar-meta").textContent = live ? [isNum(s.alarm) ? `Alarm for new coins above ${pct(s.alarm, { signed: false })}` : "", `updated ${dur(s.age_s)} ago`].filter(Boolean).join(" · ") : "";
+  const note = radarNote(r);
+  put($("#radar-note"), note ? `<p class="warn-note">${esc(note)}</p>` : "");
+  put($("#radar-stats"), live ? radarStats(s) : "");
+  put($("#radar-learned"), radarLearned(r));
+  const graduates = (live && s.graduates) || [];
+  $(".radar-tabs").hidden = !live || !(s.coins.length || graduates.length);
+  if (!live) {
+    const starting = r.running && r.up_s < 90;
+    put($("#radar-table"), !r.running ? emptyNote("The bot is not running", "The radar listens while it runs. Start it from the sidebar and new coins show up here within seconds.")
+      : starting ? emptyNote("Starting up", "The radar begins with the next coin that is launched. That takes a few seconds.")
+        : emptyNote("No word from the radar yet", "The part of the bot that listens to the market has not reported. The Health page says if it is running."));
+    return;
+  }
+  if (state.radarOrder === "graduates") return put($("#radar-table"), graduatesTable(graduates));
+  const over = (c) => isNum(c.ended_s);
+  const coins = state.radarOrder === "ended" ? s.coins.filter(over).sort((a, b) => a.ended_s - b.ended_s)
+    : state.radarOrder === "newest" ? s.coins.filter((c) => !over(c)).sort((a, b) => a.age_s - b.age_s) : s.coins;
+  put($("#radar-table"), coins.length ? table("radar", [
+    { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol)}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
+    { key: "chance", label: "Chance of a crash", title: "The thin line is the coin's alarm level. For a crashed coin this is the highest it ever was", render: (c) => (isNum(radarChance(c))
+      ? `<span class="progress-cell">${bar(radarChance(c) / 100, radarChance(c) > radarLevel(c, s) ? "neg" : "", radarLevel(c, s) / 100)}<span class="num">${pct(radarChance(c), { signed: false, digits: 0 })}</span></span>`
+      : `<span class="faint">${c.holes ? "Cannot say" : c.trades < 8 ? "Too few trades" : "Not looked yet"}</span>`) },
+    { key: "state", label: "State", render: radarState },
+    { key: "suspects", label: "Suspected wallets", num: true, title: "Wallets that probably belong to the same person. Looked up once a coin rings.", render: radarSuspects },
+    { key: "age_s", label: "Age", num: true, render: (c) => esc(dur(c.age_s)) },
+    { key: "progress", label: "Bonding curve", render: (c) => `<span class="progress-cell">${bar(c.progress / 100, c.state === "graduated" ? "pos" : "")}<span class="num">${c.state === "graduated" ? "Done" : pct(c.progress, { signed: false, digits: 0 })}</span></span>` },
+    { key: "trades", label: "Trades", num: true, render: (c) => num(c.trades) },
+    { key: "wallets", label: "Wallets", num: true, render: (c) => num(c.wallets) },
+  ], coins, { rowAttrs: (c) => rowOpen("radar", c.mint) })
+    : state.radarOrder === "ended" ? emptyNote("Nothing has ended yet", "Coins that crashed, graduated or rang for nothing stay here for ten minutes.")
+      : emptyNote("Listening", "No new coin yet. pump.fun launches one every few seconds."));
+}
+
+/* ---- after graduation: in the recordings a quarter of the pools was emptied, mostly in the shaded minutes */
+const CLOCK_MIN = 20;
+const DANGER_MIN = [4.5, 8];
+
+function graduateClock(c) {
+  const at = (min) => `${Math.min(100, (100 * min) / CLOCK_MIN).toFixed(1)}%`;
+  const gone = isNum(c.emptied_s);
+  const text = gone ? `<span class="sub neg">emptied after ${esc(dur(c.emptied_s))}</span>` : `<span class="sub">${esc(dur(c.age_s))}</span>`;
+  return `<span class="grad-clock"><i style="left:${at(DANGER_MIN[0])};width:${at(DANGER_MIN[1] - DANGER_MIN[0])}"></i><b class="${gone ? "neg" : ""}" style="left:${at((gone ? c.emptied_s : c.age_s) / 60)}"></b></span>${text}`;
+}
+
+function graduatesTable(coins) {
+  if (!coins.length) return emptyNote("No new graduates", "Coins that fill their curve show up here for 20 minutes.");
+  return `<p class="grad-note">In my recordings a quarter of the graduates was emptied, mostly in the shaded minutes.</p>${table("graduates", [
+    { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol || "Unnamed")}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
+    { key: "age_s", label: "Since graduation", render: graduateClock },
+    { key: "sol", label: "SOL in the pool", num: true, render: (c) => num(c.sol) },
+    { key: "change", label: "Price", num: true, render: (c) => `<span class="${c.change < 0 ? "neg" : "pos"}">${pct(c.change, { digits: 0 })}</span>` },
+    { key: "radar", label: "Radar before", num: true, title: "The highest chance of a crash that the radar saw before it graduated", render: (c) => (isNum(c.radar) ? `<span class="${c.rang ? "warn" : ""}">${pct(c.radar, { signed: false, digits: 0 })}</span>` : DASH) },
+  ], coins)}`;
+}
+
+/* how the chance went up and down, with the alarm level as a dashed line */
+function radarPath(c, alarm) {
+  const path = c.path || [];
+  if (path.length < 2) return "";
+  const [W, H, right] = [412, 96, 30];
+  const t0 = path[0][0];
+  const t1 = Math.max(t0 + 1, path[path.length - 1][0]);
+  const x = (t) => ((t - t0) / (t1 - t0)) * (W - right);
+  const y = (v) => 4 + (1 - v / 100) * (H - 22);
+  const line = path.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)} ${y(v).toFixed(1)}`).join("");
+  return `<svg class="radar-path" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chance of a crash over the coin's life">
+    <path class="level" d="M0 ${y(alarm).toFixed(1)}H${W - right}"/><text x="${W}" y="${(y(alarm) + 4).toFixed(1)}" text-anchor="end">alarm</text>
+    <path d="${line}"/><text x="0" y="${H - 2}">${esc(dur(t0))} old</text><text x="${W - right}" y="${H - 2}" text-anchor="end">${esc(dur(t1))}</text></svg>`;
+}
+
+function radarDetail(mint) {
+  const r = state.cache.radar;
+  const c = r && ((r.screen.coins || []).find((x) => x.mint === mint));
+  if (!c) return emptyNote("No longer on the screen", "Most coins die within minutes. The radar shows the most dangerous and the newest ones, and for ten minutes how the alarms turned out.");
+  $("#drawer-title").textContent = c.name ? `${c.symbol} · ${c.name}` : c.symbol;
+  const alarm = radarLevel(c, r.screen);
+  const p = (v) => (isNum(v) ? pct(v, { signed: false }) : DASH);
+  const big = { crashed: "Crashed", graduated: "Graduated", gone: "Gone quiet" }[c.state] || (isNum(c.chance) ? pct(c.chance, { signed: false }) : "No opinion yet");
+  let story;
+  if (c.state === "crashed") {
+    story = `${num(c.sold)} wallets sold in the same block, ${dur(c.age_s)} after the launch${isNum(c.fell_to) ? `. The curve fell from ${p(c.progress)} to ${p(c.fell_to)}` : ""}.`;
+    story += isNum(c.warned_s) ? ` The radar had warned ${dur(c.warned_s)} before.` : isNum(c.chance) ? " The radar had not warned." : " The radar could not judge it, because trades were missed.";
+  } else if (c.state === "graduated" || c.state === "gone") {
+    story = `${c.state === "graduated" ? "It filled its curve and moved to PumpSwap." : "Nobody trades it any more, so the bot stopped following it."}${isNum(c.rang_s) ? " The alarm was a false one." : ""}`;
+  } else if (c.holes) story = "Some of its trades were missed. The radar only judges coins it knows completely.";
+  else if (!isNum(c.chance)) story = "The radar needs at least 8 trades to say something.";
+  else if (c.chance > alarm) story = `chance that one person is about to crash it. That is above the alarm level of ${p(alarm)}.`;
+  else story = `chance that one person is about to crash it. The alarm level is ${p(alarm)}.`;
+  const rows = [
+    ["Highest chance so far", p(c.highest)],
+    ...(isNum(c.rang_s) ? [["Rang", `${esc(dur(c.rang_s))} ago`]] : []),
+    ["Suspected wallets", isNum(c.suspects) ? `${num(c.suspects)}${isNum(c.right) ? `<span class="faint"> · ${num(c.right)} of them sold in the crash</span>` : ""}` : `<span class="faint">Looked up once it rings</span>`],
+    ["Wallets that traded it", num(c.wallets)], ["Trades", num(c.trades)],
+    ["Bonding curve", `${p(c.progress)}${c.state === "crashed" && isNum(c.fell_to) ? `<span class="faint"> before the crash</span>` : ""}`],
+    [isNum(c.ended_s) ? "Lived for" : "Age", esc(dur(c.age_s))],
+  ];
+  return `<div class="big-line">${esc(big)}</div><p class="muted" style="margin-top:4px">${esc(story)}</p>
+    ${radarPath(c, alarm)}<h3 class="section-title">What the radar sees</h3>${kv(rows)}${linkRow(c.mint)}`;
+}
+
+function radarRounds() {
+  const r = state.cache.radar;
+  if (!r || r.learned.error) return emptyNote("Nothing to show", "What the radar has learned could not be read.");
+  $("#drawer-title").textContent = "How the radar learns";
+  const k = r.learned;
+  const score = (v) => (isNum(v) ? num(v, 3) : DASH);
+  const warns = (x, n) => (x.caught ? `<span class="sub">warns of ${pct(100 * x.caught[n], { signed: false, digits: 0 })}</span>` : "");
+  return `<p class="muted">Every coin the bot watched to its end becomes an example. After ${num(k.needed)} new crashes it trains a new model, and both judge the newest crashes, which neither has seen. The new one takes over only if it clearly wins and also warns of at least as many crashes.</p>
+    <h3 class="section-title">The model in use</h3>${kv([
+      ["Where it is from", k.own ? "Trained by the bot on this PC" : "Came with the bot"],
+      ["Learned from", `${num(k.coins)} coins<span class="faint"> · ${num(k.crashes)} of them crashed</span>`],
+      ["Alarm above", isNum(r.screen.alarm) ? `${pct(r.screen.alarm, { signed: false })}<span class="faint"> for coins born now, it moves with the market</span>` : pct(k.alarm, { signed: false })],
+      ...(k.promise ? [["False alarms by design", `${pct(k.promise, { signed: false, digits: 0 })}<span class="faint"> of normal coins in the long run</span>`]] : []),
+      ["New crashes waiting", r.learns ? `${num(k.waiting)} of ${num(k.needed)}` : `${num(k.waiting)}<span class="warn"> · learning is off in the settings</span>`],
+    ])}
+    <h3 class="section-title">Rounds of training</h3>${k.last.length ? `${table("rounds", [
+      { key: "ts", label: "When", render: (x) => esc(clock(x.ts * 1000)) },
+      { key: "crashes", label: "Learned from", num: true, render: (x) => `${num(x.crashes)}<span class="sub">crashes</span>` },
+      { key: "old", label: "Old", num: true, render: (x) => `${score(x.old)}${warns(x, 0)}` },
+      { key: "new", label: "New", num: true, render: (x) => `${score(x.new)}${warns(x, 1)}` },
+      { key: "used", label: "Result", render: (x) => (x.used ? `<span class="badge ok">Took over</span>` : `<span class="badge off">Old one stays</span>`) },
+    ], k.last, { sortable: false, compact: true })}<p class="faint" style="margin-top:8px">${num(k.rounds)} round${k.rounds === 1 ? "" : "s"} so far, the new model won ${num(k.won)}. Score: 0.5 is guessing, 1 is perfect.</p>`
+    : emptyNote("Not trained here yet", `The first round starts by itself after ${num(k.needed)} new crashes.`)}`;
+}
+
 /* ------------------------------------------------------------------ health */
 
 const CREDIT_NAME = { blockhash: "Blockhash", poll: "Curve polling", simulate: "Simulation", history: "Trade history", audit: "Coin audits", ws: "Streams", send: "Sending", misc: "Other" };
@@ -1205,6 +1411,7 @@ const STAT_NAME = {
   entries: "Paper entries opened", reflex: "Instant exits (creator or whale sold)", entry_reverted: "Entries reverted on chain",
   entry_failed: "Entries that failed to simulate", entry_dropped: "Entries dropped in transit (simulated)",
   skip_concurrency: "Skipped: too many open positions", skip_daily_loss: "Skipped: daily loss limit", skip_size: "Skipped: position too small",
+  skip_whale_holder: "Skipped: one wallet holds too much", skip_holder_group: "Skipped: big wallets could dump together", skip_tested_sale: "Skipped: a big wallet was testing its sale",
   skip_venue: "Skipped: venue not supported yet", skip_paused: "Skipped: entries paused", skip_safe_mode: "Skipped: safe mode", skip_starting: "Skipped: engine starting",
 };
 
@@ -1240,10 +1447,13 @@ function renderHealth() {
   const conn = (ok, stalls) => (running ? `${ok ? "Connected" : `<span class="warn">Reconnecting</span>`}${stalls ? `<span class="faint"> · ${num(stalls)} stall${stalls > 1 ? "s" : ""} recovered</span>` : ""}` : DASH);
   const feeds = kv([
     ["PumpPortal stream", conn(m.pumpportal_connected, m.pumpportal_stalls)],
-    ["Helius stream", conn(m.helius_connected, m.helius_stalls)],
-    ["Curve band stream", running ? `${m.band_connected ? "Connected" : `<span class="warn">Reconnecting</span>`}<span class="faint"> · ${num(m.band_discovered || 0)} coins found, free public RPC</span>` : DASH],
+    ["All of pump.fun", running ? `${conn(m.public_logs_connected, m.public_logs_stalls)}<span class="faint"> · free, ${num((m.public_logs_mb || 0) / 1000, 2)} GB so far</span>` : DASH],
+    ["Behind the chain", running && isNum(m.behind_s) ? `${num(m.behind_s, 1)} s${m.behind_s >= 5 ? `<span class="warn"> · no new trades until it catches up</span>` : ""}${m.market_rests ? `<span class="warn"> · your internet is too slow, the big feed rests</span>` : ""}` : DASH],
+    ["Helius stream", running && m.has_key === false ? `<span class="faint">Not used, no key</span>` : conn(m.helius_connected, m.helius_stalls)],
     ["RPC failovers", running ? `${num((m.rpc_failovers || 0) + (e.rpc_failovers || 0))}<span class="faint"> to the public RPC</span>` : DASH],
     ["Curve poll interval", isNum(m.poll_interval_s) ? `${m.poll_interval_s}s` : DASH],
+    ["Coins followed from birth", isNum(m.followed) ? `${num(m.followed)}${m.discovered ? `<span class="faint"> · ${num(m.discovered)} older ones found</span>` : ""}` : DASH],
+    ["Known crash wallets", isNum(m.crew_wallets) ? `${num(m.crew_wallets)}${m.crews_known === false ? `<span class="warn"> · still learning, no buys yet</span>` : ""}` : DASH],
     ["Audit queue", isNum(m.audit_queue) ? num(m.audit_queue) : DASH],
     ["Latest slot", isNum(m.slot) ? num(m.slot) : DASH],
   ]);
@@ -1435,6 +1645,8 @@ async function refreshDrawer() {
   if (d.kind === "bot") html = await botDetail(d.id);
   else if (d.kind === "trade") html = await tradeDetail(d.id);
   else if (d.kind === "coin") html = coinDetail(d.id);
+  else if (d.kind === "radar") html = radarDetail(d.id);
+  else if (d.kind === "rounds") html = radarRounds();
   else if (d.kind === "decision") html = await decisionDetail(d.id);
   else if (d.kind === "training") html = await trainingDetail(d.id);
   if (state.drawer === d) put($("#drawer-body"), html);
@@ -1505,9 +1717,13 @@ async function tradeDetail(id) {
     ? `<div class="big-line ${tone(t.net_sol)}">${esc(sol(t.net_sol, { signed: true }))}</div><p class="muted" style="margin-top:4px"><span class="${tone(t.roi)}">${esc(pct(t.roi))}</span> on ${esc(sol(t.spend_sol))} · held ${esc(dur(t.hold_s))}</p>`
     : `<div class="big-line">${esc(sol(t.spend_sol))}</div><p class="muted" style="margin-top:4px">${t.status === "AWAITING_PUMPSWAP" ? "Coin graduated to PumpSwap; selling there is not built yet, so it is held" : "Still open"} · held ${esc(dur(t.hold_s))}</p>`;
   const s = r.signal;
+  const h = t.holders;
   const bought = [
     `<p>${esc(t.entry_reason || (s && s.reason) || "No reason was recorded for this entry.")}</p>`,
     isNum(t.entry_progress) ? `<p class="faint">Bought at ${pct(t.entry_progress, { signed: false })} of the bonding curve${s && isNum(s.p_rug) ? ` · estimated rug risk ${pct(s.p_rug * 100, { signed: false, digits: 0 })}` : ""}${s && isNum(s.score) ? ` · signal score ${num(s.score, 2)}` : ""}</p>` : "",
+    h && isNum(h.sellers_pct) ? `<p class="faint">${pct(h.sellers_pct, { signed: false, digits: 0 })} of its ${num(h.traders)} wallets had sold before the bot bought.</p>` : "",
+    h && isNum(h.radar_pct) ? `<p class="faint">The crash radar saw a ${pct(h.radar_pct, { signed: false, digits: 0 })} chance that one person crashes this coin${isNum(h.radar_top_pct) && h.radar_top_pct >= h.radar_pct + 5 ? ` (${pct(h.radar_top_pct, { signed: false, digits: 0 })} at its highest)` : ""}. It only informs, it doesn't stop trades.</p>` : "",
+    h && isNum(h.wallets) ? `<p class="faint">${h.wallets ? `${num(h.wallets)} big ${h.wallets === 1 ? "wallet" : "wallets"} (1% or more) held ${pct(h.group_pct, { signed: false })} of the supply${isNum(h.group_drop_pct) ? ` · all selling at once would have dropped the price ${pct(h.group_drop_pct, { signed: false, digits: 0 })}` : ""}` : "No wallet held 1% of the supply or more"}</p>` : "",
   ].join("");
   const sold = t.closed
     ? `<p>${esc(t.exit_reason || "Closed")}</p>`
@@ -1547,6 +1763,7 @@ async function tradeDetail(id) {
 }
 
 function linkRow(mint) {
+  if (String(mint).startsWith("recorded-")) return ""; // the demo plays recorded coins whose addresses were never stored
   return `<div class="link-row">
     <button class="btn small" data-link="pumpfun" data-mint="${esc(mint)}">${icon("external")}pump.fun</button>
     <button class="btn small" data-link="solscan" data-mint="${esc(mint)}">${icon("external")}Solscan</button>
@@ -1726,9 +1943,10 @@ function renderCompete() {
 
 const SETTING_GROUPS = [
   ["After a losing streak", ["cooloff_enabled", "cooloff_after_losses", "cooloff_minutes"]],
+  ["Long runs", ["whole_market", "stay_awake"]],
   ["Limits", ["daily_loss_limit_enabled", "daily_loss_limit_sol", "max_open_per_bot", "max_bots_per_coin"]],
-  ["Rug guard", ["max_holder_pct", "skip_worst_devs"]],
-  ["Team rules", ["one_bot_per_signal", "stars_first", "bench_enabled"]],
+  ["Rug guard", ["fake_crowd_guard", "crash_crew_guard", "radar_learns", "max_holder_pct", "max_group_drop_pct", "act_on_tested_sales", "skip_worst_devs"]],
+  ["Team rules", ["prove_first", "one_bot_per_signal", "stars_first", "bench_enabled"]],
   ["Features on trial", ["market_brake_enabled", "quiet_hours_enabled", "post_grad_hold_enabled", "overrides_enabled"]],
 ];
 
@@ -1800,9 +2018,9 @@ document.addEventListener("input", (ev) => {
 
 /* ------------------------------------------------------------------ routing & loop */
 
-const REFRESH = { compete: refreshCompete, overview: refreshOverview, thinking: refreshThinking, team: refreshTeam, training: refreshTraining, wallet: refreshWallet, terminal: refreshTerminal, bots: refreshBots, trades: refreshTrades, coins: refreshCoins, health: refreshHealth, costs: refreshCosts, settings: refreshSettings };
-const RENDER = { compete: renderCompete, overview: renderOverview, thinking: renderThinking, team: renderTeam, training: renderTraining, wallet: renderWallet, terminal: renderTerminal, bots: renderBots, trades: renderTrades, coins: renderCoins, health: renderHealth, costs: renderCosts, settings: renderSettings };
-const EVERY = { compete: 3000, overview: 3000, thinking: 3000, team: 4000, training: 2000, wallet: 2000, terminal: 1000, bots: 4000, trades: 3000, coins: 2500, health: 3000, costs: 10000, settings: 15000 };
+const REFRESH = { compete: refreshCompete, overview: refreshOverview, thinking: refreshThinking, team: refreshTeam, training: refreshTraining, wallet: refreshWallet, terminal: refreshTerminal, bots: refreshBots, trades: refreshTrades, coins: refreshCoins, radar: refreshRadar, health: refreshHealth, costs: refreshCosts, settings: refreshSettings };
+const RENDER = { compete: renderCompete, overview: renderOverview, thinking: renderThinking, team: renderTeam, training: renderTraining, wallet: renderWallet, terminal: renderTerminal, bots: renderBots, trades: renderTrades, coins: renderCoins, radar: renderRadar, health: renderHealth, costs: renderCosts, settings: renderSettings };
+const EVERY = { compete: 3000, overview: 3000, thinking: 3000, team: 4000, training: 2000, wallet: 2000, terminal: 1000, bots: 4000, trades: 3000, coins: 2500, radar: 2000, health: 3000, costs: 10000, settings: 15000 };
 
 function showView(view) {
   if (!REFRESH[view]) view = "overview";
@@ -1923,6 +2141,11 @@ document.addEventListener("click", (ev) => {
     state.cache.trades = null;
     renderTrades();
     return void refreshTrades();
+  }
+  if (target.dataset.radar) {
+    state.radarOrder = target.dataset.radar;
+    state.sorts.radar = null;
+    return void renderRadar();
   }
   if (target.classList.contains("th-sort")) {
     const key = target.dataset.table;

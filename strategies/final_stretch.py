@@ -68,7 +68,7 @@ class FinalStretch:
             return False
         if not float(params["entry_progress_min"]) <= snap.progress <= float(params["entry_progress_max"]):
             return False
-        if snap.dev_sold_pct > 1.0:  # creator already distributing into the run
+        if snap.dev_sold_pct > float(params.get("max_dev_sold_pct", 1.0)):  # creator already distributing into the run
             return False
         ceiling = float(params.get("max_p_dump", 1.0))
         if ceiling < 1.0 and (ctx.p_dump is None or ctx.p_dump > ceiling):

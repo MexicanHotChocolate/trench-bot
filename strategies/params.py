@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 ParamKind = Literal["float", "int", "bool"]
-STRATEGIES: tuple[str, ...] = ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "social_scout")
+STRATEGIES: tuple[str, ...] = ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "social_scout", "launch_ride")
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,18 +41,32 @@ def _p(name: str, default: float | int | bool, low: float = 0.0, high: float = 1
     return ParamSpec(name, default, low, high, kind, sigma)
 
 
+def _wide(name: str, default: float | int, usual: tuple[float, float], *, low: float | None = None, high: float | None = None, kind: ParamKind = "float") -> ParamSpec:
+    """A limit that a package or the rule search may also switch off (``low`` / ``high`` beyond the usual range). Evolution still moves it in
+    steps of the usual size."""
+    bottom, top = usual[0] if low is None else low, usual[1] if high is None else high
+    return ParamSpec(name, default, bottom, top, kind, 0.15 * (usual[1] - usual[0]) / (top - bottom))
+
+
 _COMMON_GATE: tuple[ParamSpec, ...] = (
-    _p("max_top10_pct", 40.0, 15.0, 70.0),
-    _p("max_dev_pct", 10.0, 2.0, 25.0),
-    _p("max_bundler_pct", 20.0, 3.0, 45.0),
-    _p("min_signer_ratio", 0.45, 0.2, 0.85),
-    _p("max_trade_gini", 0.82, 0.55, 0.97),
-    _p("min_inter_arrival_cv", 0.25, 0.05, 0.7),
-    _p("max_creator_launches_72h", 3, 1, 10, "int"),
+    # On 2026-12-23 these let through 2 of the 41 coins that got past 60%, and blocked half of the ones that graduated: most of those had a
+    # creator or a launch bundle above the old maximum. So the maximum is "not checked" now, and training decides (trainer/replay.py).
+    _wide("max_top10_pct", 40.0, (15.0, 70.0), high=100.0),
+    _wide("max_dev_pct", 10.0, (2.0, 25.0), high=100.0),
+    _wide("max_bundler_pct", 20.0, (3.0, 45.0), high=100.0),
+    _wide("min_signer_ratio", 0.45, (0.2, 0.85), low=0.0),
+    _wide("max_trade_gini", 0.82, (0.55, 0.97), high=1.0),
+    _wide("min_inter_arrival_cv", 0.25, (0.05, 0.7), low=0.0),
+    _wide("max_creator_launches_72h", 3, (1, 10), high=1000, kind="int"),
     _p("allow_metadata_reuse", False, kind="bool"),
-    _p("max_p_rug", 0.25, 0.05, 0.6),
+    _wide("max_p_rug", 0.25, (0.05, 0.6), high=1.0),
     _p("min_ai_score", 0.0, 0.0, 9.0),
     _p("min_p_win", 0.40, 0.0, 0.8),  # learned win odds; only applies once the entry model is trusted
+    # a real crowd takes profits: at least this share of a coin's wallets must have sold at least once (streams/crowd.py; 0 = not checked)
+    # (off since 2026-12-25: on newer coins it skipped the better ones. The rule search may still switch it on for a bot if it pays on unseen coins)
+    _p("min_sellers_pct", 0.0, 0.0, 60.0, sigma=0.0),
+    # at most this share of them may be known from earlier mass dumps (100 = not checked)
+    _p("max_crew_pct", 10.0, 0.0, 100.0, sigma=0.0),
     _p("allow_mayhem", False, kind="bool"),
     _p("councilor", 0, 0, 3, "int", sigma=0.0),  # 0 none (control), 1 majority, 2 track record, 3 cautious (strategies/council.py)
 )
@@ -82,17 +96,18 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
         # entries at 73%+ on coins under 5 min old made +2.79 SOL over 178
         _p("entry_progress_min", 78.0, 73.0, 92.0),
         _p("entry_progress_max", 89.0, 75.0, 97.0),
-        _p("min_net_inflow_30s_sol", 4.0, -2.0, 20.0),
-        _p("min_buy_sell_ratio_30s", 2.0, 0.5, 5.0),
-        _p("min_unique_buyers_60s", 18, 2, 50, "int"),
-        _p("min_unique_buyer_ratio_60s", 0.70, 0.2, 0.95),
-        _p("min_velocity_pct_s", 0.0, -0.1, 0.5),
+        _wide("min_net_inflow_30s_sol", 4.0, (-2.0, 20.0), low=-200.0),
+        _wide("min_buy_sell_ratio_30s", 2.0, (0.5, 5.0), low=0.0),
+        _wide("min_unique_buyers_60s", 18, (2, 50), low=0, kind="int"),
+        _wide("min_unique_buyer_ratio_60s", 0.70, (0.2, 0.95), low=0.0),
+        _wide("min_velocity_pct_s", 0.0, (-0.1, 0.5), low=-100.0),
         _p("min_observed_s", 30, 0, 1800, "int"),  # up to 30 min: slow, steady coins did better (memory/Notes/Trenching research)
         # upper bounds learned from losses: late, crowded, spiking entries lose (defaults are wide open)
-        _p("max_net_inflow_30s_sol", 40.0, 1.0, 40.0),
-        _p("max_unique_buyers_60s", 250, 8, 250, "int"),
+        _wide("max_net_inflow_30s_sol", 40.0, (1.0, 40.0), high=200.0),
+        _wide("max_unique_buyers_60s", 250, (8, 250), high=5000, kind="int"),
         _p("max_observed_s", 7200, 60, 7200, "int"),
-        _p("max_velocity_pct_s", 3.0, 0.05, 3.0),
+        _wide("max_velocity_pct_s", 3.0, (0.05, 3.0), high=100.0),
+        _p("max_dev_sold_pct", 1.0, 0.0, 100.0, sigma=0.0),  # skip a coin whose creator has sold more than this share of the supply (100 = not checked)
         _p("max_p_dump", 1.0, 0.02, 1.0),  # learned dump risk (trainer/dump_model.py); 1.0 = not used
         _p("fresh_creator_ok", True, kind="bool"),  # False: skip coins from creators with no earlier launch on record
         # set by trials and the replay rule search only (sigma 0: nightly evolution never mutates them)
@@ -101,12 +116,13 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
         _p("tp_initials_at_pct", 0.0, 0.0, 300.0, sigma=0.0),  # at this profit sell just enough to get the stake back (0 = off)
         # 30 s (2026-11-29): on-chain pool prices of 2,825 graduations: +30 s beat +120 s in 58% of coins, geometric mean x1.49; the
         # graduation pump peaks early and fades within two minutes
-        _p("post_grad_hold_s", 30, 0, 300, "int", sigma=0.0),  # ride the buying after graduation this long, then sell (0 = at once; past ~5 min the gain is gone)
+        # At most 4 minutes: a quarter of the recorded graduates was emptied within one block, nearly all of them after minute 4 (tools/after_report.py)
+        _p("post_grad_hold_s", 30, 0, 240, "int", sigma=0.0),  # ride the buying after graduation this long, then sell (0 = at once)
         # -5% at the loosest for every bot (2026-11-29): cold-market entries lost -4.44 SOL over 259 trades out of sample, 205 of them
         # by bots whose brake evolution had loosened. The Settings switch still turns the brake off for everyone (apply_to_params)
         _p("min_market_roi", -5.0, -5.0, 20.0, sigma=0.0),
         # coins at most this old (s since launch) at entry: under 5 min +15.7 mSOL a trade at 73%+, 5-60 min -8.6 (out of sample)
-        _p("max_age_s", 300, 60, 300, "int", sigma=0.0),  # sit out while the last 2 h of coins averaged below this % (-100 = off; trainer/regime.py)
+        _p("max_age_s", 300, 60, 7200, "int", sigma=0.0),  # sit out while the last 2 h of coins averaged below this % (-100 = off; trainer/regime.py)
         # quiet hours (2026-11-20): no new trades for quiet_hours from quiet_utc_from (UTC). 07-11 UTC was the weakest window for every rule
         # set tested, on 4 of 4 days for Bot_02 (-8.5% a trade vs +16.6% at other hours); training switches it on per bot only if it pays
         _p("quiet_utc_from", 7, 0, 23, "int", sigma=0.0),
@@ -171,6 +187,21 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
         _p("max_p_dump", 1.0, 0.02, 1.0),
         *_COMMON_GATE,
         *_SIZING_EXITS,
+    ),
+    # Found on every normal launch of 2026-12-23 (strategies/launch_ride.py). The average ride keeps rising for 30-45 s; a stop under -30% only
+    # throws winners away, so by default there is none.
+    "launch_ride": (
+        _p("min_creator_buy_sol", 17.0, 5.0, 60.0),  # the creator's own buy in the launch transaction
+        _p("min_operator_rides", 0, 0, 10, "int", sigma=0.0),  # the same amount must have been seen in this many earlier launches (0 = not checked)...
+        _p("min_operator_mean_pct", 20.0, 0.0, 200.0),  # ...and riding the last ten of them must have made this much on average
+        _p("max_launch_age_s", 4.0, 1.0, 10.0, sigma=0.0),  # too late is too late
+        _p("hold_s", 30, 15, 60, "int"),
+        _p("stop_loss_pct", 95.0, 30.0, 95.0),
+        _p("position_size_pct", 10.0, 3.0, 25.0),
+        _p("slippage_bps", 1500, 300, 3000, "int"),  # the price runs while the order is on its way
+        _p("exit_on_dev_sell", False, kind="bool", sigma=0.0),  # the crash is one block: reacting to it changes nothing
+        _p("reflex_sell_pct_supply", 25.0, 2.0, 25.0, sigma=0.0),
+        _p("dd_size_cut_pct", 15.0, 5.0, 50.0),
     ),
     "cex_momentum": (
         _p("volume_mult", 3.0, 1.5, 6.0),

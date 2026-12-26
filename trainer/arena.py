@@ -34,6 +34,7 @@ from typing import Any
 
 import orjson
 
+from background import Jobs
 from config import DATA_DIR
 
 logger = logging.getLogger("trench.arena")
@@ -390,6 +391,7 @@ def match_report(match: Mapping[str, Any], ranking_rows: list[Mapping[str, Any]]
 
 class ArenaService:
     def __init__(self, svc: Any) -> None:
+        self.jobs = Jobs(logger)
         self.svc = svc
         self.match: dict[str, Any] | None = None
         self.competitors: dict[str, dict[str, Any]] = {}
@@ -523,7 +525,7 @@ class ArenaService:
             if bot_id not in self.inflight and now - c["last_think"] >= every + stagger:
                 c["last_think"] = now
                 self.inflight.add(bot_id)
-                asyncio.create_task(self._think(bot_id))
+                self.jobs.start(self._think(bot_id))
         self._persist()
 
     async def _close_out(self, now: float) -> None:
@@ -956,7 +958,7 @@ class ArenaService:
         _write(MATCH_PATH, {"active": False, "match_id": self.match["match_id"]})
         self._reload_engine()
         self._write_status()
-        asyncio.create_task(self._after_match(self.match["match_id"]))
+        self.jobs.start(self._after_match(self.match["match_id"]))
 
     async def _after_match(self, match_id: str) -> None:
         """When a match is over every model retrains and recalibrates: a routine training session (replay, dump-risk model, rule

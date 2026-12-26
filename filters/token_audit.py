@@ -14,9 +14,11 @@ early trades, ~2-3 for the funder. Results are published as an AUDIT event and c
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -35,6 +37,8 @@ from rpc.budget import BudgetExceeded
 from rpc.helius_client import RpcError, SolanaRpc
 
 logger = logging.getLogger("trench.audit")
+
+METADATA_GRACE_S = 1.0  # how long the finished on-chain facts wait for the coin's web page
 
 _IPFS_CID = re.compile(r"(?:ipfs/|ipfs://)([A-Za-z0-9]{46,64})")
 _X_HANDLE = re.compile(r"(?:twitter\.com|x\.com)/(?!i/|intent/|home|search)([A-Za-z0-9_]{1,15})", re.IGNORECASE)
@@ -84,29 +88,47 @@ class TokenAuditor:
         self.max_early_txs = max_early_txs
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(6.0, connect=4.0), follow_redirects=True)
         self._policy = RetryPolicy(attempts=2, base_delay_s=0.5, max_delay_s=2.0, max_retry_after_s=5.0)
+        self._late_pages: set[asyncio.Task[None]] = set()
 
     async def aclose(self) -> None:
+        for page in list(self._late_pages):
+            page.cancel()
         await self._http.aclose()
 
-    async def audit(self, mint: Pubkey, *, creator: Pubkey | None, uri: str, known_creation_slot: int | None = None) -> AuditResult:
+    async def audit(self, mint: Pubkey, *, creator: Pubkey | None, uri: str, known_creation_slot: int | None = None, light: bool = False,
+                    birth_known: bool = False, on_page: Callable[[AuditResult], None] | None = None) -> AuditResult:
+        """``light``: only what the coin's own trades cannot tell (its mint account and its web page). For the free server, which refuses to list
+        holders and lets nobody page through histories quickly; every such request made the bot's own buys wait. ``birth_known``: the first
+        trades were fetched already. ``on_page`` gets the result once more when the web page answers after the on-chain facts went out."""
         result = AuditResult(mint=str(mint), ts=time.time(), creator=str(creator) if creator else "")
         budget = self._rpc.budget
         before = budget.used("audit") + budget.used("history")
         curve = bonding_curve_pda(mint)
-        for step in (self._holders, self._early_trades, self._funder, self._metadata):
+
+        async def run(step: Any) -> None:
             try:
                 await step(result, mint, curve, creator, uri, known_creation_slot)
-            except BudgetExceeded as exc:
-                result.errors.append(f"{step.__name__}: {exc}")
-                break
-            except (RpcError, RetriesExhausted, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            except (BudgetExceeded, RpcError, RetriesExhausted, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
                 result.errors.append(f"{step.__name__}: {type(exc).__name__}: {str(exc)[:120]}")
+
+        # All at once: a coin goes from 50% to 73% of its curve in seconds, and the slowest step (the coin's picture page, often 6 s) used to
+        # hold back the answers that decide a trade. Those wait at most METADATA_GRACE_S for it now.
+        steps = (self._mint,) if light else (self._holders, self._funder) if birth_known else (self._holders, self._early_trades, self._funder)
+        facts = asyncio.gather(*(run(step) for step in steps))
+        page = asyncio.create_task(run(self._metadata))
+        await facts
+        done, _late = await asyncio.wait({page}, timeout=METADATA_GRACE_S)
+        if not done:  # the copycat check needs it, but no buy waits for it
+            self._late_pages.add(page)
+            page.add_done_callback(self._late_pages.discard)
+            if on_page is not None:
+                page.add_done_callback(lambda task: None if task.cancelled() else on_page(result))
         result.credits_used = round(budget.used("audit") + budget.used("history") - before, 2)
         return result
 
     # ------------------------------------------------------------------ F1, F2, F3
 
-    async def _holders(self, result: AuditResult, mint: Pubkey, curve: Pubkey, creator: Pubkey | None, _uri: str, _slot: int | None) -> None:
+    async def _mint(self, result: AuditResult, mint: Pubkey, _curve: Pubkey, _creator: Pubkey | None, _uri: str, _slot: int | None) -> Any:
         _, accounts = await self._rpc.get_multiple_accounts([mint], subsystem="audit", policy=AUDIT_RPC_POLICY)
         mint_account = accounts[0]
         if mint_account is None:
@@ -117,6 +139,10 @@ class TokenAuditor:
         result.critical_extensions = info.critical_extensions
         result.suspicious_extensions = info.suspicious_extensions
         result.supply = info.supply
+        return info
+
+    async def _holders(self, result: AuditResult, mint: Pubkey, curve: Pubkey, creator: Pubkey | None, uri: str, slot: int | None) -> None:
+        info = await self._mint(result, mint, curve, creator, uri, slot)
         largest = await self._rpc.token_largest_accounts(mint, subsystem="audit", policy=AUDIT_RPC_POLICY)
         addresses = [Pubkey.from_string(entry["address"]) for entry in largest]
         if not addresses or info.supply == 0:

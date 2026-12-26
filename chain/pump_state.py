@@ -109,6 +109,12 @@ class FeeSchedule:
         return FeeBps(protocol=chosen.protocol, creator=chosen.creator, lp=0)
 
 
+def curve_data_with(data: bytes, state: CurveState) -> bytes:
+    """The bytes of a curve account with other reserves (the four numbers after the 8-byte account tag)."""
+    numbers = (state.virtual_token_reserves, state.virtual_sol_reserves, state.real_token_reserves, state.real_sol_reserves)
+    return data[:8] + b"".join(int(n).to_bytes(8, "little") for n in numbers) + data[40:]
+
+
 @dataclass(frozen=True, slots=True)
 class BondingCurveAccount:
     address: Pubkey
@@ -167,13 +173,15 @@ class TradeTick:
     ix_name: str
     quote_mint: Pubkey
     mayhem_mode: bool
+    creator: Pubkey | None = None  # the coin's creator, not the trader
+    app: int = 0  # the program it was traded through (radar/events.py), 0 = unknown
 
     @property
     def is_sol_paired(self) -> bool:
         return self.quote_mint == DEFAULT_PUBKEY
 
     @classmethod
-    def from_event(cls, ev: dict[str, Any], *, token_total_supply: int = 1_000_000_000_000_000) -> TradeTick:
+    def from_event(cls, ev: dict[str, Any], *, token_total_supply: int = 1_000_000_000_000_000, app: int = 0) -> TradeTick:
         quote_mint = ev.get("quote_mint", DEFAULT_PUBKEY)
         sol_paired = quote_mint == DEFAULT_PUBKEY
         return cls(
@@ -199,4 +207,6 @@ class TradeTick:
             ix_name=str(ev.get("ix_name", "")),
             quote_mint=quote_mint,
             mayhem_mode=bool(ev.get("mayhem_mode", False)),
+            creator=ev.get("creator"),
+            app=app,
         )

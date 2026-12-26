@@ -55,6 +55,7 @@ def _pda(seeds: list[bytes], program: Pubkey) -> Pubkey:
 
 
 GLOBAL_PDA = _pda([b"global"], PUMP_PROGRAM_ID)
+MINT_AUTHORITY_PDA = _pda([b"mint-authority"], PUMP_PROGRAM_ID)  # used by every launch and by nothing else
 EVENT_AUTHORITY_PDA = _pda([b"__event_authority"], PUMP_PROGRAM_ID)
 FEE_CONFIG_PDA = _pda([b"fee_config", bytes(PUMP_PROGRAM_ID)], PUMP_FEES_PROGRAM_ID)
 GLOBAL_VOLUME_ACCUMULATOR_PDA = _pda([b"global_volume_accumulator"], PUMP_PROGRAM_ID)

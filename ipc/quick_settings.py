@@ -35,8 +35,37 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
                        "Before buying, and every 90 s while holding a coin on the curve, the bot reads the coin's holders on-chain. If one wallet "
                        "holds this share of the supply or more (rug setups: 40-60%; normal coins stay under ~4%), it does not buy, or sells at once. "
                        "100 = off."),
+    "max_group_drop_pct": ("int", 100, 20, 100, "Rug guard: group dump limit (% price fall)",
+                           "The same holder read, for groups: how far would the price fall if every wallet with 1% of the supply or more sold at "
+                           "once? At this limit or above the bot does not buy. While either limit is on, the reading is saved with every trade. 100 = off."),
+    "fake_crowd_guard": ("bool", False, None, None, "Rug guard: skip fake crowds",
+                         "Real people take profits on the way up. When almost none of a coin's wallets has ever sold, they could all belong to one person. On: "
+                         "no bot buys unless a quarter of its wallets have sold at least once. Off by default, because on the coins recorded after this rule was "
+                         "found it skipped the better ones: then only bots whose own training found that it pays use it. python -m tools.crowd_report checks "
+                         "it on your coins."),
+    "radar_learns": ("bool", True, None, None, "Crash radar: keep learning",
+                     "The bot keeps the trades of every coin it watched (no wallet addresses) and trains the crash radar on them when 40 new crashes have come "
+                     "together, a few minutes on two processor cores with low priority. A new model is only used if it beats the old one on the newest coins."),
+    "crash_crew_guard": ("bool", True, None, None, "Rug guard: skip known crash crews",
+                         "Many coins are run by one person with a hundred or more wallets who sells them all in the same second. They use the same wallets "
+                         "again and again. The bot remembers every wallet it saw in such a crash and does not buy a coin when more than 10% of its "
+                         "wallets are known (training may change that per bot)."),
     "skip_worst_devs": ("bool", True, None, None, "Skip worst devs",
                         "Do not buy coins from creators on the worst-devs list (their earlier coins kept dumping or rugging; rebuilt every hour)."),
+    "act_on_tested_sales": ("bool", False, None, None, "Rug guard: react to tested sales",
+                            "Some wallet apps and bots try a sale out before they send it, and the free public server shows that. On: when a wallet "
+                            "tries one that would make a bot panic-sell, the bot sells at once and does not buy that coin for a minute. Off: they are "
+                            "only recorded, and tools/holder_report.py works out if reacting would have paid."),
+    "whole_market": ("bool", True, None, None, "Listen to all of pump.fun",
+                     "The bot hears every trade of every coin, which takes 0.5 to 1 GB of internet an hour. That is how it knows who is behind a coin. When your "
+                     "connection cannot keep up it stops buying and rests this feed for a while on its own. Off: it only listens to launches and to the "
+                     "coins it holds or watches closely, and skips most coins because it cannot judge them."),
+    "stay_awake": ("bool", True, None, None, "Keep the PC awake",
+                   "While the bot runs, Windows does not go to sleep on its own (the screen may still turn off, and closing a laptop's lid still puts it to "
+                   "sleep). Only when it is plugged in. No setting of your PC is changed: when the bot stops, everything is as before."),
+    "prove_first": ("bool", True, None, None, "Prove it first",
+                    "A bot bets a fifth of the normal size until its trades with its current rules show a profit that luck can't explain (without an "
+                    "edge at most 1 bot in 100 ever gets there). On the 1,847 published trades no bot ever got that far: betting this way they would have lost 1.27 SOL instead of 6.33."),
     "stars_first": ("bool", True, None, None, "Stars go first",
                     "A bot with a star record (making money since its last rule change) gets first pick when bots of its strategy want the same "
                     "coin, and a losing streak, the daily loss limit or a wallet-wide retrain does not pause it. Paper only: a live bot keeps every limit."),
@@ -51,6 +80,8 @@ SPECS: dict[str, tuple[str, Any, float | None, float | None, str, str]] = {
     "overrides_enabled": ("bool", True, None, None, "Overrides",
                           "Bots set to it may bend one near-miss rule when a coin shows strong signs (smart wallets, a good caller, a proven creator, clean holders)."),
 }
+
+REAL_CROWD_PCT = 25.0  # share of a coin's wallets that must have sold at least once while "skip fake crowds" is on
 
 _cache: dict[str, Any] = {"checked": 0.0, "mtime": None, "values": None}
 
@@ -138,6 +169,10 @@ def apply_to_params(params: Mapping[str, Any], settings: Mapping[str, Any] | Non
         changes["override_min_signs"] = 0
     if not qs["quiet_hours_enabled"] and int(params.get("quiet_hours", 0) or 0) > 0:
         changes["quiet_hours"] = 0
+    if qs["fake_crowd_guard"] and float(params.get("min_sellers_pct", REAL_CROWD_PCT) or 0.0) < REAL_CROWD_PCT:
+        changes["min_sellers_pct"] = REAL_CROWD_PCT
+    if not qs["crash_crew_guard"] and float(params.get("max_crew_pct", 100.0)) < 100.0:
+        changes["max_crew_pct"] = 100.0
     if qs["skip_worst_devs"] and not params.get("skip_worst_devs"):
         changes["skip_worst_devs"] = True
     return {**params, **changes} if changes else params

@@ -136,10 +136,17 @@ class SolanaRpc:
         self.budget.spend(subsystem, credits)
         if response.status_code >= 400:
             raise RpcError(method, response.status_code, response.text[:300])
-        payload = orjson.loads(response.content)
-        if "error" in payload:
-            err = payload["error"]
-            raise RpcError(method, int(err.get("code", 0)), str(err.get("message", "")), err.get("data"))
+        try:
+            payload = orjson.loads(response.content)
+        except orjson.JSONDecodeError:
+            payload = None
+        if not isinstance(payload, dict) or "error" not in payload and "result" not in payload:
+            # A login page of a Wi-Fi, an error page of a proxy, half an answer: callers only know RpcError
+            raise RpcError(method, response.status_code, f"this is no answer: {response.text[:100]!r}")
+        if (err := payload.get("error")) is not None:
+            err = err if isinstance(err, dict) else {"message": err}
+            code = err.get("code")
+            raise RpcError(method, code if isinstance(code, int) else 0, str(err.get("message", "")), err.get("data"))
         return payload.get("result")
 
     # ------------------------------------------------------------------ accounts

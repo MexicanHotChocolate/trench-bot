@@ -38,8 +38,23 @@ def _p_win(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
     return ("p_win", "still learning" if ctx.p_win is None else round(ctx.p_win, 3), f"≥ {floor:.2f}", ok)
 
 
+def _crowd(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
+    """Part of the rug filter, shown on its own because it is the reason most coins are skipped."""
+    need = float(params.get("min_sellers_pct", 0.0) or 0.0)
+    share = (ctx.crowd or {}).get("sellers_pct") if (ctx.crowd or {}).get("born") else None
+    return ("crowd", "unknown" if share is None else round(float(share), 1), "not used" if need <= 0 else f"≥ {need:.0f}% of its wallets have sold before",
+            not any("crowd" in r for r in ctx.gate.reasons))
+
+
+def _crew(ctx: TokenContext, params: Mapping[str, Any]) -> Check:
+    limit = float(params.get("max_crew_pct", 100.0))
+    share = (ctx.crowd or {}).get("crew_pct")
+    return ("crew", "unknown" if share is None else round(float(share), 1), "not used" if limit >= 100 else f"≤ {limit:.0f}% of its wallets",
+            not any("crash crew" in r for r in ctx.gate.reasons))  # also while the bot is still learning them
+
+
 def _gate_and_ai(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
-    checks: list[Check] = [("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed)]
+    checks: list[Check] = [_crew(ctx, params), _crowd(ctx, params), ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed)]
     min_ai = float(params.get("min_ai_score", 0.0))
     if min_ai > 0:
         checks.append(("ai", ctx.ai_score, f"≥ {min_ai:g}", ctx.ai_score is not None and ctx.ai_score >= min_ai))
@@ -74,7 +89,8 @@ def _final_stretch_checks(ctx: TokenContext, params: Mapping[str, Any]) -> list[
         *_common_pre(ctx, params),
         ("progress", round(s.progress, 2), f"{lo:.1f}-{hi:.1f}%", lo <= s.progress <= hi),
         ("observed", round(s.observed_s, 1), f"≥ {float(params['min_observed_s']):.0f}s", s.observed_s >= float(params["min_observed_s"])),
-        ("dev_sold", round(s.dev_sold_pct, 3), "≤ 1% of supply", s.dev_sold_pct <= 1.0),
+        ("dev_sold", round(s.dev_sold_pct, 3), f"≤ {float(params.get('max_dev_sold_pct', 1.0)):g}% of supply",
+         s.dev_sold_pct <= float(params.get("max_dev_sold_pct", 1.0))),
         ("in30", round(s.net_inflow_30, 3), f"≥ {float(params['min_net_inflow_30s_sol']):.2f} SOL", s.net_inflow_30 >= float(params["min_net_inflow_30s_sol"])),
         ("bs30", round(s.buy_sell_ratio_30, 3), f"≥ {float(params['min_buy_sell_ratio_30s']):.2f}", s.buy_sell_ratio_30 >= float(params["min_buy_sell_ratio_30s"])),
         ("u60", s.unique_buyers_60, f"≥ {int(params['min_unique_buyers_60s'])}", s.unique_buyers_60 >= int(params["min_unique_buyers_60s"])),
@@ -186,11 +202,29 @@ def social_scout(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
         ("u60", s.unique_buyers_60, f"≥ {int(params['min_unique_buyers_60s'])}", s.unique_buyers_60 >= int(params["min_unique_buyers_60s"])),
         ("p_dump", "unknown" if ctx.p_dump is None else round(ctx.p_dump, 3), "not used" if ceiling >= 1.0 else f"≤ {ceiling:.2f}",
          ceiling >= 1.0 or (ctx.p_dump is not None and ctx.p_dump <= ceiling)),
+        _crew(ctx, params),
+        _crowd(ctx, params),
         ("gate", round(ctx.gate.p_rug, 3), ", ".join(ctx.gate.reasons) or "rug filter passes", ctx.gate.passed),
     ]
 
 
-EXPLAINERS = {"final_stretch": final_stretch, "wallet_convergence": wallet_convergence, "social_scout": social_scout}
+def launch_ride(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
+    from strategies.launch_ride import FULL_PCT, known_to_pay
+
+    seen, rides = ctx.operator, int(params.get("min_operator_rides", 0) or 0)
+    age, need, limit = ctx.now - ctx.created_ts if ctx.created_ts > 0 else float("nan"), float(params["min_creator_buy_sol"]), float(params["max_launch_age_s"])
+    return [
+        ("migrated", "graduated" if ctx.migrated else "on curve", "still on the bonding curve", not ctx.migrated),
+        ("mayhem", "mayhem" if ctx.is_mayhem else "normal", "not a Mayhem coin", not ctx.is_mayhem),
+        ("progress", round(ctx.snap.progress, 2), f"under {FULL_PCT:.0f}%", ctx.snap.progress < FULL_PCT),
+        ("creator_buy", round(ctx.launch_sol, 2), f"≥ {need:.0f} SOL by its creator in the launch", ctx.launch_sol >= need),
+        ("operator", f"{seen['rides']} launches, {seen['mean']:+.0f}%" if seen else "never seen",
+         "not used" if rides <= 0 else f"{rides}+ earlier launches with this amount, ≥ {float(params['min_operator_mean_pct']):.0f}% on average", known_to_pay(ctx, params)),
+        ("launch_age", _num(age), f"≤ {limit:.0f} s old", age <= limit),
+    ]
+
+
+EXPLAINERS = {"final_stretch": final_stretch, "wallet_convergence": wallet_convergence, "social_scout": social_scout, "launch_ride": launch_ride}
 
 
 def explain_entry(strategy: str, ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:

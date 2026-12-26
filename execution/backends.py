@@ -29,6 +29,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from solders.account import Account
 from solders.keypair import Keypair
 from solders.message import MessageV0
 from solders.pubkey import Pubkey
@@ -36,13 +37,13 @@ from solders.transaction import VersionedTransaction
 
 from chain.constants import DEFAULT_PUBKEY, SENDER_TIP_ACCOUNTS
 from chain.pump_ix import TradeTarget, buy_exact_sol_in_v3, sell_v3
-from chain.pump_state import TradeTick, pump_codec
+from chain.pump_state import TradeTick, curve_data_with, pump_codec
 from chain.token_accounts import compute_budget, priority_fee_lamports, tip
 from config import Settings
 from execution.blockhash import BlockhashCache
 from execution.chain_cache import ChainCache, ata_rent_lamports
 from execution.litesvm_sim import CurveForkSimulator, ForkSnapshot
-from math_engine.bonding_curve import CurveState, FeeBps, min_out_with_slippage, quote_buy_exact_sol_in, quote_sell, state_before_trade
+from math_engine.bonding_curve import CurveState, FeeBps, min_out_with_slippage, quote_buy_exact_sol_in, quote_sell, state_before_trade, with_held
 from net.retry import RetriesExhausted
 from rpc.budget import BudgetExceeded
 from rpc.helius_client import RpcError, SolanaRpc
@@ -51,7 +52,23 @@ logger = logging.getLogger("trench.backend")
 
 BASE_FEE_LAMPORTS = 5_000
 SLOT_S = 0.4
-StateProvider = Callable[[], CurveState | None]
+
+
+@dataclass(frozen=True, slots=True)
+class SeenState:
+    """A curve state and the slot it is from, so two sources can be compared."""
+
+    state: CurveState
+    slot: int
+
+
+StateProvider = Callable[[], SeenState | None]  # the newest state the trade stream has shown the engine
+
+
+def newest(seen: SeenState | None, chain: SeenState) -> CurveState:
+    """What the curve looks like now: the stream's last trade, unless the chain was read after it. On a quiet coin, or after a dropped
+    connection, that last trade can be minutes old, and pricing a landing with it made good orders fail again and again."""
+    return seen.state if seen is not None and seen.slot >= chain.slot else chain.state
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +93,7 @@ class Fill:
     signature: str = ""
     sim_tokens: int = 0
     landing_tokens: int = 0
+    chain: SeenState | None = None  # the curve as read from the chain for this trade: the engine learns it from here
 
     @property
     def wallet_delta(self) -> int:
@@ -92,6 +110,7 @@ class BuyRequest:
     key: str  # caller's id (bot id)
     spend_lamports: int
     slippage_bps: int
+    fresh_quote: bool = False  # set the limit from the price just read from the chain, not from the one that made the bot buy
 
 
 @dataclass(slots=True)
@@ -112,6 +131,7 @@ class LandingModel:
         return rng.random() < self.drop_rate
 
 
+NEWBORN_TRIES = 5
 DRIFT_WINDOW_S = 3600.0  # safe mode needs 3 quote/program mismatches within this window
 
 
@@ -135,6 +155,15 @@ def _error_name(err: object) -> str:
 
 def _first_trade(logs: Sequence[str]) -> TradeTick | None:
     return next((TradeTick.from_event(e) for name, e in pump_codec().decode_log_events(logs) if name == "TradeEvent"), None)
+
+
+def _fork_with(snapshot: ForkSnapshot, curve: Pubkey, state: CurveState, *, paid_in: int) -> ForkSnapshot:
+    """The same moment on the chain, with a paper position's money and tokens in the coin's curve."""
+    account = snapshot.accounts.get(curve)
+    if account is None or paid_in <= 0:
+        return snapshot
+    changed = Account(account.lamports + paid_in, curve_data_with(bytes(account.data), state), account.owner, account.executable, account.rent_epoch)
+    return ForkSnapshot({**snapshot.accounts, curve: changed}, snapshot.slot, snapshot.unix_timestamp)
 
 
 class _TxBuilder:
@@ -245,8 +274,10 @@ class SimulatedBackend:
     async def buy_group(self, mint: Pubkey, token_program: Pubkey, requests: Sequence[BuyRequest], state_now: StateProvider) -> dict[str, Fill]:
         await self.cache.refresh_static()
         target = TradeTarget(mint=mint, base_token_program=token_program)
-        state0 = state_now()
-        if state0 is None:
+        seen = state_now()
+        if seen is not None:
+            state0 = seen.state
+        else:
             _, curve = await self.cache.curve(mint)
             if curve is None:
                 return {r.key: Fill(False, False, False, "curve_missing", self.mode, "BUY") for r in requests}
@@ -254,10 +285,18 @@ class SimulatedBackend:
         fees0 = self.cache.fees_for(state0)
         anchor = max(requests, key=lambda r: r.spend_lamports)
         min_outs = {r.key: min_out_with_slippage(quote_buy_exact_sol_in(state0, r.spend_lamports, fees0).tokens_out, r.slippage_bps) for r in requests}
+
+        def requote(curve: CurveState) -> int:
+            """A coin in its first second: snipers moved the price far past the launch before anybody could have sent an order."""
+            for r in requests:
+                if r.fresh_quote and not curve.complete:
+                    min_outs[r.key] = min_out_with_slippage(quote_buy_exact_sol_in(curve, r.spend_lamports, self.cache.fees_for(curve)).tokens_out, r.slippage_bps)
+            return min_outs[anchor.key]
+
         buyback = self.cache.buyback_recipient(int(time.time()))
         started = time.perf_counter()
         try:
-            outcome = await self._anchor_buy(target, anchor.spend_lamports, min_outs[anchor.key], buyback)
+            outcome = await self._anchor_buy(target, anchor.spend_lamports, min_outs[anchor.key], buyback, requote)
         except (RpcError, RetriesExhausted, BudgetExceeded, RuntimeError) as exc:
             return {r.key: Fill(False, False, False, f"infra: {exc}", self.mode, "BUY") for r in requests}
         rtt_ms = (time.perf_counter() - started) * 1000.0
@@ -273,7 +312,7 @@ class SimulatedBackend:
         pre_sim = state_before_trade(trade.after, is_buy=True, sol_amount=trade.sol_amount, token_amount=trade.token_amount)
         delay = self.landing.sample_s(self._rng)
         await asyncio.sleep(delay)
-        state1 = state_now() or pre_sim
+        state1 = newest(state_now(), SeenState(pre_sim, slot))
         fees1 = self.cache.fees_for(state1)
         rent = ata_rent_lamports(token_program)
         fills: dict[str, Fill] = {}
@@ -296,7 +335,7 @@ class SimulatedBackend:
             )
         return fills
 
-    async def _anchor_buy(self, target: TradeTarget, spend: int, min_out: int, buyback: Pubkey) -> tuple[str, object, int, TradeTick | None, int, int, int]:
+    async def _anchor_buy(self, target: TradeTarget, spend: int, min_out: int, buyback: Pubkey, requote: Callable[[CurveState], int]) -> tuple[str, object, int, TradeTick | None, int, int, int]:
         """(mode, err, units, trade, cu_limit, cu_price, slot) for the anchor (largest) buy."""
         if self.mainnet_buys:
             raw, cu_limit, cu_price = await self.builder.build_buy(target, spend, min_out, buyback)
@@ -320,6 +359,13 @@ class SimulatedBackend:
         if not self.cache.elfs:
             await self.cache.load_programs()
         snapshot, decoded = await self.cache.fork_snapshot(target, self.wallet.pubkey(), buyback)
+        for _ in range(NEWBORN_TRIES):
+            if decoded is not None:
+                break
+            await asyncio.sleep(SLOT_S)  # a coin born a second ago: the server we asked may be a block behind the one that told us
+            snapshot, decoded = await self.cache.fork_snapshot(target, self.wallet.pubkey(), buyback)
+        if decoded is not None:
+            min_out = requote(decoded.curve)
         cu_limit, cu_price = self.builder.cu_limit("buy"), self.builder.cu_price()
         result = await asyncio.to_thread(
             self.fork.simulate_buy, snapshot, target=target, wallet=self.wallet, spendable_lamports=spend, min_tokens_out=min_out,
@@ -354,7 +400,9 @@ class SimulatedBackend:
         close_account: bool,
         emergency: bool,
         state_now: StateProvider,
+        held: int = 0,
     ) -> Fill:
+        """``held``: all tokens of this paper position. The real curve never saw it being bought, so it is put in first (bonding_curve.with_held)."""
         await self.cache.refresh_static()
         if not self.cache.elfs:
             await self.cache.load_programs()
@@ -367,9 +415,12 @@ class SimulatedBackend:
             return Fill(False, False, False, f"infra: {exc}", "litesvm_fork", "SELL")
         if decoded is None:
             return Fill(False, False, False, "curve_missing", "litesvm_fork", "SELL")
-        state0 = decoded.curve
-        if state0.complete:
-            return Fill(False, False, False, "curve_complete", "litesvm_fork", "SELL")
+        held = max(held, tokens)
+        chain = SeenState(decoded.curve, snapshot.slot)
+        if decoded.curve.complete:
+            return Fill(False, False, False, "curve_complete", "litesvm_fork", "SELL", chain=chain)
+        state0 = with_held(decoded.curve, held)
+        snapshot = _fork_with(snapshot, target.bonding_curve, state0, paid_in=state0.real_sol_reserves - decoded.curve.real_sol_reserves)
         fees0 = curve_fees(self.cache.fees_for(state0), decoded)
         min_out = min_out_with_slippage(quote_sell(state0, tokens, fees0).net_sol, slippage_bps)
         cu_limit, cu_price = self.builder.cu_limit("sell", emergency), self.builder.cu_price(emergency)
@@ -380,7 +431,7 @@ class SimulatedBackend:
             tip_account=self.builder.tip_account(), tip_lamports=self.settings.sender_tip_lamports,
         )
         rtt_ms = (time.perf_counter() - started) * 1000.0
-        common = {"mode": "litesvm_fork", "side": "SELL", "units": result.units_consumed, "rtt_ms": rtt_ms, "slot": snapshot.slot}
+        common = {"mode": "litesvm_fork", "side": "SELL", "units": result.units_consumed, "rtt_ms": rtt_ms, "slot": snapshot.slot, "chain": chain}
         if not result.ok:
             code = _custom_error(result.error)
             if code is not None:
@@ -400,7 +451,8 @@ class SimulatedBackend:
         common["landing_ms"] = delay * 1000.0
         if self.landing.dropped(self._rng):
             return Fill(False, False, True, "dropped_in_transit", **common)
-        state1 = state_now() or pre_fork
+        seen = state_now()
+        state1 = with_held(seen.state, held) if seen is not None and seen.slot >= snapshot.slot else pre_fork
         if state1.complete:
             return Fill(False, True, False, "curve_completed_before_landing", tx_fee=tx_fee, **common)
         at_fork = quote_sell(pre_fork, tokens, fees0)
@@ -478,4 +530,4 @@ class SimulatedBackend:
         )
 
 
-__all__ = ["BuyRequest", "Fill", "ForkSnapshot", "LandingModel", "SimulatedBackend"]
+__all__ = ["BuyRequest", "Fill", "ForkSnapshot", "LandingModel", "SeenState", "SimulatedBackend"]

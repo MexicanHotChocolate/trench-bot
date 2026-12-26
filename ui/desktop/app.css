@@ -120,6 +120,7 @@ svg use { pointer-events: none; }
 .nav a[aria-current="page"] { background: var(--panel); color: var(--text); font-weight: 600; }
 .nav em { font-style: normal; font-size: 12px; color: var(--text-3); font-weight: 400; }
 .nav em.attention { color: var(--warn); }
+@media (max-height: 760px) { .nav a { height: 29px; } .runstate { margin: 12px 10px 10px; } }
 
 .controls { margin-top: auto; padding: 14px 10px 0; border-top: 1px solid var(--line); }
 .control-row { display: flex; gap: 8px; }
@@ -291,7 +292,26 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .bar i.pos { background: var(--pos); }
 .bar i.warn { background: var(--warn); }
 .bar i.neg { background: var(--neg); }
+.bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); opacity: 0.55; }
 .progress-cell { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; min-width: 140px; }
+
+/* radar */
+#radar-learned dd { font-size: 13.5px; font-weight: 500; letter-spacing: 0; }
+#radar-table .sub.pos { color: var(--pos); }
+#radar-table .sub.warn { color: var(--warn); }
+.radar-wait { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.radar-wait .bar { flex: 1; max-width: 90px; }
+.radar-tabs { margin-top: 20px; margin-bottom: 6px; }
+.grad-note { color: var(--text-3); margin: 4px 0 10px; }
+.grad-clock { position: relative; display: block; height: 6px; min-width: 150px; margin: 6px 0; background: var(--line); border-radius: 3px; }
+.grad-clock i { position: absolute; inset: 0 auto 0 0; background: var(--text-3); opacity: 0.45; }
+.grad-clock b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
+.grad-clock b.neg { background: var(--neg); }
+td .sub.neg { color: var(--neg); }
+.radar-path { display: block; width: 100%; height: auto; margin-top: 16px; }
+.radar-path path { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.radar-path .level { stroke: var(--neg); stroke-width: 1; stroke-dasharray: 3 4; }
+.radar-path text { fill: var(--text-3); font-size: 11px; }
 
 /* health / costs */
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; max-width: 1200px; }

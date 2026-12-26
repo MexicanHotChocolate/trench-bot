@@ -1,0 +1,31 @@
+{
+ "rows": [
+  {
+   "moment": "after 15 trades",
+   "list_caught": 0.5227272727272727,
+   "list_false": 0.22611464968152867
+  },
+  {
+   "moment": "after 30 trades",
+   "list_caught": 0.6818181818181818,
+   "list_false": 0.23972602739726026
+  },
+  {
+   "moment": "after 60 trades",
+   "list_caught": 0.7441860465116279,
+   "list_false": 0.2088607594936709
+  },
+  {
+   "moment": "at 15% of the curve",
+   "list_caught": 0.5227272727272727,
+   "list_false": 0.2588996763754045
+  },
+  {
+   "moment": "at 25% of the curve",
+   "list_caught": 0.6,
+   "list_false": 0.1875
+  }
+ ],
+ "trades_heard": 777685,
+ "blocks_with_a_hole": 0.026858921438423947
+}

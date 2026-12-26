@@ -27,26 +27,28 @@ import orjson
 from solders.pubkey import Pubkey
 
 from chain.constants import associated_token_address, bonding_curve_pda
+from chain.pump_state import BondingCurveAccount
 from config import DATA_DIR, Settings
 from db.filters import not_arena, only_arena
 from db.schema import open_reader
-from execution.backends import BuyRequest, Fill, LandingModel, SimulatedBackend
+from execution.backends import BuyRequest, Fill, LandingModel, SeenState, SimulatedBackend
 from execution.blockhash import BlockhashCache
 from execution.chain_cache import ChainCache, ata_rent_lamports
 from execution.litesvm_sim import CurveForkSimulator
 from execution.wallet import load_or_create_burner
 from filters.anti_rug_ml import GateResult
+from filters.holder_groups import HolderRead, price_drop_pct, read_holders
 from ipc import quick_settings as quick
 from ipc.bus import Bus, Cursor, MsgKind, MultiCursor, publish
 from ipc.records import read_tick
-from ipc.shm_ring import TICK_IS_BUY, TICK_MIGRATION, TICK_STATE_ONLY, TICK_TRACKED_WALLET
+from ipc.shm_ring import TICK_HISTORY, TICK_IS_BUY, TICK_MIGRATION, TICK_STATE_ONLY, TICK_TRACKED_WALLET
 from ipc.shm_counters import utc_day
-from trainer.paper_ledger import read_paper_ledger
+from trainer.paper_ledger import UNPROVEN_SHARE, read_paper_ledger
 from ipc.status_file import PAUSE_FLAG, read_json, write_status
-from math_engine.bonding_curve import CurveState, progress_pct, quote_sell
+from math_engine.bonding_curve import CurveState, progress_pct, quote_sell, with_held
 from math_engine.features import TokenFeatures
 from rpc.helius_client import SolanaRpc
-from strategies.base import ExitDecision, PositionView, TokenContext
+from strategies.base import TESTED_SALE_WAIT_S, ExitDecision, PositionView, TokenContext, panic_reason
 from strategies.registry import strategy as strategy_for
 
 logger = logging.getLogger("trench.engine")
@@ -58,6 +60,14 @@ GRADUATED_ESTIMATE_HAIRCUT = 0.92  # a little below what prompt graduation sales
 ROLE = "engine"
 MIN_POSITION_LAMPORTS = 10_000_000  # 0.01 SOL
 EMERGENCY_SLIPPAGE_BPS = 2_500
+# Exits that protect the trade: they accept a falling price at once and try again without a break. A stop loss used to insist on the
+# price it saw (3% slippage) and wait 1 s, then 2 s after each failed try, while the coin kept falling.
+URGENT_EXITS = frozenset({"stop_loss", "trailing_stop", "progress_stop", "user_stop", "bot_retired", "ride_over"})
+RIDES = "launch_ride"  # rides a crash crew on purpose (strategies/launch_ride.py): what guards the other bots from crews does not apply to it
+URGENT_AT_ONCE = 5  # this often without a break; then something is wrong with the coin, and every try costs a network fee
+URGENT_WAIT_MAX_S = 4.0  # between tries when the chain could not be read; other exits wait up to 30 s
+HELD_REFRESH_S = 5.0  # how often coins we hold are looked at...
+HELD_STALE_S = 10.0  # ...and read from the chain when the streams have been silent on them this long
 _NO_GATE = GateResult(passed=True, p_rug=0.0, reasons=(), risks={})
 
 
@@ -87,6 +97,7 @@ class BotAccount:
     portion_sol: float | None = None  # this bot's share of the paper wallet by its tier (None = the default)
     benched: bool = False  # sitting out: its rules lose on the newest coins (trainer/training.py); no new entries until cleared
     tier: str = "normal"  # star | normal | weak | drainer: its live record since its last rule change (trainer stake review)
+    proven: bool = False  # its record is a profit that luck would hardly explain (trainer/paper_ledger.py proof): only then it bets the normal size
 
     def star_pass(self, qs: dict[str, Any]) -> bool:
         """A paper star goes first among twins and is not paused by a losing streak, the daily loss limit or a wallet-wide retrain
@@ -102,13 +113,15 @@ TIER_RANK = {"star": 0, "normal": 1, "weak": 2, "drainer": 3}
 PUMP_SUPPLY = 1_000_000_000 * 10**6
 HOLDER_ALARM_EVERY_S = 90.0  # how often an open position's coin is re-checked while it is on the curve
 HOLDER_POLL_FLOOR = 1500.0  # holder checks stop when fewer poll credits than this are left today (the curve poller comes first)
+START_RETRY_S = 5.0  # the first wait when the chain cannot be reached at the start
+HOLDER_REFUSED_AFTER = 2  # holder reads refused in a row before the engine stops asking...
+HOLDER_REFUSED_S = 600.0  # ...for this long: the free public server never answers this request, and asking cost up to 2 s before every buy
 
 
 def top_holder_pct(largest: list[dict[str, Any]], exclude: set[str], supply: int = PUMP_SUPPLY) -> float:
     """The biggest single token account's share of the supply (%), leaving out ``exclude`` (the bonding curve's own account, which holds
     the unsold supply). ``largest`` is getTokenLargestAccounts' value list."""
-    amounts = [int(e.get("amount") or 0) for e in largest if str(e.get("address")) not in exclude]
-    return 100.0 * max(amounts) / supply if amounts and supply else 0.0
+    return read_holders(largest, exclude, supply).top_pct
 
 
 def twin_order(candidates: list[Any], bots: dict[str, BotAccount], stars_first: bool) -> list[Any]:
@@ -160,11 +173,15 @@ class Position:
 
 
 class TradingEngine:
+    _holder_refusals = 0  # holder reads the server refused in a row
+    _holder_ask_after = 0.0  # do not ask it again before this
+
     def __init__(self, settings: Settings, bus: Bus, rpc: SolanaRpc) -> None:
         self.settings = settings
         self.bus = bus
         self.rpc = rpc
-        self._holder_cache: dict[str, tuple[float, float]] = {}  # mint -> (checked at, top holder %)
+        self._holder_cache: dict[str, tuple[float, HolderRead]] = {}  # mint -> (checked at, what its big holders have)
+        self.crowds: dict[str, dict[str, Any]] = {}  # mint -> who is behind it, counted from its trades (streams/crowd.py)
         self.wallet, created = load_or_create_burner(settings.burner_keypair_path)
         if created:
             logger.info("Created paper wallet key %s (keys/burner.json). It signs paper transactions and needs no SOL for paper trading.", self.wallet.pubkey())
@@ -175,12 +192,13 @@ class TradingEngine:
         self.bots: dict[str, BotAccount] = {}
         self.positions: dict[str, Position] = {}
         self.by_mint: dict[str, set[str]] = defaultdict(set)
-        self.curve_states: dict[str, tuple[CurveState, float]] = {}
+        self.curve_states: dict[str, tuple[CurveState, float, int]] = {}  # mint -> (state, seen at, slot)
         self.features: dict[str, TokenFeatures] = {}
         self.creators: dict[str, bytes] = {}
         self.dex: dict[str, dict[str, Any]] = {}
         self.dex_history: dict[str, deque[dict[str, Any]]] = defaultdict(lambda: deque(maxlen=720))
         self.tracked_sells: dict[str, deque[tuple[str, float]]] = defaultdict(lambda: deque(maxlen=64))
+        self.tested_sales: dict[str, deque[tuple[float, bytes, float]]] = defaultdict(lambda: deque(maxlen=64))  # mint -> (when, wallet, % of supply)
         self.paused = PAUSE_FLAG.exists()  # the pause survives restarts until you resume
         self.safe_mode = False
         self.safe_reason = ""
@@ -202,9 +220,7 @@ class TradingEngine:
 
     async def start(self) -> None:
         self.bus.counters.claim(ROLE)
-        await self.cache.refresh_static(force=True)
-        elfs = await self.cache.load_programs()
-        fork = CurveForkSimulator(elfs)
+        fork = CurveForkSimulator(await self._first_contact())
         self.paper = SimulatedBackend(self.settings, self.rpc, self.wallet, self.cache, self.blockhash, fork, self.landing)
         self._load_bots()
         self._restore_positions()
@@ -221,6 +237,27 @@ class TradingEngine:
         logger.info("Engine ready: %d bots, %d open positions restored, paper buys via %s, burner %s",
                     len(self.bots), len(self.positions),
                     "signed mainnet simulation" if self.paper.mainnet_buys else "LiteSVM fork (no SOL needed)", self.wallet.pubkey())
+
+    async def _first_contact(self) -> dict[Pubkey, bytes]:
+        """Fees and program code from the chain, some 40 MB on the very first start. Without internet, or with a very slow one, this used to crash the
+        engine again and again until the supervisor gave up on it for half an hour. Now it waits and says so."""
+        async def alive() -> None:
+            while True:  # a slow download is not a hung process
+                self.bus.counters.heartbeat(ROLE)
+                await asyncio.sleep(5.0)
+
+        beating, wait = asyncio.create_task(alive()), START_RETRY_S
+        try:
+            while True:
+                try:
+                    await self.cache.refresh_static(force=True)
+                    return await self.cache.load_programs()
+                except Exception as exc:
+                    logger.warning("The Solana server does not answer (%s). No trades until it does; trying again in %.0f s.", type(exc).__name__, wait)
+                    await asyncio.sleep(wait)
+                    wait = min(60.0, wait * 2)
+        finally:
+            beating.cancel()
 
     def _db_rows(self, sql: str, params: tuple[Any, ...] = ()) -> list[Any]:
         if not self.settings.db_path.exists():
@@ -256,6 +293,7 @@ class TradingEngine:
                 benched=bool(entry.get("benched")),
                 portion_sol=float(stake) if isinstance(stake, (int, float)) and stake > 0 else None,
                 tier=str(entry.get("tier") or "normal"),
+                proven=bool(entry.get("proven")),
             )
         self.bots = fresh
 
@@ -327,6 +365,7 @@ class TradingEngine:
             bot.benched = bool((ledger["bots"].get(bot.bot_id) or {}).get("benched"))
             stake = (ledger["bots"].get(bot.bot_id) or {}).get("portion_sol")  # money follows results (trainer/paper_ledger.py tiers)
             bot.portion_sol = float(stake) if isinstance(stake, (int, float)) and stake > 0 else None
+            bot.proven = bool((ledger["bots"].get(bot.bot_id) or {}).get("proven"))
         self.wallet_training = bool(self.wallet_epoch.get("training"))
 
     def pool(self) -> dict[str, int]:
@@ -372,7 +411,7 @@ class TradingEngine:
 
     async def run(self) -> None:
         await self.start()
-        loops = [self._input_loop(), self._exit_loop(), self._housekeeping_loop(), self._holder_alarm_loop()]
+        loops = [self._input_loop(), self._exit_loop(), self._housekeeping_loop(), self._holder_alarm_loop(), self._held_refresh_loop()]
         if self.settings.paper_buy_sim == "mainnet":
             # only signed transactions need a real recent blockhash; LiteSVM fork fills use the fork's own,
             # and keeping one warm in fork mode burned the blockhash credit quota for nothing
@@ -480,27 +519,45 @@ class TradingEngine:
         (DATA_DIR / "stopped_by_user.flag").touch()
         (DATA_DIR / "stop.flag").touch()
 
-    async def _top_holder(self, mint: str, mint_key: Pubkey, token_program: Pubkey, *, max_age_s: float) -> float | None:
-        """The coin's biggest single holder as % of the supply, read on-chain (the curve's unsold supply left out). None when it could not
-        be read in time or today's poll credits are low: the guard then lets the trade through, as before it existed."""
+    async def _holders(self, mint: str, mint_key: Pubkey, token_program: Pubkey, *, max_age_s: float) -> HolderRead | None:
+        """What the coin's biggest holders have, alone and together, read on-chain (the curve's unsold supply left out). When the server does not
+        answer (the free one refuses this request) or today's poll credits are low, the bot's own count of the coin's trades stands in for it.
+        None only for a coin nobody counted from birth: the guard then has nothing to judge by."""
         cached = self._holder_cache.get(mint)
         now = time.time()
         if cached is not None and now - cached[0] < max_age_s:
             return cached[1]
-        if not self.rpc.budget.allowed("poll", HOLDER_POLL_FLOOR):
-            return None
+        if not getattr(self.settings, "has_helius", True) or now < self._holder_ask_after or not self.rpc.budget.allowed("poll", HOLDER_POLL_FLOOR):
+            return self._holders_from_trades(mint)
         try:
             curve_account = str(associated_token_address(bonding_curve_pda(mint_key), mint_key, token_program))
             largest = await asyncio.wait_for(self.rpc.token_largest_accounts(mint_key, subsystem="poll"), timeout=2.0)
         except Exception as exc:
             logger.debug("holder read %s failed: %s", mint[:8], exc)
-            return None
-        pct = top_holder_pct(largest, {curve_account})
-        self._holder_cache[mint] = (now, pct)
+            self._holder_refusals += 1
+            if self._holder_refusals >= HOLDER_REFUSED_AFTER:
+                self._holder_refusals, self._holder_ask_after = 0, now + HOLDER_REFUSED_S
+                logger.warning("The server does not list holders (%s). For the next %.0f minutes the rug guard counts them from the trades.",
+                               type(exc).__name__, HOLDER_REFUSED_S / 60)
+            return self._holders_from_trades(mint)
+        self._holder_refusals = 0
+        state = self._state_now(mint)
+        read = read_holders(largest, {curve_account}, PUMP_SUPPLY, state.virtual_token_reserves if state is not None else None)
+        self._holder_cache[mint] = (now, read)
         if len(self._holder_cache) > 5000:
             for key in [k for k, (t, _p) in self._holder_cache.items() if now - t > 600]:
                 self._holder_cache.pop(key, None)
-        return pct
+        return read
+
+    def _holders_from_trades(self, mint: str) -> HolderRead | None:
+        """The same reading from the coin's trades since birth. Tokens moved between wallets without a trade stay with the buyer here."""
+        crowd = self.crowds.get(mint)
+        if not crowd or not crowd.get("born"):
+            return None
+        state, big = self._state_now(mint), float(crowd.get("big_pct") or 0.0)
+        drop = price_drop_pct(big / 100.0 * PUMP_SUPPLY, state.virtual_token_reserves) if state is not None else None
+        self.stats["holders_from_trades"] += 1
+        return HolderRead(float(crowd.get("top_pct") or 0.0), big, int(crowd.get("big_wallets") or 0), drop)
 
     async def _holder_alarm_loop(self) -> None:
         """While a paper position's coin is still on the curve, re-read its holders every HOLDER_ALARM_EVERY_S: if one wallet has gathered
@@ -513,14 +570,15 @@ class TradingEngine:
                     continue
                 by_mint: dict[str, list[Position]] = defaultdict(list)
                 for pos in list(self.positions.values()):
-                    if pos.exiting or pos.migrated or self._in_match(pos.bot_id):
+                    if pos.exiting or pos.migrated or pos.strategy == RIDES or self._in_match(pos.bot_id):
                         continue
                     by_mint[pos.mint].append(pos)
                 for mint, held in by_mint.items():
                     first = held[0]
-                    top = await self._top_holder(mint, first.mint_key, first.token_program, max_age_s=HOLDER_ALARM_EVERY_S)
-                    if top is None or top < limit:
+                    read = await self._holders(mint, first.mint_key, first.token_program, max_age_s=HOLDER_ALARM_EVERY_S)
+                    if read is None or read.top_pct < limit:
                         continue
+                    top = read.top_pct
                     for pos in held:
                         if pos.exiting:
                             continue
@@ -559,6 +617,9 @@ class TradingEngine:
         for store in (self.tracked_sells, self.dex, self.dex_history):
             for mint in [m for m in store if m not in held]:
                 del store[mint]
+        for mint in [m for m, tests in self.tested_sales.items() if now - tests[-1][0] >= TESTED_SALE_WAIT_S]:
+            del self.tested_sales[mint]
+        self.crowds = {m: c for m, c in self.crowds.items() if m in held or now - float(c.get("ts") or 0.0) < 1800}
         if len(self.creators) > 50_000:
             self.creators = {m: c for m, c in self.creators.items() if m in held}
         if len(self.cache.token_programs) > 50_000:
@@ -581,8 +642,11 @@ class TradingEngine:
         self._tick_last, records, _lost = self.bus.ticks.read_since(self._tick_last, max_records=8192)
         for rec in records:
             tick = read_tick(rec)
+            if tick.flags & TICK_HISTORY:
+                continue
             mint = str(Pubkey.from_bytes(tick.mint))
-            self.curve_states[mint] = (tick.state, now)
+            if tick.slot >= self._slot_seen(mint):  # a slower source never overwrites a newer state
+                self.curve_states[mint] = (tick.state, now, tick.slot)
             held = mint in self.by_mint and self.by_mint[mint]
             if not held:
                 continue
@@ -591,19 +655,20 @@ class TradingEngine:
             if tick.flags & TICK_MIGRATION or tick.state.complete:
                 for pid in self.by_mint[mint]:
                     self.positions[pid].migrated = True
+            state = self.curve_states[mint][0]  # the newest one known, even when this tick arrived late
             if tick.flags & TICK_STATE_ONLY or tick.token_amount == 0:
-                features.on_state(t, tick.state)
+                features.on_state(t, state)
                 continue
-            features.on_trade(t, tick.trader, tick.is_buy, tick.sol_amount, tick.token_amount, tick.state, tracked=bool(tick.flags & TICK_TRACKED_WALLET))
+            features.on_trade(t, tick.trader, tick.is_buy, tick.sol_amount, tick.token_amount, state, tracked=bool(tick.flags & TICK_TRACKED_WALLET))
             if tick.flags & TICK_TRACKED_WALLET and not tick.flags & TICK_IS_BUY:
                 self.tracked_sells[mint].append((str(Pubkey.from_bytes(tick.trader)), t))
             if not tick.is_buy:
-                self._reflex(mint, tick.trader, tick.token_amount, tick.state.token_total_supply, now)
+                self._reflex(mint, tick.trader, 100.0 * tick.token_amount / max(1, tick.state.token_total_supply))
 
-    def _reflex(self, mint: str, trader: bytes, tokens: int, supply: int, now: float) -> None:
-        """Tick-level anti-rug reflex: decide within microseconds of the processed-slot sell."""
+    def _reflex(self, mint: str, trader: bytes, pct: float, *, tested: bool = False) -> None:
+        """Tick-level anti-rug reflex: decide within microseconds of the processed-slot sell of ``pct`` % of the supply. ``tested``: the
+        sale was only tried out so far, and the real one may be seconds away."""
         dev = self.creators.get(mint)
-        pct = 100.0 * tokens / max(1, supply)
         for pid in list(self.by_mint.get(mint, ())):
             pos = self.positions[pid]
             if pos.exiting:
@@ -611,12 +676,9 @@ class TradingEngine:
             if self._in_match(pos.bot_id):
                 continue  # compete mode is self-discovery: no automatic panic sells, the competitor decides
             params = self.bots[pos.bot_id].params if pos.bot_id in self.bots else {}
-            reason = None
-            if dev and trader == dev and params.get("exit_on_dev_sell", True):
-                reason = "reflex_dev_sell"
-            elif pct >= float(params.get("reflex_sell_pct_supply", 2.0)):
-                reason = f"reflex_whale_sell_{pct:.1f}pct"
+            reason = panic_reason(params, bool(dev) and trader == dev, pct)
             if reason:
+                reason = "reflex_tested_sale" if tested else reason
                 pos.exiting = True
                 self.stats["reflex"] += 1
                 logger.warning("REFLEX %s %s %s", pos.bot_id, mint[:8], reason)
@@ -629,6 +691,8 @@ class TradingEngine:
                 continue
             if kind in (MsgKind.NEW_TOKEN, MsgKind.TIER) and body.get("creator"):
                 self.creators.setdefault(mint, bytes(Pubkey.from_string(body["creator"])))
+                if body.get("token_program") and float(body.get("launch_sol") or 0.0) >= 10.0:  # a launch ride may want it any moment
+                    self.cache.note_token_program(Pubkey.from_string(mint), Pubkey.from_string(body["token_program"]))
             elif kind == MsgKind.AUDIT:
                 if body.get("token_program"):
                     self.cache.note_token_program(Pubkey.from_string(mint), Pubkey.from_string(body["token_program"]))
@@ -645,6 +709,19 @@ class TradingEngine:
                     self.dex_history[mint].append(point)
             elif kind == MsgKind.WALLET_TRADE and body.get("side") == "sell":
                 self.tracked_sells[mint].append((str(body.get("wallet", "")), float(body.get("ts") or now)))
+            elif kind == MsgKind.CROWD:
+                if mint not in self.crowds:
+                    self._spawn(self._get_ready(mint))
+                self.crowds[mint] = body
+            elif kind == MsgKind.TESTED_SALE and now - float(body["ts"]) < TESTED_SALE_WAIT_S and quick.load()["act_on_tested_sales"]:
+                wallet, pct = bytes(Pubkey.from_string(body["wallet"])), float(body["pct"])
+                self.tested_sales[mint].append((float(body["ts"]), wallet, pct))
+                self._reflex(mint, wallet, pct, tested=True)
+
+    async def _get_ready(self, mint: str) -> None:
+        """A coin is taking off: look up what a buy will need now, not when every tenth of a second counts."""
+        with contextlib.suppress(Exception):  # the buy looks it up again if this fails
+            await self.cache.token_program(Pubkey.from_string(mint))
 
     def _estimated_graduation_sale(self, pos: Position, tokens: int, close: bool) -> Fill | None:
         """Paper only: when a graduated coin's pool cannot be simulated (cashback pools) the position must not sit forever and lock
@@ -661,6 +738,51 @@ class TradingEngine:
     def _state_now(self, mint: str) -> CurveState | None:
         entry = self.curve_states.get(mint)
         return entry[0] if entry is not None else None
+
+    def _slot_seen(self, mint: str) -> int:
+        entry = self.curve_states.get(mint)
+        return entry[2] if entry is not None else 0
+
+    def _seen(self, mint: str) -> SeenState | None:
+        entry = self.curve_states.get(mint)
+        return SeenState(entry[0], entry[2]) if entry is not None else None
+
+    def _learn(self, mint: str, chain: SeenState) -> None:
+        """A curve state read from the chain: newer than the streams' last word, it becomes what the exit rules see."""
+        if chain.slot < self._slot_seen(mint):
+            return
+        now = time.time()
+        self.curve_states[mint] = (chain.state, now, chain.slot)
+        if mint in self.features:
+            self.features[mint].on_state(now, chain.state)
+        if chain.state.complete:
+            for pid in self.by_mint.get(mint, ()):
+                self.positions[pid].migrated = True
+
+    async def _held_refresh_loop(self) -> None:
+        """Coins we hold are never left on an old price: when no stream has said anything about one for HELD_STALE_S, read its curve. The free
+        public server cuts every connection about once a minute, and whatever happened in between never arrives."""
+        while True:
+            await asyncio.sleep(HELD_REFRESH_S)
+            try:
+                await self._refresh_held(time.time())
+            except Exception as exc:  # the next round tries again
+                logger.debug("held coins could not be refreshed: %s", exc)
+
+    async def _refresh_held(self, now: float) -> int:
+        """Read the curves of held coins the streams are silent on (one request for all of them). Returns how many were read."""
+        stale = {}
+        for pos in self.positions.values():
+            entry = self.curve_states.get(pos.mint)
+            if not pos.migrated and (entry is None or now - entry[1] >= HELD_STALE_S):
+                stale[pos.mint] = bonding_curve_pda(pos.mint_key)
+        if not stale or not self.rpc.budget.allowed("poll", 5):
+            return 0
+        slot, accounts = await asyncio.wait_for(self.rpc.get_multiple_accounts(list(stale.values()), subsystem="poll"), timeout=4.0)
+        for (mint, address), account in zip(stale.items(), accounts, strict=True):
+            if account is not None:
+                self._learn(mint, SeenState(BondingCurveAccount.decode(address, account.data).curve, slot))
+        return len(stale)
 
     # ------------------------------------------------------------------ entries
 
@@ -687,13 +809,14 @@ class TradingEngine:
         # so each gets its turn) takes the trade. Two twins in one coin doubled every loss (one dump cost two bots 77% each).
         qs = quick.load()  # the app's quick settings (data/quick_settings.json)
         candidates = twin_order(signal.get("bots", []), self.bots, bool(qs["stars_first"]))
-        taken_by = ""
+        dev, taken_by = self.creators.get(mint), ""
+        tests = [(bool(dev) and wallet == dev, pct) for ts, wallet, pct in self.tested_sales.get(mint, ()) if time.time() - ts < TESTED_SALE_WAIT_S]
         for entry in candidates:  # [bot_id, size %, slippage bps] (+ "ovr:<rule>" when the bot bent one rule; recorded with the signal)
             bot_id, size_pct, slippage = entry[0], entry[1], entry[2]
             bot = self.bots.get(bot_id)
             if bot is None or bot.strategy != signal.get("strategy"):
                 continue
-            if taken_by and qs["one_bot_per_signal"]:
+            if taken_by and qs["one_bot_per_signal"] and bot.strategy != RIDES:  # the riders test different ideas: each needs its own full record
                 self.stats["skip_twin"] += 1
                 self._decide(mint, bot_id, "skip_twin", {"taken_by": taken_by})
                 continue
@@ -730,6 +853,11 @@ class TradingEngine:
                 self.stats["skip_daily_loss"] += 1
                 self._decide(mint, bot_id, "skip_daily_loss", {"day_pnl": bot.day_pnl / 1e9, "limit": qs["daily_loss_limit_sol"]})
                 continue
+            scary = [pct for by_creator, pct in tests if panic_reason(bot.params, by_creator, pct)]
+            if scary and qs["act_on_tested_sales"] and not arena:
+                self.stats["skip_tested_sale"] += 1
+                self._decide(mint, bot_id, "skip_tested_sale", {"tested_pct": max(scary)})
+                continue
             wallet = self.pool()
             share = self.portion(bot)
             min_size = int(self.settings.min_position_sol * 1e9)
@@ -738,6 +866,8 @@ class TradingEngine:
             if arena:  # the competitor chose its size; the match caps every trade
                 cap = float((self.match or {}).get("max_trade_sol", 0.1)) * 1e9
                 size = int(min(max(float(signal.get("size_sol") or 0.0) * 1e9, min_size), cap))
+            elif qs["prove_first"] and not bot.proven:
+                size, min_size = (max(MIN_POSITION_LAMPORTS, int(x * UNPROVEN_SHARE)) for x in (size, min_size))
             pending = sum(r.spend_lamports for r in paper_requests)
             if share["free"] < min_size:
                 self.stats["skip_portion_spent"] += 1
@@ -756,7 +886,7 @@ class TradingEngine:
                 self.stats["skip_size"] += 1
                 self._decide(mint, bot_id, "skip_size", {"size": size / 1e9, "portion_free": share["free"] / 1e9})
                 continue
-            request = BuyRequest(bot_id, size, int(slippage))
+            request = BuyRequest(bot_id, size, int(slippage), fresh_quote=bot.strategy == RIDES)
             paper_requests.append(request)
             taken_by = bot_id
         if not paper_requests:
@@ -768,22 +898,32 @@ class TradingEngine:
             logger.warning("Token program lookup failed for %s: %s", mint[:8], exc)
             return
         limit = float(qs.get("max_holder_pct", 100) or 100)
-        if limit < 100 and not arena:
-            top = await self._top_holder(mint, mint_key, token_program, max_age_s=10.0)
-            if top is not None and top >= limit:
+        group_limit = float(qs.get("max_group_drop_pct", 100) or 100)
+        read: HolderRead | None = None
+        if (limit < 100 or group_limit < 100) and not arena and signal.get("strategy") != RIDES:
+            read = await self._holders(mint, mint_key, token_program, max_age_s=10.0)
+            if read is not None and limit < 100 and read.top_pct >= limit:
                 for request in paper_requests:
                     self.stats["skip_whale_holder"] += 1
-                    self._decide(mint, request.key, "skip_whale_holder", {"top_holder_pct": round(top, 1), "limit": limit})
-                logger.warning("RUG GUARD %s: one wallet holds %.1f%% of the supply (limit %.0f%%), no buy", mint[:8], top, limit)
+                    self._decide(mint, request.key, "skip_whale_holder", {"top_holder_pct": round(read.top_pct, 1), "limit": limit})
+                logger.warning("RUG GUARD %s: one wallet holds %.1f%% of the supply (limit %.0f%%), no buy", mint[:8], read.top_pct, limit)
+                return
+            if read is not None and group_limit < 100 and read.group_drop_pct is not None and read.group_drop_pct >= group_limit:
+                for request in paper_requests:
+                    self.stats["skip_holder_group"] += 1
+                    self._decide(mint, request.key, "skip_holder_group", {**read.as_detail(), "limit": group_limit})
+                logger.warning("RUG GUARD %s: %d wallets hold %.1f%% of the supply, selling together would drop the price %.0f%% (limit %.0f%%), no buy",
+                               mint[:8], read.wallets, read.group_pct, read.group_drop_pct, group_limit)
                 return
         signal_ts_ms = int(float(signal.get("ts", time.time())) * 1000)
-        results = await self.paper.buy_group(mint_key, token_program, paper_requests, lambda: self._state_now(mint))
+        results = await self.paper.buy_group(mint_key, token_program, paper_requests, lambda: self._seen(mint))
         for request in paper_requests:
             fill = results.get(request.key)
             if fill is not None:
-                self._book_entry(signal, request, fill, mint, mint_key, token_program, signal_ts_ms)
+                self._book_entry(signal, request, fill, mint, mint_key, token_program, signal_ts_ms, read)
 
-    def _book_entry(self, signal: dict[str, Any], request: BuyRequest, fill: Fill, mint: str, mint_key: Pubkey, token_program: Pubkey, signal_ts_ms: int) -> None:
+    def _book_entry(self, signal: dict[str, Any], request: BuyRequest, fill: Fill, mint: str, mint_key: Pubkey, token_program: Pubkey, signal_ts_ms: int,
+                    read: HolderRead | None = None) -> None:
         bot = self.bots[request.key]
         position_id = uuid.uuid4().hex[:16]
         self._publish_fill(position_id, "BUY", fill, reason=str(signal.get("reason", ""))[:80], mint=mint)
@@ -801,7 +941,7 @@ class TradingEngine:
             ref_low=float(signal.get("ref_low", 0.0)), ref_high=float(signal.get("ref_high", 0.0)),
             entry_fill={"rtt_ms": fill.rtt_ms, "units": fill.units, "err": fill.error, "landing_ms": fill.landing_ms,
                         "landing_tokens": fill.landing_tokens, "protocol_fee": fill.protocol_fee, "creator_fee": fill.creator_fee,
-                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode},
+                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": self._who_holds(mint, read)},
         )
         if not fill.ok:  # reverted on landing: the transaction fee is the whole (real) cost
             pos.status, pos.exit_reason, pos.tokens_remaining = "REVERTED_ENTRY", fill.error or "reverted", 0
@@ -822,12 +962,19 @@ class TradingEngine:
         self.stats["entries"] += 1
         logger.info("ENTRY %s %s %s spend=%.4f tokens=%d mode=%s", bot.bot_id, bot.strategy, mint[:8], request.spend_lamports / 1e9, fill.tokens, fill.mode)
 
+    def _who_holds(self, mint: str, read: HolderRead | None) -> dict[str, Any] | None:
+        """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought."""
+        crowd = self.crowds.get(mint) or {}
+        known = {"sellers_pct": crowd.get("sellers_pct"), "traders": crowd.get("traders"), "crew_pct": crowd.get("crew_pct"), "radar_pct": crowd.get("radar_pct"),
+                 "radar_top_pct": crowd.get("radar_top_pct")} if crowd.get("born") else {}
+        return {**(read.as_detail() if read is not None else {}), **known} or None
+
     # ------------------------------------------------------------------ exits
 
     def _mark(self, pos: Position, state: CurveState) -> int:
         if pos.tokens_remaining <= 0 or state.complete or self.cache.fee_schedule is None:
             return 0
-        quote = quote_sell(state, pos.tokens_remaining, self.cache.fees_for(state))
+        quote = quote_sell(with_held(state, pos.tokens_remaining), pos.tokens_remaining, self.cache.fees_for(state))
         exit_costs = 5_000 + self.settings.sender_tip_lamports + self.settings.priority_fee_microlamports * 80_000 // 1_000_000
         return max(0, quote.net_sol - exit_costs)
 
@@ -893,8 +1040,9 @@ class TradingEngine:
             return
         close = tokens >= pos.tokens_remaining
         slippage = int(params.get("slippage_bps", 300))
-        if decision.emergency or pos.exit_attempts >= 2:
-            slippage = max(slippage, EMERGENCY_SLIPPAGE_BPS)
+        urgent = decision.emergency or decision.reason in URGENT_EXITS
+        if urgent or pos.exit_attempts >= 2:
+            slippage = max(slippage, EMERGENCY_SLIPPAGE_BPS * (2 if urgent and pos.exit_attempts else 1))
         backend = self.paper
         pos.exit_signal_ts_ms = pos.exit_signal_ts_ms or int(time.time() * 1000)
         if pos.migrated:  # graduated: the tokens now trade on PumpSwap
@@ -916,8 +1064,10 @@ class TradingEngine:
         else:
             fill = await backend.sell(
                 pos.mint_key, pos.token_program, tokens=tokens, slippage_bps=slippage, close_account=close,
-                emergency=decision.emergency, state_now=lambda: self._state_now(pos.mint),
+                emergency=decision.emergency, state_now=lambda: self._seen(pos.mint), held=pos.tokens_remaining,
             )
+            if fill.chain is not None:
+                self._learn(pos.mint, fill.chain)
         self._publish_fill(pos.position_id, "SELL", fill, reason=decision.reason, mint=pos.mint)
         if fill.ok:
             pos.tokens_remaining -= fill.tokens
@@ -941,7 +1091,8 @@ class TradingEngine:
         if fill.error in ("curve_complete", "curve_completed_before_landing"):
             pos.migrated = True  # next attempt sells on PumpSwap
         pos.exit_attempts += 1
-        pos.next_exit_try = time.time() + min(30.0, 0.5 * 2 ** pos.exit_attempts)
+        if not (urgent and (fill.reverted or fill.dropped) and pos.exit_attempts <= URGENT_AT_ONCE):  # an urgent sale that did not land goes out again at once
+            pos.next_exit_try = time.time() + min(URGENT_WAIT_MAX_S if urgent else 30.0, 0.5 * 2 ** pos.exit_attempts)
         self._publish_position(pos)
 
     async def _arena_buy(self, body: dict[str, Any]) -> None:
@@ -1001,7 +1152,7 @@ class TradingEngine:
                 bot.loss_streak += 1
                 qs = quick.load()
                 if (qs["cooloff_enabled"] and bot.loss_streak >= qs["cooloff_after_losses"] and not self._in_match(bot.bot_id)
-                        and not bot.star_pass(qs)):
+                        and not bot.star_pass(qs) and pos.strategy != RIDES):  # six of ten rides lose: a losing streak says nothing there
                     minutes = int(qs["cooloff_minutes"])
                     bot.cooloff_until, bot.loss_streak = time.time() + minutes * 60, 0
                     self._decide(pos.mint, bot.bot_id, "cooloff", {"minutes": minutes, "equity": round(bot.equity_lamports / 1e9, 4),
@@ -1050,7 +1201,7 @@ class TradingEngine:
             "x_pf": x.get("protocol_fee", 0), "x_cf": x.get("creator_fee", 0), "x_tx": x.get("tx_fee", 0), "x_tip": x.get("tip", 0),
             "x_rent": x.get("rent", 0), "exit_reason": pos.exit_reason, "exit_signal_ts_ms": pos.exit_signal_ts_ms,
             "closed": closed, "net_pnl": net if closed else None, "closed_ts_ms": int(time.time() * 1000) if closed else None,
-            "sim_mode": e.get("sim_mode"),
+            "sim_mode": e.get("sim_mode"), "holders": e.get("holders"),
         })
 
 
@@ -1059,7 +1210,7 @@ def _closed_status(reason: str) -> str:
         return "CLOSED_ANTIRUG"
     if reason in ("stop_loss", "progress_stop", "below_pullback_low"):
         return "CLOSED_SL"
-    if reason in ("stagnation", "max_hold", "user_stop", "bot_retired"):
+    if reason in ("stagnation", "max_hold", "ride_over", "user_stop", "bot_retired"):
         return "CLOSED_TIME"
     if reason == "smart_money_exit":
         return "CLOSED_MIRROR"

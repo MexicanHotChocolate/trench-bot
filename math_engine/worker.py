@@ -20,7 +20,7 @@ import math
 import time
 from collections import defaultdict, deque
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +49,7 @@ from ipc.shm_ring import (
     STATE_MIGRATED,
     STATE_SIGNALLED,
     STATE_TRADE_DATA,
+    TICK_HISTORY,
     TICK_IS_BUY,
     TICK_MIGRATION,
     TICK_STATE_ONLY,
@@ -83,8 +84,11 @@ class TokenInfo:
     created_ts: float = 0.0
     creator: str = ""
     is_mayhem: bool = False
+    launch_sol: float = 0.0  # what its creator paid for the first buy, in the launch itself
+    operator: dict[str, Any] | None = None  # how earlier launches with that amount did
     tier: str = ""
     audit: dict[str, Any] | None = None
+    crowd: dict[str, Any] | None = None  # who is behind it (streams/crowd.py)
     ai_score: float | None = None
     social: dict[str, Any] | None = None
     migrated_ts: float | None = None
@@ -94,6 +98,7 @@ class TokenInfo:
     tracked_sells: deque[tuple[str, float]] = field(default_factory=lambda: deque(maxlen=64))
     dirty: bool = False
     last_seen: float = 0.0
+    slot: int = 0  # of the newest trade or state
 
 
 def load_genomes(db_path: Path) -> list[Genome]:
@@ -166,6 +171,8 @@ class MathWorker:
         self._commands = MultiCursor(bus.commands.values())
         self._signals = bus.signals[index]
         self._last_reload = 0.0
+        self._hurry = False
+        self._slow, self._slow_checked = False, 0.0
         self.stats: dict[str, int] = defaultdict(int)
 
     def owns(self, mint: bytes) -> bool:
@@ -174,7 +181,7 @@ class MathWorker:
     def _token(self, mint: bytes) -> TokenInfo:
         info = self.tokens.get(mint)
         if info is None:
-            info = TokenInfo(mint=str(Pubkey.from_bytes(mint)))
+            info = TokenInfo(mint=str(Pubkey.from_bytes(mint)), last_seen=time.time())  # without a time it would never be forgotten
             self.tokens[mint] = info
         return info
 
@@ -203,8 +210,8 @@ class MathWorker:
             self._consume_commands()
             if now - self._last_reload >= 300:
                 self.reload()
-            if now - last_eval >= _EVAL_INTERVAL_S:
-                last_eval = now
+            if now - last_eval >= _EVAL_INTERVAL_S or self._hurry:
+                last_eval, self._hurry = now, False
                 self._evaluate(now)
                 self.bus.counters.heartbeat(self.role)
                 self._evict(now)
@@ -221,17 +228,23 @@ class MathWorker:
             if not self.owns(mint):
                 continue
             tick = read_tick(rec)
+            if tick.flags & TICK_HISTORY:
+                continue
             info = self._token(mint)
             info.last_seen = now
             info.is_mayhem = info.is_mayhem or tick.state.is_mayhem_mode
-            t = tick.ts_ns / 1e9
+            t, state = tick.ts_ns / 1e9, tick.state
+            if tick.slot >= info.slot or info.features.state is None:
+                info.slot = tick.slot
+            else:  # two feeds, one a few seconds behind: an old trade counts, but it does not turn the price back
+                state = info.features.state
             if tick.flags & TICK_MIGRATION:
                 info.migrated_ts = info.migrated_ts or now
             if tick.flags & TICK_STATE_ONLY or tick.token_amount == 0:
-                info.features.on_state(t, tick.state)
+                info.features.on_state(t, state)
             else:
                 tracked = bool(tick.flags & TICK_TRACKED_WALLET)
-                info.features.on_trade(t, tick.trader, bool(tick.flags & TICK_IS_BUY), tick.sol_amount, tick.token_amount, tick.state, tracked=tracked)
+                info.features.on_trade(t, tick.trader, bool(tick.flags & TICK_IS_BUY), tick.sol_amount, tick.token_amount, state, tracked=tracked)
                 if tracked:
                     wallet = str(Pubkey.from_bytes(tick.trader))
                     (info.tracked_buys if tick.flags & TICK_IS_BUY else info.tracked_sells).append((wallet, t))
@@ -252,12 +265,18 @@ class MathWorker:
                 info.creator = str(body.get("creator") or info.creator)
                 info.is_mayhem = info.is_mayhem or bool(body.get("mayhem"))
                 info.tier = str(body.get("tier", info.tier or "COLD"))
+                if kind == MsgKind.NEW_TOKEN and float(body.get("launch_sol") or 0.0) > 0.0:
+                    info.launch_sol, info.operator = float(body["launch_sol"]), body.get("operator")
+                    info.dirty = self._hurry = True  # a launch ride has seconds: do not wait for the next round
                 if info.creator and not info.features.creator:
                     info.features.creator = bytes(Pubkey.from_string(info.creator))
                 if info.tier == "MIGRATED":
                     info.migrated_ts = info.migrated_ts or time.time()
             elif kind == MsgKind.AUDIT:
                 info.audit = {**body, **self._creator_facts(info, body)}
+                info.dirty = True
+            elif kind == MsgKind.CROWD:
+                info.crowd = body
                 info.dirty = True
             elif kind == MsgKind.MIGRATION:
                 info.migrated_ts = info.migrated_ts or time.time()
@@ -338,7 +357,7 @@ class MathWorker:
         if cached is not None and now - cached[0] < 1.0:
             return cached[1]
         try:
-            value = self.dump_model.probability(dump_live_features(snap, info.audit, p_rug))
+            value = self.dump_model.probability(dump_live_features(snap, info.audit, p_rug, info.crowd))
         except Exception:  # a broken model must never stop the signal path
             logger.debug("dump model failed", exc_info=True)
             value = None
@@ -358,8 +377,19 @@ class MathWorker:
             self._market_cache = cached
         return cached[1]
 
+    def _feed_is_slow(self, now: float) -> bool:
+        """The market process says what it hears is seconds old (streams/feed_lag.py): prices to buy at do not exist any more."""
+        if now - self._slow_checked > 2.0:
+            self._slow_checked, status = now, read_status("market") or {}
+            self._slow = bool(status.get("slow")) and time.time() - float(status.get("ts") or 0.0) < 60.0
+        return self._slow
+
     def _context(self, info: TokenInfo, snap: FeatureSnapshot, now: float, genome: Genome) -> TokenContext:
-        gate = evaluate_gate(info.audit, snap, genome.thresholds, self.model)
+        qs, limits = quick.load(), genome.thresholds
+        if qs["fake_crowd_guard"] or not qs["crash_crew_guard"]:
+            limits = replace(limits, min_sellers_pct=max(limits.min_sellers_pct, quick.REAL_CROWD_PCT if qs["fake_crowd_guard"] else 0.0),
+                             max_crew_pct=limits.max_crew_pct if qs["crash_crew_guard"] else 100.0)
+        gate = evaluate_gate(info.audit, snap, limits, self.model, info.crowd, float(qs["max_holder_pct"]))
         return TokenContext(
             mint=info.mint,
             now=now,
@@ -370,6 +400,9 @@ class MathWorker:
             p_dump=self._p_dump(info, snap, gate.p_rug, now),
             market_roi=self._market_roi(now),
             created_ts=float(info.created_ts or 0.0),
+            crowd=info.crowd,
+            launch_sol=info.launch_sol,
+            operator=info.operator,
             ai_score=info.ai_score,
             social=info.social,
             is_mayhem=info.is_mayhem,
@@ -390,7 +423,7 @@ class MathWorker:
                 continue
             info.dirty = False
             snap = info.features.snapshot(now)
-            fired = self._signals_for(mint, info, snap, now) if not self.paused and self.genomes else 0
+            fired = self._signals_for(mint, info, snap, now) if not self.paused and self.genomes and not self._feed_is_slow(now) else 0
             self._write_state(mint, info, snap, fired > 0)
             self._maybe_snapshot(mint, info, snap, now)
             if self.genomes and (fired or (snap.progress >= _EXPLAIN_MIN_PROGRESS and info.migrated_ts is None and not info.is_mayhem)):
@@ -499,6 +532,8 @@ class MathWorker:
                     "obs": round(snap.observed_s, 1),
                     "ai": info.ai_score,
                     "mkt": self._market_roi(now),
+                    # who is behind the coin at this moment, so the results can be judged by it later
+                    "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct", "crew_pct", "radar_pct", "radar_top_pct")] if info.crowd is not None and info.crowd.get("born") else None,
                 },
                 "council": votes,
             }
