@@ -2535,6 +2535,7 @@ def main() -> int:
     from tests.feeds import check_feeds
     from tests.graduates import check_graduates
     from tests.history import check_history
+    from tests.playground import check_playground
     from tests.radar_simple import check_simple
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
@@ -2547,6 +2548,7 @@ def main() -> int:
     check_graduates(check)
     check_history(check)
     check_simple(check)
+    check_playground(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")
