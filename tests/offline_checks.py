@@ -2380,7 +2380,7 @@ def main() -> int:
         check("crash radar: a finished coin becomes one example, the crash itself left out of what the model gets to see, and a damaged file is skipped",
               not refused and taken and not twice and written is not None and kept["crash"] and len(kept["raw"]) == first_of_crash and np.allclose(kept["raw"], from_file[:first_of_crash], atol=0.01)
               and not any(rhome.glob("*.part")))
-        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "trades", "before", "crash", "from_birth", "crew", "start"}
+        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "star", "trades", "before", "crash", "from_birth", "crew", "start"}
               and stored["wallet"].max() < 60)
         check("crash radar: it knows how many new crashes wait, and does not train on a handful", _rgrow.new_crashes(rhome) == 1 and _rgrow.grow(rhome, [], say=lambda text: None) is None
               and not (rhome / _rgrow.HISTORY).exists())
@@ -2540,13 +2540,14 @@ def main() -> int:
 
     from tests.backup import check_backup, check_long_runs
     from tests.feeds import check_feeds
-    from tests.traders import check_traders
+    from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
 
     check_backup(check)
     check_long_runs(check)
     check_feeds(check, LAUNCH_LOGS)
     check_traders(check)
+    check_ahead(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")

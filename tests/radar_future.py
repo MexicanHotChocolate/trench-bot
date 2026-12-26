@@ -15,13 +15,12 @@ import numpy as np
 def check_predictions(check: Callable[[str, bool], None]) -> None:
     import radar.watch as watch
     from paper.experiments import future
-    from radar.collect import read
+    from radar.collect import PER_TRADE, read
     from radar.train import HERE, SPLIT
 
     z = read([HERE / "coins.npz"])
     stops, late = np.cumsum(z["trades"]), np.flatnonzero(z["from_birth"] & (z["start"] >= SPLIT) & (z["before"] >= 62) & (z["before"] < 260))
     late = np.sort(np.r_[[i for i in late if z["crash"][i]][:12], [i for i in late if not z["crash"][i]][:25]])  # small coins, so it is quick
-    trades = ("wallet", "sol", "gap", "part", "progress", "app")
     old = (watch.HOME, future.SINCE, future.ENOUGH)
 
     def run() -> str:
@@ -32,7 +31,7 @@ def check_predictions(check: Callable[[str, bool], None]) -> None:
 
     with tempfile.TemporaryDirectory() as folder:
         now = int(time.time()) - 10 * 3600
-        coins = {k: np.concatenate([v[stops[i] - z["trades"][i]:stops[i]] for i in late]) if k in trades else v[late] for k, v in z.items()}
+        coins = {k: np.concatenate([v[stops[i] - z["trades"][i]:stops[i]] for i in late]) if k in PER_TRADE else v[late] for k, v in z.items()}
         coins["start"] = now + np.arange(len(late))  # as if the bot had just collected them
         np.savez_compressed(Path(folder) / "coins_1.npz", **coins)
         watch.HOME, future.SINCE = Path(folder), now - 1

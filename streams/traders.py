@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from solders.pubkey import Pubkey
 
 from radar.watch import MOST, Watch
 
@@ -35,6 +36,28 @@ FILE_S = 60.0
 KEEP_DAYS = 60
 COLUMNS = ("coins", "won", "paid", "got", "roi", "copy_behind", "copy_soon", "copy_won", "jump", "log_paid", "log_age", "log_held", "sold", "roi_sq", "copy_sq",
            "raced", "race1", "race1_sq", "raced2", "race2", "raced3", "race3")
+
+
+def known_traders(folder: Path, database: Path) -> dict[str, str]:
+    """Address and name of traders known elsewhere: ``known_traders.txt`` in the data folder, one "address name" per line, and the lists the bot imports."""
+    names: dict[str, str] = {}
+    if database.exists():
+        db = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
+        try:
+            names.update(db.execute("SELECT wallet_address, label FROM tracked_wallets WHERE discovery_source = 'cabalspy'"))
+        except sqlite3.OperationalError:
+            pass
+        db.close()
+    file = folder / "known_traders.txt"
+    if file.exists():
+        for line in file.read_text(encoding="utf-8").splitlines():
+            address, _, name = line.strip().partition(" ")
+            if name and address != "#":
+                try:
+                    names[str(Pubkey.from_string(address))] = name.strip()
+                except ValueError:
+                    logger.warning("known_traders.txt: %s is no address", address[:50])
+    return names
 
 
 def sale(tokens: float, vs: float, vt: float) -> float:

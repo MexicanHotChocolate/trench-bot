@@ -26,6 +26,7 @@ import math
 import time
 from collections import OrderedDict, defaultdict, deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from enum import IntEnum
 from typing import Any
 
@@ -62,7 +63,7 @@ from radar.board import Board
 from radar.collect import Collector
 from radar.watch import HOME as RADAR_HOME
 from radar.watch import Watch
-from streams.traders import TraderBook
+from streams.traders import TraderBook, known_traders
 from streams.crowd import CREW_MEMORY_S, MISSED_MAX_PCT, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
@@ -271,6 +272,8 @@ class MarketService:
         self.operators = Operators()
         self.collector = Collector(RADAR_HOME)  # examples for the crash radar
         self.traders = TraderBook(DATA_DIR / "traders.sqlite3")
+        self.collector.same = self.traders.teams.same
+        self.collector.known = lambda: frozenset(bytes(Pubkey.from_string(a)) for a in known_traders(DATA_DIR, Path(settings.db_path)))
         self.lag = FeedLag()
         self._hung_up = 0.0  # when we last looked for a faster server
         self._dump_times: deque[float] = deque(maxlen=200)

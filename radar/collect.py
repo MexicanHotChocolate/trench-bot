@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ import numpy as np
 from radar.train import FIRST
 from radar.watch import MOST, Watch
 
+PER_TRADE = ("wallet", "sol", "gap", "part", "progress", "app", "star")  # everything else is stored once per coin
 logger = logging.getLogger("trench.radar")
 PER_FILE = 150  # coins
 FILE_S = 600.0  # a file is written at least this often, so little is lost when the bot stops
@@ -26,6 +28,9 @@ class Collector:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.coins: list[dict[str, Any]] = []
+        self.known: Callable[[], frozenset[bytes]] = frozenset  # who the known traders are, and which wallets belong together (streams/traders.py)
+        self.stars: frozenset[bytes] | None = None
+        self.same: Callable[[bytes, bytes], bool] = lambda _a, _b: False
         self.since = time.time()
 
     def over(self, watch: Watch | None, crash_slot: int = 0) -> bool:
@@ -46,17 +51,30 @@ class Collector:
         numbers: dict[bytes, int] = {watch.creator: 0}
         wallet = np.array([numbers.setdefault(w, len(numbers)) for w in watch.wallets[:end]], np.uint16)
         self.coins.append({
-            "wallet": wallet, "sol": (np.where(rows[:, 0] > 0, 1, -1) * np.maximum(rows[:, 1], 1e-9)).astype(np.float32),
+            "star": self._stars(watch.wallets[:end], slots[:end], rows[:, 0] > 0), "wallet": wallet, "sol": (np.where(rows[:, 0] > 0, 1, -1) * np.maximum(rows[:, 1], 1e-9)).astype(np.float32),
             "gap": rows[:, 2].clip(0, 65535).astype(np.uint16), "part": (rows[:, 4] * 1000).round().astype(np.uint16),
             "progress": (rows[:, 5] * 100).round().clip(0, 10000).astype(np.uint16), "app": rows[:, 9].astype(np.uint8), "trades": end, "before": before, "crash": bool(crash_slot), "from_birth": True,
             "crew": len(set(wallet[before:][rows[before:, 0] < 1].tolist())), "start": int(watch.started)})
         return True
 
+    def _stars(self, wallets: list[bytes], slots: np.ndarray, buy: np.ndarray) -> np.ndarray:
+        """1 where a known trader buys this coin for the first time, 2 if that was in one package with their own other wallets, 0 everywhere else. Only that
+        mark is stored, not who it was (tools/ahead_report.py learns from it)."""
+        if self.stars is None:
+            self.stars = self.known()
+        mark, seen = np.zeros(len(wallets), np.uint8), set()
+        for i, w in enumerate(wallets):
+            if w in self.stars and buy[i] and w not in seen:
+                seen.add(w)
+                near = {wallets[j] for j in range(max(0, i - 12), min(len(wallets), i + 13)) if j != i and buy[j] and abs(int(slots[j]) - int(slots[i])) <= 2} - {w}
+                mark[i] = 2 if any(self.same(w, other) for other in near) else 1
+        return mark
+
     def due(self) -> bool:
         return len(self.coins) >= PER_FILE or bool(self.coins) and time.time() - self.since > FILE_S
 
     def take(self) -> list[dict[str, Any]]:
-        coins, self.coins, self.since = self.coins, [], time.time()
+        coins, self.coins, self.since, self.stars = self.coins, [], time.time(), None  # the list of known traders can have changed
         return coins
 
     def write(self, coins: list[dict[str, Any]]) -> Path | None:
@@ -77,7 +95,7 @@ class Collector:
 
 def pack(coins: list[dict[str, Any]]) -> dict[str, np.ndarray]:
     kinds = {"trades": np.int32, "before": np.int32, "crash": bool, "from_birth": bool, "crew": np.int16, "start": np.int64}
-    return {**{k: np.concatenate([c[k] for c in coins]) for k in ("wallet", "sol", "gap", "part", "progress", "app")}, **{k: np.array([c[k] for c in coins], t) for k, t in kinds.items()}}
+    return {**{k: np.concatenate([c[k] for c in coins]) for k in PER_TRADE}, **{k: np.array([c[k] for c in coins], t) for k, t in kinds.items()}}
 
 
 def read(paths: list[Path]) -> dict[str, np.ndarray]:
@@ -87,6 +105,7 @@ def read(paths: list[Path]) -> dict[str, np.ndarray]:
         try:
             with np.load(path) as z:
                 found.append({k: z[k] for k in z.files})
+                found[-1].setdefault("star", np.zeros(len(found[-1]["wallet"]), np.uint8))  # files from before the known traders were marked
         except Exception as exc:  # a file cut off by a power failure raises almost anything
             logger.warning("crash radar: %s cannot be read: %s", path.name, exc)
     return {k: np.concatenate([f[k] for f in found]) for k in found[0]} if found else {}

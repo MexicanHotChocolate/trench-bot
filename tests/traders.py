@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -120,3 +121,69 @@ def check_traders(check: Callable[[str, bool], None]) -> None:
     nobody, somebody = report(made_up(0.0), {}), report(made_up(80.0), {"trader0": "Real one"})
     check("trader report: out of 400 traders without any skill it names nobody, and it finds the one who has some",
           "None of them is better than the luckiest of 400" in nobody and "1 of them is better" in somebody and "Real one" in somebody and "still empty" in report({}, {}))
+
+
+def _coins(habit: bool, many: int = 420) -> list[dict[str, Any]]:
+    """Made-up coins on the real curve. In some of them a known trader comes, and their followers push the price up right after. With a ``habit`` that is
+    always two seconds after somebody has bought for 3.5 SOL. Without one it is at any time, and such purchases happen in all coins alike."""
+    from streams.traders import CURVE
+
+    rng, out = np.random.default_rng(5), []
+    for n in range(many):
+        length, x = 60, 38e9
+        slot = np.cumsum(rng.integers(1, 6, length)) + 1000
+        size, buy, star = rng.uniform(0.05, 0.6, length), rng.random(length) < 0.52, np.zeros(length, np.uint8)
+        signal, visited = int(rng.integers(12, 40)), n % 2 == 1 if habit else rng.random() < 0.5
+        if visited or not habit:
+            size[signal], buy[signal] = 3.5, True
+        if visited:
+            comes = int(np.searchsorted(slot, slot[signal] + 9)) if habit else int(rng.integers(8, 54))
+            star[comes], buy[comes:comes + 5], size[comes:comes + 5] = 1, True, 2.0 if habit else 0.5
+            slot[comes + 1:] -= slot[comes + 1] - slot[comes]  # the first follower is in the same block
+        vs = np.empty(length)
+        for i in range(length):
+            x = max(31e9, x + (size[i] if buy[i] else -size[i]) * 1e9)
+            vs[i] = x
+        out.append({"slot": slot, "buy": buy, "sol": size, "wallet": np.arange(length) % 40, "vs": vs, "vt": CURVE / vs, "star": star, "start": n})
+    return out
+
+
+def check_ahead(check: Callable[[str, bool], None]) -> None:
+    from radar.collect import Collector, read
+    from radar.watch import Watch
+    from tools.ahead_report import coins_of, judge, moments, words
+
+    ids = [bytes([k]) * 32 for k in range(1, 12)]
+    with tempfile.TemporaryDirectory() as folder:
+        c = Collector(Path(folder))
+        c.known, c.same = lambda: frozenset({ids[3], ids[5]}), lambda a, b: {a, b} == {ids[5], ids[6]}
+        w = Watch(ids[0], 99)
+        for k, slot in enumerate((100, 101, 104, 110, 118, 125, 125, 130, 140)):  # the fourth is a known trader, the sixth one that buys with the seventh
+            w.trade(ids[k], True, 0.5, 10**12, slot, 10.0 + k)
+        w.trade(ids[3], True, 0.5, 10**12, 150, 21.0)  # comes back: not the first purchase
+        w.whole = True
+        c.over(w)
+        path = c.write(c.take())
+        stored = read([path])
+        with np.load(path) as z:
+            old = {k: z[k] for k in z.files if k != "star"}
+        np.savez_compressed(Path(folder) / "coins_1.npz", **old)
+        both = read([Path(folder) / "coins_1.npz", path])
+    check("predictor: the first purchase of a known trader is marked, one inside a package apart, and files from before that still work",
+          stored["star"].tolist() == [0, 0, 0, 1, 0, 2, 0, 0, 0, 0] and len(both["star"]) == 20 and both["star"][:10].sum() == 0 and len(coins_of(both)) == 2)
+
+    coin = _coins(True, 2)[1]
+    x, soon, _, slot = moments(coin)
+    comes = int(np.flatnonzero(coin["star"] == 1)[0])
+    later = {k: v.copy() if isinstance(v, np.ndarray) else v for k, v in coin.items()}
+    cut = 30
+    for k in ("sol", "vs", "vt"):
+        later[k][cut + 1:] *= 1.7  # whatever happens afterwards must not change what is known now
+    later["star"][cut + 1:] = 0
+    check("predictor: what it looks at is known at that moment, and a purchase that we could not be ahead of any more does not count",
+          np.allclose(x[:cut + 1 - 7], moments(later)[0][:cut + 1 - 7]) and all(2 < coin["slot"][comes] - s <= 25 for s in slot[soon]) and soon.any())
+
+    found, nothing = judge(_coins(True)), judge(_coins(False))
+    good = next(p for p in found["picks"] if p["share"] == 0.02)
+    check("predictor: it finds a habit that is really there, on coins it has never seen, and says so", good["right"] > 0.8 and good["low"] > 0 and found["score"] > 0.8 and "3 purchases" in words(None, 3))
+    check("predictor: without a habit it does not claim to have found one", all(p.get("low", -1.0) <= 0 and p.get("right", 0.0) < 0.4 for p in nothing["picks"]))

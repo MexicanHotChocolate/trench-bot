@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from radar import grow, predict, watch
-from radar.collect import Collector, pack, read
+from radar.collect import PER_TRADE, Collector, pack, read
 from radar.disguise import disguise, pools, restyle
 from radar.predict import Radar
 from radar.train import SPLIT, load
@@ -47,8 +47,9 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         everything = load()
         with np.load(Path(watch.__file__).with_name("coins.npz")) as z:
             d = {k: z[k] for k in z.files}
+            d.setdefault("star", np.zeros(len(d["wallet"]), np.uint8))
         stops, late = np.cumsum(d["trades"]), np.flatnonzero(d["start"] >= SPLIT)
-        examples = [{**{k: d[k][stops[i] - d["trades"][i]:stops[i]] for k in ("wallet", "sol", "gap", "part", "progress", "app")}, **{k: d[k][i] for k in ("trades", "before", "crash", "from_birth", "crew", "start")}}
+        examples = [{**{k: d[k][stops[i] - d["trades"][i]:stops[i]] for k in PER_TRADE}, **{k: d[k][i] for k in ("trades", "before", "crash", "from_birth", "crew", "start")}}
                     for i in late if d["crash"][i] or d["trades"][i] > 25 and i % 6 == 0]
         for n in range(3):
             np.savez_compressed(home / f"coins_2026_{n}.npz", **pack(examples[n::3]))

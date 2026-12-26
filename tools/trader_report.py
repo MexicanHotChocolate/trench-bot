@@ -15,9 +15,10 @@ from pathlib import Path
 from statistics import NormalDist
 
 import numpy as np
+from solders.pubkey import Pubkey
 
 from config import DATA_DIR, get_settings
-from streams.traders import COLUMNS, CURVE, SOON, Teams, entry, visits
+from streams.traders import COLUMNS, CURVE, SOON, Teams, entry, known_traders, visits
 
 SLOT_S = 0.216
 AT = {name: k for k, name in enumerate(COLUMNS)}
@@ -25,8 +26,6 @@ Pages = dict[int, dict[str, np.ndarray]]  # day -> trader -> sums
 
 
 def from_book(path: Path) -> Pages:
-    from solders.pubkey import Pubkey
-
     pages: Pages = {}
     if path.exists():
         db = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
@@ -81,22 +80,6 @@ def sure(s: np.ndarray, column: str, square: str) -> float:
     n, m = s[0], mean(s, column)
     spread = math.sqrt(max(1e-9, s[AT[square]] / n - m * m))
     return float(m / (spread / math.sqrt(n)))
-
-
-def known_names() -> dict[str, str]:
-    names: dict[str, str] = {}
-    path = Path(get_settings().db_path)
-    if path.exists():
-        db = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
-        try:
-            names.update(db.execute("SELECT wallet_address, label FROM tracked_wallets WHERE discovery_source = 'cabalspy'"))
-        except sqlite3.OperationalError:
-            pass
-        db.close()
-    file = DATA_DIR / "known_traders.txt"
-    if file.exists():
-        names.update(line.split(None, 1) for line in file.read_text(encoding="utf-8").splitlines() if len(line.split()) >= 2 and line[0] != "#")
-    return names
 
 
 def group(label: str, chosen: list[str], after: dict[str, np.ndarray]) -> str:
@@ -213,7 +196,7 @@ def report(pages: Pages, names: dict[str, str], late: float | None = None) -> st
 def main() -> int:
     book = DATA_DIR / "traders.sqlite3"
     pages = from_recordings(Path(sys.argv[1])) if len(sys.argv) > 1 else from_book(book)
-    print(report(pages, known_names(), None if len(sys.argv) > 1 else speed(book)))
+    print(report(pages, known_traders(DATA_DIR, Path(get_settings().db_path)), None if len(sys.argv) > 1 else speed(book)))
     return 0
 
 
