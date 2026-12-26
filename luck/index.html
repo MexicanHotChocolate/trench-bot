@@ -1,0 +1,2293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Is your bot good or just lucky?</title>
+<meta name="description" content="Drop in the trades of any trading bot or backtest and see if the profit is real or luck. Runs in your browser, nothing is uploaded.">
+<meta property="og:title" content="Is your bot good or just lucky?">
+<meta property="og:description" content="Drop in any list of trades. It tells you if the profit is real or luck, and it can't be fooled by one huge win.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23b8f5d0'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='%23e0230f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--field:light-dark(#b8f5d0,#10281b);--on:light-dark(#0b0b0b,#d9ffe8);--red:light-dark(#e0230f,#ff5a45);--line:light-dark(#0b0b0b2e,#ffffff33);--edge:max(5vw,16px);--type:"Space Grotesk",Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+a{color:inherit;text-underline-offset:.2em}h1,h2,.big{font-family:var(--type);font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,56px);letter-spacing:-.02em}h2{font-size:clamp(22px,2.4vw,30px);margin-bottom:10px}p{max-width:62ch;margin:0 0 12px}
+.field{background:var(--field);color:var(--on);padding:18px var(--edge) clamp(28px,4vw,52px)}.wrap{max-width:1240px;margin-inline:auto}
+nav{display:flex;gap:22px;justify-content:flex-end;font-size:15px;margin-bottom:clamp(14px,3vw,34px)}nav a:first-child{margin-right:auto;font:700 18px/1.4 var(--type);text-decoration:none}
+.intro{font-size:17px;margin:14px 0 26px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,56px);align-items:start}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}label{font-weight:600}
+button,input[type=number]{font:600 16px/1.1 Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border:2px solid currentColor;background:none;color:inherit;border-radius:0}input[type=number]{width:120px}button{cursor:pointer}
+#choose{background:var(--on);color:var(--field);border-color:var(--on)}:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+#drop{border:2px dashed currentColor;padding:clamp(18px,2.4vw,30px)}#whobox[hidden]+.more{margin-top:0}#oddbox{margin-bottom:clamp(24px,3vw,40px)}#drop.over{border-style:solid;background:var(--bg);color:var(--ink)}#drop p{margin-bottom:14px}.set{margin-top:16px}
+.hint{font-size:14px}.big{font-size:clamp(34px,4vw,52px)}#why{margin-top:8px}
+.plot{position:relative;margin:14px 0 4px}.plot{padding-right:108px}svg{display:block;width:100%;height:190px;overflow:visible}.plot b{position:absolute;left:calc(100% - 102px);font-size:14px;line-height:1.3}#tip{position:absolute;top:0;font-size:14px;pointer-events:none;background:var(--on);color:var(--field);padding:4px 8px;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 0 7px 10px;border-top:1px solid var(--line)}thead th{border:0;font-weight:400;font-size:14px}th:first-child{text-align:left;padding-left:0;font-weight:600}
+.band{padding:clamp(28px,4vw,56px) var(--edge)}.band+.band{border-top:1px solid var(--line)}ul{margin:0 0 12px;padding-left:20px;max-width:62ch}li{margin-bottom:6px}.more{margin-top:clamp(24px,3vw,40px)}code{font:14px ui-monospace,Consolas,monospace}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}nav{gap:16px;font-size:14px}}
+@media(max-width:480px){nav a:nth-child(4){display:none}}
+</style>
+</head>
+<body>
+<div class="field"><div class="wrap">
+  <nav><a href="https://github.com/MexicanHotChocolate/trench-bot">Trench Bot</a><a href="../playground/index.html">Playground</a><a href="../radar/index.html">Crash game</a></nav>
+  <h1>Is your bot good or just lucky?</h1>
+  <p class="intro">Drop in its trades, from any bot, backtest or market. It stays in your browser, nothing gets uploaded.</p>
+  <div class="two">
+    <div>
+      <div id="drop">
+        <p>A CSV or JSON file with one row per trade. It needs the result in % (like <code>roi_pct</code>), or the profit and what went in. Times and coin names make the answer better.</p>
+        <div class="row"><button id="choose">Choose a file</button><input type="file" id="file" accept=".csv,.json,.txt,.tsv" hidden></div>
+      </div>
+      <div class="row set"><label for="tried">Versions you tried, this one included</label><input type="number" id="tried" min="1" step="1" value="1" inputmode="numeric"></div>
+      <div class="row set"><label for="most">The most one trade can lose, in %</label><input type="number" id="most" min="0" step="any" value="100" inputmode="decimal"></div>
+      <div class="row set" id="stakerow" hidden><label for="stake">What went into every trade</label><input type="number" id="stake" min="0" step="any" inputmode="decimal"></div>
+      <p class="set" style="margin-bottom:10px">Or look at one of these:</p>
+      <div class="row"><button id="mine">My own bots</button><button id="flip">The best of 50 coin flippers</button></div>
+      <p class="hint set" id="about"></p>
+    </div>
+    <div>
+      <div aria-live="polite"><div class="big" id="what"></div><p id="why"></p></div>
+      <div class="plot" id="plot"><svg id="chart" viewBox="0 0 1000 190" preserveAspectRatio="none" role="img"></svg><b id="lall"></b><b id="lbest"></b><span id="tip" hidden></span></div>
+      <p class="hint" id="scale"></p>
+      <table id="facts"><tbody></tbody></table>
+    </div>
+  </div>
+</div></div>
+<div class="band" id="details"><div class="wrap two">
+  <div>
+    <div id="oddbox"><h2>This looks off</h2><ul id="odd"></ul></div>
+    <h2>If it goes on like this</h2>
+    <p id="next"></p>
+    <table id="futures"><thead><tr><th>In every trade</th><th>Typical end</th><th>Cut in half on the way</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div>
+    <div id="whobox"><h2>One by one</h2><p id="whotext"></p><table id="who"><thead><tr><th></th><th>Trades</th><th>Average</th><th>Gambler has</th></tr></thead><tbody></tbody></table></div>
+    <div class="more"><h2>How I read the file</h2><ul id="notes"></ul></div>
+  </div>
+</div></div>
+<div class="band"><div class="wrap two">
+  <div>
+    <h2>How it works</h2>
+    <p>A gambler starts with 1 and bets a small share of it on every trade in your list. If your bot has no edge, that money can't be expected to grow. So the chance that it ever gets to 100 is at most 1 in 100, no matter how wild the results are or how often you look.</p>
+    <p>If you tried 30 versions and show me the best one, it has to get to 3,000. With enough tries one always looks good.</p>
+    <p>It bets small, because I assume that a trade can lose everything. If you have a stop that really holds at 5%, put in 5 and it can bet 20 times as much. Don't put in what your worst trade lost, that's cheating yourself.</p>
+    <p>The usual tests are easier to fool. I gave them records without any edge, from 20 bots that trade the same coins at the same time. A t-test called a third of them good, and the gambler 1 in 1,000.</p>
+  </div>
+  <div>
+    <h2>What it can't see</h2>
+    <p>It believes your numbers. If a backtest forgot the fees, or sold at a price nobody would have gotten, the profit isn't real and I can't tell. My own bot made that mistake too.</p>
+    <p>A proof is about these trades. The market can be a different one tomorrow. And if nothing is proven, that doesn't mean there's no edge, small ones just need a lot of trades.</p>
+    <p>For the command line: <code>python -m luck trades.csv</code>. <a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/luck">How it's built</a></p>
+  </div>
+</div></div>
+<script>"use strict";
+// The same as engine.py, for the browser. tests/luck.py checks that both give the same answers.
+const BETS = [0.02, 0.05, 0.1, 0.2, 0.35, 0.5], PROOF = 100, DRAWS = 1000, SEED = 7, SHARES = [0.01, 0.05, 0.1, 0.25], LEAST = 20;
+const NAMES = {
+  percent: ["roi_pct", "profit_pct", "pnl_pct", "return_pct", "net_pnl_%", "profit_%", "pnl_%", "return_%", "roi_%", "net_p&l_%", "p&l_%", "gain_%", "change_%", "roi", "profit_percent", "return_percent", "percent"],
+  ratio: ["profit_ratio", "return_ratio", "pnl_ratio", "returnpct", "return"],
+  profit: ["pnl_sol", "net_pnl", "realized_pnl", "profit_abs", "net_profit", "pnl", "p&l", "profit_loss", "net_p&l_usd", "profit_usd", "pnl_usd", "profit_usdt", "profit"],
+  stake: ["spent_sol", "stake_amount", "stake", "spent", "invested", "cost", "amount_in", "buy_amount", "size_usd", "notional", "position_size_value", "position_size"],
+  opened: ["opened_at", "open_date", "entry_time", "entry_date", "open_time", "entrytime", "entry_timestamp", "opened", "buy_time", "date/time", "date_and_time", "date", "time", "timestamp"],
+  closed: ["closed_at", "close_date", "exit_time", "exit_date", "close_time", "exittime", "exit_timestamp", "closed", "sell_time"],
+  what: ["coin", "pair", "symbol", "mint", "token", "ticker", "asset", "market", "instrument"],
+  who: ["bot", "strategy", "strategy_name", "enter_tag", "system", "trader"],
+  number: ["trade_#", "trade_number", "trade_no"],
+};
+class CantRead extends Error {}
+
+const plain = (text) => String(text).trim().toLowerCase().replace(/[\s().-]+/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+const sum = (a) => a.reduce((x, y) => x + y, 0), mean = (a) => sum(a) / a.length;
+
+function toNumber(text) {
+  if (typeof text === "number") return text;
+  let s = String(text ?? "").trim().replaceAll("\u2212", "-");
+  const minus = s.startsWith("(") && s.endsWith(")");
+  s = s.replace(/[^0-9.,eE+-]/g, "");
+  if (s.includes(",") && s.lastIndexOf(".") > s.lastIndexOf(",")) s = s.replaceAll(",", "");
+  else if (s.includes(",")) s = /^[+-]?\d{1,3}(,\d{3})+$/.test(s) ? s.replaceAll(",", "") : s.replaceAll(".", "").replace(",", ".");
+  const value = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
+  return minus ? -value : value;
+}
+
+function toMoment(text) {
+  const s = String(text ?? "").trim();
+  if (/^\d{9,}(\.\d+)?$/.test(s)) {
+    let t = Number(s);
+    while (t > 1e11) t /= 1000;
+    return t;
+  }
+  const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?/.exec(s);
+  if (!m) return NaN;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map((x) => Number(x || 0)), date = new Date(Date.UTC(y, mo - 1, d, h, mi, se));
+  if (date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d || h > 23 || mi > 59 || se > 59) return NaN;
+  const t = date.getTime() / 1000 + Number(m[7] || 0), zone = (m[8] || "Z").replace(":", "");
+  return zone === "Z" ? t : t - (zone[0] === "+" ? 1 : -1) * (Number(zone.slice(1, 3)) * 3600 + Number(zone.slice(3, 5)) * 60);
+}
+
+function cells(text, mark) {
+  const rows = [[""]];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], row = rows[rows.length - 1];
+    if (quoted) {
+      if (c !== '"') row[row.length - 1] += c;
+      else if (text[i + 1] === '"') { row[row.length - 1] += c; i++; } else quoted = false;
+    } else if (c === '"' && row[row.length - 1] === "") quoted = true;
+    else if (c === mark) row.push("");
+    else if (c === "\n") rows.push([""]);
+    else if (c !== "\r") row[row.length - 1] += c;
+  }
+  return rows;
+}
+
+function table(text) {
+  text = text.replace(/^\ufeff/, "").trim();
+  if (!text) throw new CantRead("That file is empty.");
+  if (text[0] === "[" || text[0] === "{") {
+    let found;
+    try { found = JSON.parse(text); } catch { throw new CantRead("That looks like JSON, but it's broken."); }
+    if (!Array.isArray(found)) found = found.strategy && typeof found.strategy === "object" ? Object.values(found.strategy).flatMap((s) => s.trades || []) : found.trades;
+    if (!Array.isArray(found) || !found.every((r) => r && typeof r === "object" && !Array.isArray(r))) throw new CantRead("I found no list of trades in that JSON.");
+    return found.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [plain(k), v])));
+  }
+  const first = text.split("\n", 1)[0], count = (c) => first.split(c).length, mark = [",", ";", "\t"].reduce((a, b) => (count(b) > count(a) ? b : a));
+  const [head, ...rows] = cells(text, mark), names = head.map(plain);
+  return rows.filter((r) => r.some((c) => c.trim())).map((r) => Object.fromEntries(names.slice(0, r.length).map((n, i) => [n, r[i]])));
+}
+
+function read(text, stake = null) {
+  let rows = table(text);
+  if (!rows.length) throw new CantRead("There are no trades in that file.");
+  const has = new Set(rows.flatMap((r) => Object.keys(r))), column = {}, notes = [];
+  for (const [kind, names] of Object.entries(NAMES)) column[kind] = names.find((n) => has.has(n)) ?? null;
+  if (column.number && has.has("type")) {
+    const last = new Map();
+    for (const r of rows) {
+      const number = String(r[column.number]), entry = String(r.type ?? "").toLowerCase().includes("entry");
+      if (!last.has(number)) last.set(number, {});
+      const trade = last.get(number);
+      trade[entry ? "opened_at" : "closed_at"] = r[column.opened];
+      if (!entry) for (const [k, v] of Object.entries(r)) if (k !== column.opened) trade[k] = v;
+    }
+    rows = [...last.values()].filter((t) => column.number in t);
+    column.opened = "opened_at";
+    column.closed = "closed_at";
+    notes.push("two rows per trade, like TradingView writes them");
+  }
+  const { profit, stake: spent, percent, ratio } = column;
+  let results;
+  if (profit && (spent || stake)) {
+    results = rows.map((r) => { const s = Math.abs(spent ? toNumber(r[spent]) : stake); return s > 0 ? (100 * toNumber(r[profit])) / s : NaN; });
+    notes.push(`result = ${profit} / ${spent || `${stake} per trade`}`);
+  } else if (percent) {
+    results = rows.map((r) => toNumber(r[percent]));
+    notes.push(`result = ${percent}, in percent`);
+    if (rows.length >= LEAST && results.reduce((m, r) => (Number.isFinite(r) ? Math.max(m, Math.abs(r)) : m), results.some(Number.isFinite) ? 0 : 9) <= 1) notes.push("every result is below 1%. If 0.05 means 5% in your file, call that column profit_ratio");
+  } else if (ratio) {
+    results = rows.map((r) => 100 * toNumber(r[ratio]));
+    notes.push(`result = ${ratio}, where 0.05 means 5%`);
+  } else if (profit) throw new CantRead(`I found the profit (${profit}), but not how much went into each trade. Tell me the stake, or add a column called stake.`);
+  else throw new CantRead(`I can't find the results. I need a column like roi_pct, or profit and stake. Yours are: ${[...has].sort().slice(0, 12).join(", ")}`);
+  const good = results.flatMap((r, i) => (Number.isFinite(r) ? [i] : []));
+  if (good.length < rows.length) notes.push(`${rows.length - good.length} rows without a result are left out`);
+  if (!good.length) throw new CantRead("None of the rows has a result I can read.");
+  const opened = good.map((i) => (column.opened ? toMoment(rows[i][column.opened]) : NaN)), closed = good.map((i) => (column.closed ? toMoment(rows[i][column.closed]) : NaN));
+  const either = opened.map((o, k) => (Number.isFinite(o) ? o : closed[k])), timed = either.every(Number.isFinite);
+  let begin, end;
+  if (timed) {
+    begin = either;
+    end = either.map((o, k) => (Number.isFinite(closed[k]) && closed[k] >= o ? closed[k] : o));
+    if (!column.closed || !column.opened) notes.push("only one time per trade, so I assume that no two were open at once");
+  } else {
+    begin = end = good.map((_, k) => k);
+    notes.push("no times I can read, so I take the trades in the order of the file, one after the other");
+  }
+  const order = begin.map((_, k) => k).sort((a, b) => begin[a] - begin[b] || a - b);
+  const name = (kind, other) => order.map((k) => (column[kind] ? String(rows[good[k]][column[kind]] || other) : other));
+  return { result: order.map((k) => results[good[k]]), opened: order.map((k) => begin[k]), closed: order.map((k) => end[k]), what: name("what", ""), who: name("who", "all"), notes, timed };
+}
+
+function gamblers(result, opened, closed) {
+  const events = [];
+  result.forEach((_, i) => events.push([closed[i], closed[i] > opened[i] ? 1 : 3, i], [opened[i], 2, i]));
+  events.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  let total = 0;
+  for (const bet of BETS) {
+    let free = 1;
+    const stake = new Float64Array(result.length);
+    for (const [, kind, i] of events) {
+      if (kind === 2) {
+        stake[i] = bet * free;
+        free -= stake[i];
+      } else free = Math.min(1e18, free + stake[i] * (1 + result[i] / 100));
+    }
+    total += free;
+  }
+  return total / BETS.length;
+}
+
+function noise(count, seed = SEED) {
+  const out = new Float64Array(count);
+  let a = seed | 0;
+  for (let k = 0; k < count; k++) {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    out[k] = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  return out;
+}
+
+function futures(result) {
+  const n = Math.min(result.length, 1000), drawn = noise(DRAWS * n);
+  return SHARES.map((share) => {
+    const logs = result.map((r) => Math.log(Math.max(1e-9, 1 + (share * r) / 100))), ends = [];
+    let halved = 0;
+    for (let d = 0; d < DRAWS; d++) {
+      let at = 0, low = 0;
+      for (let k = 0; k < n; k++) {
+        at += logs[Math.floor(drawn[d * n + k] * result.length)];
+        if (at < low) low = at;
+      }
+      ends.push(at);
+      halved += low <= Math.log(0.5);
+    }
+    return { share, typical: 100 * (Math.exp(ends.sort((a, b) => a - b)[DRAWS / 2]) - 1), halved: halved / DRAWS };
+  });
+}
+
+function stillNeeded(result, proof) {
+  const goal = Math.log(proof * BETS.length);
+  let best = Infinity;
+  for (const bet of BETS) {
+    const all = sum(result.map((r) => Math.log(Math.max(1e-9, 1 + (bet * r) / 100))));
+    if (all > 1e-9) best = Math.min(best, Math.max(0, goal - all) / (all / result.length));
+  }
+  return Number.isFinite(best) ? Math.ceil(best) : null;
+}
+
+function spread(result, groups) {
+  if (new Set(groups).size < LEAST) groups = result.map((_, i) => i);
+  const sums = new Map(), m = mean(result);
+  result.forEach((r, i) => sums.set(groups[i], (sums.get(groups[i]) || 0) + r - m));
+  const k = sums.size;
+  return Math.sqrt((sum([...sums.values()].map((s) => s * s)) * k) / Math.max(1, k - 1)) / result.length;
+}
+
+function odd({ result: r, opened, closed, what, who, timed }) {
+  const n = r.length, found = [];
+  if (n < LEAST) return found;
+  const won = r.filter((x) => x > 0).length / n;
+  if (!r.some((x) => x < 0)) found.push("Not a single trade lost. Nobody trades like that, so the losing ones are probably still open or missing.");
+  else if (won > 0.9) found.push(`${(100 * won).toFixed(0)}% of the trades won. That often means that losing trades are kept open and aren't in the list, or that the test could see the future.`);
+  if (timed && closed.some((c, i) => c > opened[i])) {
+    const instant = r.filter((x, i) => closed[i] === opened[i] && x > 0).length;
+    if (instant >= 0.1 * n) found.push(`${instant} winning trades were opened and closed in the same second. A real order needs time.`);
+  }
+  const copies = n - new Set(r.map((x, i) => JSON.stringify([opened[i], closed[i], what[i], who[i], x]))).size;
+  if (timed && copies >= 3) found.push(`${copies} trades are in there twice.`);
+  if (new Set(r).size <= 2 && n >= 50) found.push("There are only two different results. Real orders never fill at exactly the same price every time, so costs and slippage are probably missing.");
+  return found;
+}
+
+function judge(t, tried = 1, most = 100) {
+  const { result: r, opened, closed, what, who } = t, n = r.length, lowest = r.reduce((a, b) => Math.min(a, b));
+  if (!(most > 0) || lowest < -most * 1.000001) throw new CantRead(`One trade lost ${(-lowest).toFixed(1)}%, so a trade can lose more than ${most}%. Tell me the most it can lose (with leverage that's more than 100%).`);
+  const bets = r.map((x) => x * (100 / most));
+  tried = Math.max(1, Math.floor(tried));
+  const average = mean(r), error = spread(r, what), sorted = [...r].sort((a, b) => a - b), won = r.filter((x) => x > 0).length / n;
+  const left = [];
+  for (let k = 0, s = 0; k < n; k++) left[n - 1 - k] = s += sorted[k];
+  const few = average > 0 ? left.findIndex((x, k) => k > 0 && k <= Math.max(3, Math.floor(n / 20)) && x <= 0) : -1;
+  const money = gamblers(bets, opened, closed), goal = PROOF * tried, half = Math.floor(n / 2), at = new Map();
+  who.forEach((w, i) => (at.has(w) ? at.get(w).push(i) : at.set(w, [i])));
+  const own = (list, idx) => idx.map((i) => list[i]);
+  const each = [...at].map(([name, i]) => ({ name, trades: i.length, average: mean(own(r, i)), money: at.size > 1 ? gamblers(own(bets, i), own(opened, i), own(closed, i)) : money }));
+  each.sort((a, b) => (a.trades < LEAST) - (b.trades < LEAST) || Math.floor(b.money * 1e9 + 0.5) - Math.floor(a.money * 1e9 + 0.5) || (a.name < b.name ? -1 : 1));
+  const verdict = n < LEAST ? "few" : average <= 0 ? "loses" : money >= goal ? "real" : money * 5 >= goal ? "close" : "luck";
+  return { verdict, trades: n, things: new Set(what).size, won, average, low: average - 1.96 * error, high: average + 1.96 * error, typical: sorted[Math.floor(n / 2)], best: sorted[n - 1], worst: sorted[0],
+    without_best: n > 1 ? left[1] / (n - 1) : 0, few: few < 0 ? null : few, first_half: half ? mean(r.slice(0, half)) : average, second_half: mean(r.slice(half)), money, goal, tried,
+    most, needed: average > 0 ? stillNeeded(bets, goal) : null, futures: futures(r), who: each, odd: odd(t), notes: t.notes };
+}
+
+function words(j) {
+  const signed = (v) => (v < 0 ? "-" : "+") + Math.abs(v).toFixed(1), whole = (v) => Math.round(v).toLocaleString("en-US"), chance = j.money / j.tried, many = j.tried > 1 ? ` after ${j.tried} tries` : "";
+  if (j.verdict === "few") return ["Too few trades", `${j.trades} trades say nothing, good or bad. Come back with at least ${LEAST}, better a few hundred.`];
+  if (j.verdict === "loses") return ["It loses money", `${signed(j.average)}% per trade on average.${j.high > 0 ? " It could still be bad luck, the range goes above zero." : " And that's no bad luck, the whole range is below zero."}`];
+  if (j.verdict === "real") return ["That's not luck", `Without a real edge you'd get this far at most once in ${whole(Math.min(chance, 1e6))} times${many}. It only counts if the prices, the fees and the delays in these trades were real, and markets change.`];
+  let more = j.needed ? ` About ${j.needed.toLocaleString("en-US")} more trades like these would be proof.` : " With results like these it would never become a proof, because the losses eat the wins.";
+  if (j.worst > -j.most / 4) more += ` It would go faster with a real limit: I assume that one trade can lose ${j.most}%, and your worst one lost ${Math.max(0, -j.worst).toFixed(1)}%.`;
+  if (j.verdict === "close") return ["Good sign, but no proof", `Without any edge you'd get this far at most once in ${whole(chance)} times${many}, and I want ${PROOF}.${more}`];
+  const why = j.money <= 1.05 ? "A gambler who followed these trades would have made nothing, although the average is above zero."
+    : chance <= 1.05 ? `With ${j.tried.toLocaleString("en-US")} tries one gets this far anyway, also without any edge.`
+      : `Without any edge you'd still get this far up to once in ${chance.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} times${many}, and I want ${PROOF}.`;
+  return ["This could be luck", why + more];
+}
+
+if (typeof module !== "undefined") module.exports = { BETS, PROOF, CantRead, read, gamblers, noise, futures, judge, words, toNumber, toMoment };
+</script>
+<script id="example" type="text/csv">opened_at,closed_at,coin,bot,roi_pct
+2026-11-17T04:37:19Z,2026-11-17T04:38:51Z,0001,Bot_01,-3.38
+2026-11-17T04:37:19Z,2026-11-17T04:39:09Z,0001,Bot_02,-4.46
+2026-11-17T05:16:36Z,2026-11-17T05:17:07Z,0002,Bot_02,10.11
+2026-11-17T05:16:42Z,2026-11-17T05:17:07Z,0002,Bot_04,1.2
+2026-11-17T05:16:15Z,2026-11-17T05:18:08Z,0003,Bot_02,-2.45
+2026-11-17T05:18:41Z,2026-11-17T05:19:17Z,0003,Bot_03,-5.41
+2026-11-17T05:20:05Z,2026-11-17T05:20:06Z,0004,Bot_02,-25.36
+2026-11-17T05:20:05Z,2026-11-17T05:20:06Z,0004,Bot_04,-21.45
+2026-11-17T05:23:54Z,2026-11-17T05:24:24Z,0001,Bot_03,-13.5
+2026-11-17T05:24:57Z,2026-11-17T05:25:29Z,0005,Bot_04,-6.95
+2026-11-17T05:24:57Z,2026-11-17T05:25:39Z,0005,Bot_02,-14.22
+2026-11-17T05:25:12Z,2026-11-17T05:25:44Z,0003,Bot_04,-6.51
+2026-11-17T05:27:29Z,2026-11-17T05:29:03Z,0003,Bot_05,-2.89
+2026-11-17T05:58:55Z,2026-11-17T05:59:08Z,0006,Bot_04,-1.74
+2026-11-17T05:58:55Z,2026-11-17T05:59:10Z,0006,Bot_03,-5.93
+2026-11-17T05:58:59Z,2026-11-17T05:59:21Z,0006,Bot_05,-16.71
+2026-11-17T05:59:04Z,2026-11-17T05:59:23Z,0006,Bot_06,-19.9
+2026-11-17T06:09:15Z,2026-11-17T06:09:46Z,0007,Bot_03,-1.36
+2026-11-17T06:10:51Z,2026-11-17T06:11:01Z,0008,Bot_02,-7.94
+2026-11-17T06:10:57Z,2026-11-17T06:11:01Z,0008,Bot_05,-14.66
+2026-11-17T06:10:56Z,2026-11-17T06:11:01Z,0008,Bot_04,-14.71
+2026-11-17T06:52:12Z,2026-11-17T06:52:28Z,0007,Bot_03,-7.73
+2026-11-17T06:52:12Z,2026-11-17T06:52:44Z,0007,Bot_04,-4.9
+2026-11-17T06:52:12Z,2026-11-17T06:54:00Z,0007,Bot_02,-4.39
+2026-11-17T06:57:14Z,2026-11-17T06:57:23Z,0009,Bot_02,6.59
+2026-11-17T07:01:22Z,2026-11-17T07:01:28Z,0009,Bot_03,-6.33
+2026-11-17T07:16:09Z,2026-11-17T07:16:22Z,0010,Bot_03,-6.98
+2026-11-17T07:16:25Z,2026-11-17T07:16:48Z,0011,Bot_02,-3.36
+2026-11-17T07:16:29Z,2026-11-17T07:16:48Z,0011,Bot_04,-10.86
+2026-11-17T07:16:16Z,2026-11-17T07:16:49Z,0010,Bot_04,-7.7
+2026-11-17T07:17:13Z,2026-11-17T07:17:48Z,0011,Bot_07,-7.66
+2026-11-17T07:48:47Z,2026-11-17T07:51:41Z,0012,Bot_06,-1.31
+2026-11-17T07:52:03Z,2026-11-17T07:52:34Z,0012,Bot_04,-6.69
+2026-11-17T07:58:08Z,2026-11-17T07:58:41Z,0013,Bot_07,-11.15
+2026-11-17T08:21:44Z,2026-11-17T08:22:02Z,0013,Bot_08,-8.24
+2026-11-17T08:29:23Z,2026-11-17T08:29:32Z,0013,Bot_03,-10.6
+2026-11-17T08:32:20Z,2026-11-17T08:32:59Z,0014,Bot_03,-89.63
+2026-11-17T08:32:07Z,2026-11-17T08:32:59Z,0014,Bot_02,-89.43
+2026-11-17T08:49:09Z,2026-11-17T08:49:13Z,0013,Bot_04,-12.48
+2026-11-17T05:16:42Z,2026-11-17T09:02:29Z,0002,Bot_05,-26.43
+2026-11-17T05:16:38Z,2026-11-17T09:02:29Z,0002,Bot_03,-2.58
+2026-11-17T05:16:44Z,2026-11-17T09:02:29Z,0002,Bot_07,-2.63
+2026-11-17T05:16:44Z,2026-11-17T09:02:30Z,0002,Bot_01,-16.59
+2026-11-17T05:21:31Z,2026-11-17T09:02:30Z,0004,Bot_05,-88.31
+2026-11-17T05:21:40Z,2026-11-17T09:02:30Z,0004,Bot_07,-89.68
+2026-11-17T09:14:18Z,2026-11-17T09:14:36Z,0015,Bot_02,-4.21
+2026-11-17T09:15:47Z,2026-11-17T09:15:49Z,0015,Bot_03,-4.95
+2026-11-17T09:15:47Z,2026-11-17T09:17:41Z,0015,Bot_05,32.37
+2026-11-17T09:37:28Z,2026-11-17T09:37:57Z,0013,Bot_03,-8.94
+2026-11-17T09:37:28Z,2026-11-17T09:39:15Z,0013,Bot_02,-9.21
+2026-11-17T09:50:07Z,2026-11-17T09:50:10Z,0007,Bot_02,-18.25
+2026-11-17T09:54:09Z,2026-11-17T09:54:22Z,0016,Bot_06,-20.15
+2026-11-17T09:58:44Z,2026-11-17T09:59:30Z,0017,Bot_05,0.41
+2026-11-17T09:59:13Z,2026-11-17T10:00:05Z,0017,Bot_06,-18.63
+2026-11-17T10:23:19Z,2026-11-17T10:25:07Z,0018,Bot_02,-7.29
+2026-11-17T10:33:22Z,2026-11-17T10:34:01Z,0019,Bot_02,45.36
+2026-11-17T10:50:43Z,2026-11-17T10:51:45Z,0020,Bot_03,2.96
+2026-11-17T10:50:43Z,2026-11-17T10:52:44Z,0020,Bot_02,10.0
+2026-11-17T10:59:27Z,2026-11-17T11:01:04Z,0013,Bot_02,-18.37
+2026-11-17T11:02:39Z,2026-11-17T11:03:10Z,0013,Bot_03,-3.14
+2026-11-17T11:25:42Z,2026-11-17T11:25:47Z,0021,Bot_03,-7.38
+2026-11-17T11:25:42Z,2026-11-17T11:26:01Z,0021,Bot_02,-15.42
+2026-11-17T11:27:51Z,2026-11-17T11:28:30Z,0021,Bot_05,2.08
+2026-11-17T11:28:43Z,2026-11-17T11:29:14Z,0022,Bot_03,-4.08
+2026-11-17T11:28:19Z,2026-11-17T11:30:08Z,0022,Bot_02,-6.48
+2026-11-17T11:31:24Z,2026-11-17T11:34:06Z,0022,Bot_05,23.61
+2026-11-17T12:00:29Z,2026-11-17T12:01:01Z,0023,Bot_05,-16.85
+2026-11-17T13:21:45Z,2026-11-17T13:22:17Z,0024,Bot_03,-2.89
+2026-11-17T13:23:50Z,2026-11-17T13:24:22Z,0023,Bot_03,-2.59
+2026-11-17T13:23:50Z,2026-11-17T13:24:45Z,0023,Bot_02,20.19
+2026-11-17T13:37:24Z,2026-11-17T13:39:11Z,0024,Bot_02,-2.89
+2026-11-17T14:05:17Z,2026-11-17T14:05:54Z,0025,Bot_02,-11.0
+2026-11-17T14:11:44Z,2026-11-17T14:11:59Z,0026,Bot_02,-15.01
+2026-11-17T14:20:21Z,2026-11-17T14:20:44Z,0027,Bot_05,-16.87
+2026-11-17T14:49:27Z,2026-11-17T14:49:33Z,0028,Bot_02,-10.05
+2026-11-17T15:00:07Z,2026-11-17T15:01:15Z,0029,Bot_02,-16.37
+2026-11-17T15:03:15Z,2026-11-17T15:03:21Z,0030,Bot_02,-17.95
+2026-11-17T15:10:05Z,2026-11-17T15:12:58Z,0031,Bot_06,-7.29
+2026-11-17T15:48:08Z,2026-11-17T15:48:10Z,0032,Bot_02,-9.94
+2026-11-17T15:48:21Z,2026-11-17T15:50:22Z,0033,Bot_02,7.54
+2026-11-17T15:48:54Z,2026-11-17T15:50:34Z,0032,Bot_05,-5.03
+2026-11-17T15:56:32Z,2026-11-17T15:58:33Z,0034,Bot_02,2.14
+2026-11-17T16:03:44Z,2026-11-17T16:04:30Z,0035,Bot_03,30.19
+2026-11-17T16:08:21Z,2026-11-17T16:08:29Z,0036,Bot_03,4.25
+2026-11-17T16:14:03Z,2026-11-17T16:14:05Z,0037,Bot_02,-6.37
+2026-11-17T16:16:32Z,2026-11-17T16:16:35Z,0038,Bot_03,-8.02
+2026-11-17T16:19:02Z,2026-11-17T16:20:30Z,0039,Bot_02,-13.42
+2026-11-17T16:22:52Z,2026-11-17T16:24:25Z,0038,Bot_05,-1.16
+2026-11-17T16:42:21Z,2026-11-17T16:42:40Z,0041,Bot_06,-20.18
+2026-11-17T16:43:16Z,2026-11-17T16:43:48Z,0041,Bot_07,-3.66
+2026-11-17T16:58:37Z,2026-11-17T16:58:55Z,0042,Bot_02,-3.07
+2026-11-17T17:09:22Z,2026-11-17T17:10:42Z,0043,Bot_02,3.05
+2026-11-17T17:13:32Z,2026-11-17T17:13:54Z,0045,Bot_02,3.41
+2026-11-17T17:14:52Z,2026-11-17T17:15:33Z,0046,Bot_02,-13.69
+2026-11-17T17:15:07Z,2026-11-17T17:15:39Z,0047,Bot_03,1.17
+2026-11-17T17:15:41Z,2026-11-17T17:16:05Z,0047,Bot_05,-9.01
+2026-11-17T17:21:33Z,2026-11-17T17:22:18Z,0048,Bot_02,61.71
+2026-11-17T17:41:04Z,2026-11-17T17:42:22Z,0050,Bot_02,3.3
+2026-11-17T17:43:04Z,2026-11-17T17:43:14Z,0050,Bot_03,-7.04
+2026-11-17T17:51:18Z,2026-11-17T17:53:20Z,0051,Bot_02,4.52
+2026-11-17T17:57:30Z,2026-11-17T17:58:00Z,0052,Bot_02,11.33
+2026-11-17T17:58:38Z,2026-11-17T17:59:14Z,0053,Bot_02,32.24
+2026-11-17T17:58:36Z,2026-11-17T17:59:27Z,0053,Bot_05,32.43
+2026-11-17T17:59:31Z,2026-11-17T17:59:35Z,0054,Bot_03,-10.66
+2026-11-17T18:09:29Z,2026-11-17T18:10:21Z,0055,Bot_02,-20.57
+2026-11-17T18:15:49Z,2026-11-17T18:16:20Z,0051,Bot_03,-2.84
+2026-11-17T18:18:58Z,2026-11-17T18:19:05Z,0056,Bot_05,25.48
+2026-11-17T18:23:24Z,2026-11-17T18:25:00Z,0057,Bot_02,55.47
+2026-11-17T18:26:04Z,2026-11-17T18:26:18Z,0058,Bot_05,-10.81
+2026-11-17T18:26:04Z,2026-11-17T18:26:18Z,0058,Bot_06,-10.82
+2026-11-17T18:28:29Z,2026-11-17T18:29:06Z,0059,Bot_02,-12.07
+2026-11-17T18:44:01Z,2026-11-17T18:45:49Z,0060,Bot_02,-6.67
+2026-11-17T18:46:58Z,2026-11-17T18:48:30Z,0061,Bot_03,7.65
+2026-11-17T18:46:58Z,2026-11-17T18:48:38Z,0061,Bot_02,4.1
+2026-11-17T18:52:12Z,2026-11-17T18:52:42Z,0060,Bot_03,-9.91
+2026-11-17T19:29:59Z,2026-11-17T19:31:57Z,0051,Bot_02,40.8
+2026-11-17T19:41:06Z,2026-11-17T19:41:27Z,0058,Bot_02,41.15
+2026-11-17T20:52:51Z,2026-11-17T20:53:00Z,0062,Bot_03,-9.05
+2026-11-17T20:52:54Z,2026-11-17T20:53:30Z,0062,Bot_02,1.6
+2026-11-17T20:53:20Z,2026-11-17T20:54:26Z,0062,Bot_05,27.62
+2026-11-17T20:55:08Z,2026-11-17T20:55:27Z,0064,Bot_03,-8.2
+2026-11-17T20:55:06Z,2026-11-17T20:56:11Z,0064,Bot_02,-12.26
+2026-11-17T20:55:18Z,2026-11-17T20:56:16Z,0063,Bot_05,-4.9
+2026-11-17T21:02:14Z,2026-11-17T21:03:26Z,0065,Bot_02,19.26
+2026-11-17T21:01:03Z,2026-11-17T21:03:26Z,0065,Bot_05,28.04
+2026-11-17T21:14:14Z,2026-11-17T21:14:22Z,0066,Bot_04,1.62
+2026-11-17T21:13:35Z,2026-11-17T21:15:19Z,0066,Bot_02,23.54
+2026-11-17T21:15:15Z,2026-11-17T21:15:37Z,0066,Bot_06,-17.93
+2026-11-17T21:31:09Z,2026-11-17T21:31:41Z,0067,Bot_03,1.3
+2026-11-17T21:31:04Z,2026-11-17T21:31:41Z,0067,Bot_02,-3.65
+2026-11-17T21:32:33Z,2026-11-17T21:33:31Z,0068,Bot_02,-12.7
+2026-11-17T21:37:45Z,2026-11-17T21:38:17Z,0068,Bot_04,-7.49
+2026-11-17T21:37:45Z,2026-11-17T21:38:17Z,0068,Bot_03,-7.49
+2026-11-17T21:41:26Z,2026-11-17T21:42:25Z,0069,Bot_02,42.33
+2026-11-17T21:43:46Z,2026-11-17T21:43:48Z,0070,Bot_03,-2.75
+2026-11-17T21:43:48Z,2026-11-17T21:44:08Z,0070,Bot_02,6.99
+2026-11-17T21:50:16Z,2026-11-17T21:50:18Z,0068,Bot_06,-20.07
+2026-11-17T21:55:22Z,2026-11-17T21:55:51Z,0071,Bot_02,38.29
+2026-11-17T22:03:49Z,2026-11-17T22:04:40Z,0068,Bot_02,-5.76
+2026-11-17T22:09:03Z,2026-11-17T22:09:34Z,0068,Bot_07,-10.21
+2026-11-17T22:10:48Z,2026-11-17T22:11:10Z,0072,Bot_02,5.17
+2026-11-17T22:09:02Z,2026-11-17T22:11:12Z,0068,Bot_05,-3.3
+2026-11-17T22:20:47Z,2026-11-17T22:21:13Z,0073,Bot_05,9.74
+2026-11-17T22:24:07Z,2026-11-17T22:24:22Z,0074,Bot_03,-7.86
+2026-11-17T22:24:04Z,2026-11-17T22:24:25Z,0074,Bot_02,-20.65
+2026-11-17T22:24:35Z,2026-11-17T22:26:36Z,0075,Bot_02,-0.17
+2026-11-17T22:32:20Z,2026-11-17T22:33:05Z,0076,Bot_02,0.4
+2026-11-17T22:32:51Z,2026-11-17T22:33:08Z,0076,Bot_03,-5.97
+2026-11-17T22:33:21Z,2026-11-17T22:33:37Z,0077,Bot_03,-10.21
+2026-11-17T22:33:17Z,2026-11-17T22:34:55Z,0077,Bot_02,49.38
+2026-11-17T22:34:01Z,2026-11-17T22:34:55Z,0077,Bot_07,27.68
+2026-11-17T22:46:39Z,2026-11-17T22:46:48Z,0078,Bot_04,-4.08
+2026-11-17T22:46:28Z,2026-11-17T22:46:55Z,0078,Bot_02,-0.57
+2026-11-17T22:47:24Z,2026-11-17T22:49:01Z,0078,Bot_01,4.93
+2026-11-17T22:50:35Z,2026-11-17T22:51:16Z,0079,Bot_02,71.63
+2026-11-17T22:51:41Z,2026-11-17T22:52:13Z,0080,Bot_07,2.58
+2026-11-17T22:52:51Z,2026-11-17T22:52:52Z,0081,Bot_02,-11.22
+2026-11-17T22:51:41Z,2026-11-17T22:53:14Z,0080,Bot_05,-3.19
+2026-11-17T22:54:47Z,2026-11-17T22:55:12Z,0081,Bot_05,-25.18
+2026-11-17T22:54:49Z,2026-11-17T22:55:12Z,0081,Bot_07,-25.26
+2026-11-17T23:06:28Z,2026-11-17T23:06:34Z,0082,Bot_02,-16.66
+2026-11-17T23:06:28Z,2026-11-17T23:06:38Z,0082,Bot_03,-9.84
+2026-11-17T23:22:32Z,2026-11-17T23:22:33Z,0084,Bot_03,-6.26
+2026-11-17T23:22:33Z,2026-11-17T23:22:47Z,0084,Bot_05,-17.46
+2026-11-17T23:22:35Z,2026-11-17T23:23:06Z,0084,Bot_07,-25.93
+2026-11-17T23:28:24Z,2026-11-17T23:29:18Z,0084,Bot_01,-18.86
+2026-11-17T23:26:56Z,2026-11-17T23:29:34Z,0084,Bot_06,-16.59
+2026-11-17T23:39:28Z,2026-11-17T23:40:03Z,0085,Bot_02,-0.59
+2026-11-17T23:41:25Z,2026-11-17T23:41:44Z,0085,Bot_04,1.28
+2026-11-17T23:41:25Z,2026-11-17T23:41:56Z,0085,Bot_07,3.04
+2026-11-17T23:45:09Z,2026-11-17T23:45:42Z,0086,Bot_02,-14.74
+2026-11-17T06:15:41Z,2026-11-17T23:47:43Z,0087,Bot_04,-54.2
+2026-11-17T23:49:52Z,2026-11-17T23:50:16Z,0088,Bot_02,-0.45
+2026-11-17T23:55:19Z,2026-11-17T23:55:21Z,0089,Bot_03,-6.15
+2026-11-17T23:55:19Z,2026-11-17T23:55:51Z,0089,Bot_04,-13.33
+2026-11-17T23:58:51Z,2026-11-17T23:59:22Z,0090,Bot_06,0.23
+2026-11-18T00:07:06Z,2026-11-18T00:07:27Z,0091,Bot_05,-12.72
+2026-11-18T00:07:10Z,2026-11-18T00:07:42Z,0091,Bot_07,-14.49
+2026-11-18T00:09:03Z,2026-11-18T00:11:07Z,0091,Bot_01,0.09
+2026-11-18T00:16:53Z,2026-11-18T00:17:02Z,0092,Bot_06,-20.41
+2026-11-18T00:16:53Z,2026-11-18T00:17:24Z,0092,Bot_07,-21.26
+2026-11-18T00:30:54Z,2026-11-18T00:31:49Z,0080,Bot_02,1.28
+2026-11-18T00:40:17Z,2026-11-18T00:41:50Z,0093,Bot_02,-15.43
+2026-11-18T00:41:44Z,2026-11-18T00:41:58Z,0094,Bot_03,12.82
+2026-11-18T00:41:56Z,2026-11-18T00:42:27Z,0094,Bot_04,-7.81
+2026-11-18T00:46:29Z,2026-11-18T00:47:05Z,0095,Bot_03,18.87
+2026-11-18T00:46:29Z,2026-11-18T00:47:05Z,0095,Bot_02,17.99
+2026-11-18T00:54:07Z,2026-11-18T00:54:17Z,0096,Bot_03,-13.24
+2026-11-18T00:54:07Z,2026-11-18T00:54:27Z,0096,Bot_05,-20.23
+2026-11-18T00:55:13Z,2026-11-18T00:55:30Z,0096,Bot_04,-7.93
+2026-11-18T00:54:52Z,2026-11-18T00:55:59Z,0096,Bot_02,-9.6
+2026-11-18T00:55:26Z,2026-11-18T00:57:03Z,0097,Bot_03,30.03
+2026-11-18T00:56:29Z,2026-11-18T00:57:04Z,0098,Bot_02,0.21
+2026-11-18T00:56:58Z,2026-11-18T00:58:29Z,0096,Bot_01,-16.71
+2026-11-18T01:00:52Z,2026-11-18T01:01:50Z,0099,Bot_06,-30.77
+2026-11-18T01:14:25Z,2026-11-18T01:14:33Z,0100,Bot_03,-6.94
+2026-11-18T01:15:36Z,2026-11-18T01:17:23Z,0100,Bot_02,-15.05
+2026-11-18T01:28:07Z,2026-11-18T01:29:55Z,0001,Bot_02,-3.61
+2026-11-18T01:34:19Z,2026-11-18T01:34:32Z,0080,Bot_03,-6.89
+2026-11-18T01:38:16Z,2026-11-18T01:38:18Z,0101,Bot_04,-6.76
+2026-11-18T02:39:00Z,2026-11-18T02:39:38Z,0102,Bot_02,-18.79
+2026-11-18T02:40:45Z,2026-11-18T02:41:21Z,0102,Bot_04,5.98
+2026-11-18T02:40:45Z,2026-11-18T02:47:17Z,0102,Bot_05,3.1
+2026-11-18T02:47:41Z,2026-11-18T02:49:42Z,0080,Bot_02,21.77
+2026-11-18T02:51:17Z,2026-11-18T02:51:48Z,0080,Bot_03,-2.69
+2026-11-18T03:20:17Z,2026-11-18T03:20:49Z,0103,Bot_02,-9.89
+2026-11-18T03:20:18Z,2026-11-18T03:20:49Z,0103,Bot_04,-9.9
+2026-11-18T04:26:26Z,2026-11-18T04:27:11Z,0104,Bot_02,-2.9
+2026-11-18T04:27:47Z,2026-11-18T04:28:16Z,0104,Bot_04,12.3
+2026-11-18T04:27:47Z,2026-11-18T04:29:41Z,0104,Bot_03,5.73
+2026-11-18T04:27:47Z,2026-11-18T04:30:27Z,0104,Bot_01,1.97
+2026-11-18T04:41:21Z,2026-11-18T04:41:24Z,0105,Bot_03,-9.58
+2026-11-18T04:41:21Z,2026-11-18T04:41:29Z,0105,Bot_02,-12.14
+2026-11-18T04:41:54Z,2026-11-18T04:42:42Z,0105,Bot_05,-14.14
+2026-11-18T04:41:56Z,2026-11-18T04:42:51Z,0105,Bot_06,-23.19
+2026-11-19T08:59:36Z,2026-11-19T09:03:15Z,0106,Bot_06,11.58
+2026-11-19T09:09:49Z,2026-11-19T09:24:51Z,0108,Bot_15,-13.78
+2026-11-19T09:09:51Z,2026-11-19T09:24:52Z,0108,Bot_16,-13.77
+2026-11-19T09:26:53Z,2026-11-19T09:41:55Z,0109,Bot_16,-20.53
+2026-11-19T09:26:53Z,2026-11-19T09:41:55Z,0109,Bot_15,-20.53
+2026-11-19T09:27:37Z,2026-11-19T09:42:38Z,0110,Bot_15,-2.36
+2026-11-19T09:27:37Z,2026-11-19T09:42:39Z,0110,Bot_16,-3.9
+2026-11-19T10:19:50Z,2026-11-19T10:20:01Z,0111,Bot_15,-26.15
+2026-11-19T10:20:40Z,2026-11-19T10:21:07Z,0111,Bot_16,-22.02
+2026-11-19T10:34:24Z,2026-11-19T10:35:56Z,0112,Bot_16,-24.15
+2026-11-19T10:34:23Z,2026-11-19T10:36:02Z,0112,Bot_15,-26.43
+2026-11-19T10:31:43Z,2026-11-19T10:46:45Z,0107,Bot_15,-11.36
+2026-11-19T11:08:29Z,2026-11-19T11:23:31Z,0108,Bot_16,-14.28
+2026-11-19T11:08:44Z,2026-11-19T11:23:46Z,0107,Bot_16,-8.13
+2026-11-19T11:08:44Z,2026-11-19T11:23:46Z,0107,Bot_15,-8.14
+2026-11-19T11:53:07Z,2026-11-19T11:55:55Z,0113,Bot_16,-77.41
+2026-11-19T11:53:07Z,2026-11-19T11:55:55Z,0113,Bot_15,-77.41
+2026-11-19T13:08:39Z,2026-11-19T13:08:46Z,0114,Bot_02,1.05
+2026-11-19T13:17:07Z,2026-11-19T13:19:56Z,0115,Bot_16,85.81
+2026-11-19T13:20:34Z,2026-11-19T13:22:50Z,0116,Bot_16,-30.54
+2026-11-19T13:27:23Z,2026-11-19T13:27:58Z,0117,Bot_02,38.85
+2026-11-19T13:36:46Z,2026-11-19T13:39:02Z,0119,Bot_01,47.47
+2026-11-19T13:50:00Z,2026-11-19T13:50:16Z,0120,Bot_02,-92.08
+2026-11-19T13:57:45Z,2026-11-19T13:58:05Z,0121,Bot_15,-86.67
+2026-11-19T14:00:52Z,2026-11-19T14:00:59Z,0122,Bot_16,-8.86
+2026-11-19T14:02:49Z,2026-11-19T14:27:23Z,0107,Bot_15,42.05
+2026-11-19T14:26:19Z,2026-11-19T14:27:48Z,0118,Bot_05,-5.6
+2026-11-19T14:08:27Z,2026-11-19T14:33:01Z,0118,Bot_15,19.28
+2026-11-19T14:38:15Z,2026-11-19T14:43:17Z,0122,Bot_20,-2.94
+2026-11-19T14:37:38Z,2026-11-19T14:45:34Z,0123,Bot_15,6.96
+2026-11-19T14:48:50Z,2026-11-19T14:49:01Z,0124,Bot_01,-11.53
+2026-11-19T14:47:39Z,2026-11-19T14:49:18Z,0124,Bot_15,-86.8
+2026-11-19T14:45:19Z,2026-11-19T14:49:37Z,0125,Bot_15,-87.49
+2026-11-19T14:37:46Z,2026-11-19T14:51:54Z,0123,Bot_16,-11.34
+2026-11-19T14:52:26Z,2026-11-19T14:53:27Z,0126,Bot_01,45.3
+2026-11-19T15:01:22Z,2026-11-19T15:01:36Z,0127,Bot_05,-90.07
+2026-11-19T15:00:58Z,2026-11-19T15:01:36Z,0127,Bot_16,-88.56
+2026-11-19T15:01:54Z,2026-11-19T15:02:17Z,0128,Bot_02,-17.48
+2026-11-19T15:05:30Z,2026-11-19T15:06:42Z,0123,Bot_04,-18.77
+2026-11-19T15:08:24Z,2026-11-19T15:08:38Z,0129,Bot_02,11.11
+2026-11-19T15:08:31Z,2026-11-19T15:10:01Z,0123,Bot_05,-8.53
+2026-11-19T15:19:38Z,2026-11-19T15:20:25Z,0130,Bot_02,4.7
+2026-11-19T15:00:54Z,2026-11-19T15:26:02Z,0123,Bot_06,7.12
+2026-11-19T15:27:38Z,2026-11-19T15:29:59Z,0131,Bot_16,-43.33
+2026-11-19T15:33:15Z,2026-11-19T15:33:26Z,0132,Bot_02,5.5
+2026-11-19T15:42:09Z,2026-11-19T15:42:15Z,0133,Bot_02,-22.25
+2026-11-19T15:59:39Z,2026-11-19T16:00:46Z,0134,Bot_06,9.3
+2026-11-19T16:04:26Z,2026-11-19T16:06:42Z,0135,Bot_16,64.21
+2026-11-19T16:08:53Z,2026-11-19T16:11:38Z,0136,Bot_10,2.21
+2026-11-19T16:07:10Z,2026-11-19T16:12:19Z,0136,Bot_16,69.55
+2026-11-19T16:12:20Z,2026-11-19T16:12:25Z,0137,Bot_02,12.11
+2026-11-19T16:30:16Z,2026-11-19T16:30:20Z,0138,Bot_01,-12.38
+2026-11-19T16:39:19Z,2026-11-19T16:41:06Z,0139,Bot_06,-39.36
+2026-11-19T17:40:09Z,2026-11-19T17:40:21Z,0142,Bot_02,5.14
+2026-11-19T17:45:08Z,2026-11-19T17:45:09Z,0143,Bot_02,-23.04
+2026-11-19T17:44:41Z,2026-11-19T17:46:11Z,0144,Bot_05,-14.01
+2026-11-19T17:52:27Z,2026-11-19T17:52:41Z,0146,Bot_02,-3.68
+2026-11-19T17:53:50Z,2026-11-19T17:56:07Z,0147,Bot_06,3.96
+2026-11-19T18:03:44Z,2026-11-19T18:04:35Z,0148,Bot_01,26.54
+2026-11-19T18:03:57Z,2026-11-19T18:04:36Z,0148,Bot_02,12.21
+2026-11-19T18:08:39Z,2026-11-19T18:08:48Z,0149,Bot_02,10.81
+2026-11-19T18:10:58Z,2026-11-19T18:11:04Z,0150,Bot_02,20.53
+2026-11-19T18:10:26Z,2026-11-19T18:11:44Z,0151,Bot_16,65.5
+2026-11-19T18:26:54Z,2026-11-19T18:29:57Z,0152,Bot_16,-17.85
+2026-11-19T18:36:12Z,2026-11-19T18:39:18Z,0153,Bot_02,16.67
+2026-11-19T18:38:26Z,2026-11-19T18:41:11Z,0154,Bot_16,-3.57
+2026-11-19T18:42:48Z,2026-11-19T18:42:52Z,0155,Bot_10,-5.37
+2026-11-19T18:44:50Z,2026-11-19T18:45:17Z,0156,Bot_16,-43.09
+2026-11-19T18:29:38Z,2026-11-19T18:48:02Z,0157,Bot_02,-94.35
+2026-11-19T18:29:25Z,2026-11-19T18:48:02Z,0157,Bot_01,9.4
+2026-11-19T18:48:26Z,2026-11-19T18:49:37Z,0155,Bot_16,-45.33
+2026-11-19T18:50:07Z,2026-11-19T18:50:24Z,0158,Bot_02,-14.93
+2026-11-19T18:55:05Z,2026-11-19T18:56:20Z,0160,Bot_15,-25.2
+2026-11-19T18:51:48Z,2026-11-19T18:57:16Z,0161,Bot_16,-44.04
+2026-11-19T19:03:06Z,2026-11-19T19:04:48Z,0160,Bot_06,-39.05
+2026-11-19T19:14:52Z,2026-11-19T19:15:18Z,0162,Bot_16,5.6
+2026-11-19T19:19:01Z,2026-11-19T19:20:22Z,0163,Bot_16,-43.24
+2026-11-19T19:17:36Z,2026-11-19T19:21:00Z,0164,Bot_16,-19.33
+2026-11-19T19:24:52Z,2026-11-19T19:25:24Z,0165,Bot_08,-0.12
+2026-11-19T19:27:21Z,2026-11-19T19:27:55Z,0166,Bot_02,-24.09
+2026-11-19T19:24:09Z,2026-11-19T19:29:06Z,0163,Bot_15,-2.74
+2026-11-19T19:25:28Z,2026-11-19T19:29:06Z,0163,Bot_02,3.96
+2026-11-19T19:24:32Z,2026-11-19T19:32:33Z,0165,Bot_05,-2.72
+2026-11-19T20:02:16Z,2026-11-19T20:05:27Z,0168,Bot_02,63.79
+2026-11-19T20:08:40Z,2026-11-19T20:08:43Z,0169,Bot_01,-8.63
+2026-11-19T20:07:13Z,2026-11-19T20:10:59Z,0170,Bot_01,283.4
+2026-11-19T20:08:39Z,2026-11-19T20:14:06Z,0169,Bot_16,-46.61
+2026-11-19T20:20:28Z,2026-11-19T20:20:29Z,0171,Bot_01,-7.46
+2026-11-19T20:21:16Z,2026-11-19T20:23:19Z,0172,Bot_16,-44.5
+2026-11-19T20:21:11Z,2026-11-19T20:24:21Z,0171,Bot_02,33.33
+2026-11-19T20:25:52Z,2026-11-19T20:26:09Z,0173,Bot_16,-5.81
+2026-11-19T20:26:08Z,2026-11-19T20:26:11Z,0173,Bot_01,-41.88
+2026-11-19T20:18:27Z,2026-11-19T20:32:50Z,0174,Bot_15,-87.09
+2026-11-19T20:39:05Z,2026-11-19T20:39:10Z,0175,Bot_15,-85.67
+2026-11-19T20:40:23Z,2026-11-19T20:43:36Z,0176,Bot_02,50.25
+2026-11-19T20:42:25Z,2026-11-19T20:45:37Z,0177,Bot_02,41.52
+2026-11-19T20:44:20Z,2026-11-19T20:47:25Z,0178,Bot_02,30.1
+2026-11-19T20:55:28Z,2026-11-19T20:59:15Z,0179,Bot_01,107.76
+2026-11-19T21:00:11Z,2026-11-19T21:00:14Z,0180,Bot_01,-9.91
+2026-11-19T21:07:59Z,2026-11-19T21:08:43Z,0181,Bot_16,-25.91
+2026-11-19T21:20:32Z,2026-11-19T21:20:57Z,0182,Bot_08,-20.47
+2026-11-19T21:22:32Z,2026-11-19T21:22:57Z,0182,Bot_03,-12.87
+2026-11-19T21:16:39Z,2026-11-19T21:23:43Z,0182,Bot_16,-37.53
+2026-11-19T21:26:00Z,2026-11-19T21:26:02Z,0184,Bot_01,-4.96
+2026-11-19T21:33:36Z,2026-11-19T21:36:46Z,0186,Bot_02,-68.57
+2026-11-19T21:49:40Z,2026-11-19T21:51:10Z,0187,Bot_05,-18.59
+2026-11-19T21:52:13Z,2026-11-19T21:52:28Z,0187,Bot_08,36.07
+2026-11-19T21:52:13Z,2026-11-19T21:52:28Z,0187,Bot_10,22.72
+2026-11-19T21:59:35Z,2026-11-19T21:59:48Z,0188,Bot_16,-33.01
+2026-11-19T22:05:06Z,2026-11-19T22:05:34Z,0189,Bot_01,-5.86
+2026-11-19T22:05:45Z,2026-11-19T22:06:07Z,0190,Bot_01,-11.8
+2026-11-19T22:02:45Z,2026-11-19T22:06:31Z,0191,Bot_01,98.11
+2026-11-19T22:09:17Z,2026-11-19T22:12:46Z,0192,Bot_01,35.47
+2026-11-19T22:09:39Z,2026-11-19T22:12:46Z,0192,Bot_02,29.12
+2026-11-19T22:30:43Z,2026-11-19T22:30:45Z,0193,Bot_01,-1.7
+2026-11-19T22:39:00Z,2026-11-19T22:39:02Z,0194,Bot_01,-6.11
+2026-11-19T22:41:26Z,2026-11-19T22:41:27Z,0195,Bot_01,-5.11
+2026-11-19T23:06:30Z,2026-11-19T23:06:32Z,0196,Bot_01,-7.74
+2026-11-19T23:06:32Z,2026-11-19T23:06:54Z,0196,Bot_15,12.45
+2026-11-19T23:12:35Z,2026-11-19T23:16:42Z,0197,Bot_15,-40.72
+2026-11-19T23:28:56Z,2026-11-19T23:28:58Z,0198,Bot_01,-24.93
+2026-11-19T23:29:48Z,2026-11-19T23:30:28Z,0122,Bot_01,-2.71
+2026-11-19T23:30:32Z,2026-11-19T23:30:54Z,0199,Bot_08,-8.38
+2026-11-19T23:30:40Z,2026-11-19T23:31:03Z,0200,Bot_01,-9.81
+2026-11-19T23:32:09Z,2026-11-19T23:32:40Z,0201,Bot_08,-2.73
+2026-11-19T23:31:15Z,2026-11-19T23:33:17Z,0122,Bot_02,-2.69
+2026-11-19T23:32:57Z,2026-11-19T23:33:28Z,0201,Bot_08,-2.73
+2026-11-19T23:32:01Z,2026-11-19T23:34:02Z,0201,Bot_02,-2.73
+2026-11-19T23:35:06Z,2026-11-19T23:37:07Z,0201,Bot_02,-2.73
+2026-11-19T23:35:52Z,2026-11-19T23:37:54Z,0199,Bot_02,57.46
+2026-11-19T23:36:39Z,2026-11-19T23:38:40Z,0200,Bot_02,-2.4
+2026-11-19T23:38:31Z,2026-11-19T23:38:47Z,0202,Bot_01,-8.59
+2026-11-19T23:38:35Z,2026-11-19T23:39:06Z,0199,Bot_08,-2.61
+2026-11-19T23:39:24Z,2026-11-19T23:39:55Z,0198,Bot_08,-2.83
+2026-11-19T23:39:24Z,2026-11-19T23:40:05Z,0200,Bot_01,-2.73
+2026-11-19T23:42:13Z,2026-11-19T23:44:14Z,0202,Bot_02,-18.46
+2026-11-19T23:42:59Z,2026-11-19T23:45:00Z,0122,Bot_02,-3.16
+2026-11-19T23:37:39Z,2026-11-19T23:45:19Z,0199,Bot_01,-7.55
+2026-11-19T23:48:28Z,2026-11-19T23:48:49Z,0200,Bot_01,-2.73
+2026-11-19T23:48:48Z,2026-11-19T23:49:15Z,0203,Bot_01,-11.08
+2026-11-19T23:49:14Z,2026-11-19T23:49:42Z,0122,Bot_01,-2.71
+2026-11-19T23:50:03Z,2026-11-19T23:50:24Z,0203,Bot_02,-9.55
+2026-11-19T23:50:11Z,2026-11-19T23:51:13Z,0203,Bot_08,-27.62
+2026-11-19T23:51:11Z,2026-11-19T23:51:31Z,0203,Bot_02,-26.38
+2026-11-19T23:48:34Z,2026-11-19T23:51:34Z,0200,Bot_08,-2.73
+2026-11-19T23:52:13Z,2026-11-19T23:52:34Z,0199,Bot_08,-5.43
+2026-11-19T23:52:23Z,2026-11-19T23:52:48Z,0199,Bot_02,-4.91
+2026-11-19T23:51:33Z,2026-11-19T23:52:58Z,0203,Bot_08,-10.47
+2026-11-19T23:52:48Z,2026-11-19T23:53:12Z,0203,Bot_02,-7.86
+2026-11-19T23:49:23Z,2026-11-19T23:55:48Z,0122,Bot_08,-3.84
+2026-11-19T23:58:14Z,2026-11-19T23:59:03Z,0203,Bot_02,-5.79
+2026-11-20T00:06:30Z,2026-11-20T00:09:24Z,0203,Bot_15,-25.34
+2026-11-20T00:06:58Z,2026-11-20T00:11:40Z,0203,Bot_16,-33.83
+2026-11-20T00:12:43Z,2026-11-20T00:14:10Z,0205,Bot_16,-31.4
+2026-11-20T00:14:05Z,2026-11-20T00:14:58Z,0199,Bot_08,-6.54
+2026-11-20T00:14:20Z,2026-11-20T00:15:21Z,0206,Bot_01,-10.43
+2026-11-20T00:14:33Z,2026-11-20T00:15:24Z,0206,Bot_08,-7.54
+2026-11-20T00:14:01Z,2026-11-20T00:15:34Z,0207,Bot_02,1.65
+2026-11-20T00:13:59Z,2026-11-20T00:15:45Z,0199,Bot_01,-6.56
+2026-11-20T00:15:34Z,2026-11-20T00:15:54Z,0206,Bot_02,5.96
+2026-11-20T00:15:54Z,2026-11-20T00:16:15Z,0207,Bot_02,-0.49
+2026-11-20T00:16:15Z,2026-11-20T00:16:35Z,0206,Bot_02,-15.32
+2026-11-20T00:16:12Z,2026-11-20T00:16:37Z,0206,Bot_08,-13.77
+2026-11-20T00:16:35Z,2026-11-20T00:17:15Z,0199,Bot_02,-2.75
+2026-11-20T00:17:15Z,2026-11-20T00:17:38Z,0206,Bot_02,3.08
+2026-11-20T00:18:41Z,2026-11-20T00:19:21Z,0206,Bot_01,-29.46
+2026-11-20T00:13:59Z,2026-11-20T00:19:48Z,0207,Bot_01,-20.32
+2026-11-20T00:16:36Z,2026-11-20T00:20:01Z,0199,Bot_08,-0.4
+2026-11-20T00:16:37Z,2026-11-20T00:21:32Z,0199,Bot_01,-4.1
+2026-11-20T00:42:03Z,2026-11-20T00:43:11Z,0208,Bot_15,-32.41
+2026-11-20T00:42:08Z,2026-11-20T00:43:11Z,0208,Bot_16,-36.96
+2026-11-20T01:02:17Z,2026-11-20T01:02:48Z,0209,Bot_08,-15.89
+2026-11-20T01:07:42Z,2026-11-20T01:07:53Z,0210,Bot_01,-81.17
+2026-11-20T01:06:46Z,2026-11-20T01:08:47Z,0199,Bot_01,-19.89
+2026-11-20T01:07:46Z,2026-11-20T01:09:11Z,0211,Bot_01,8.4
+2026-11-20T01:07:30Z,2026-11-20T01:12:59Z,0211,Bot_16,94.55
+2026-11-20T01:28:05Z,2026-11-20T01:30:16Z,0212,Bot_02,-12.96
+2026-11-20T01:27:33Z,2026-11-20T01:30:16Z,0212,Bot_16,38.52
+2026-11-20T01:31:33Z,2026-11-20T01:32:32Z,0213,Bot_16,-29.4
+2026-11-20T01:34:13Z,2026-11-20T01:37:22Z,0214,Bot_10,-9.36
+2026-11-20T01:37:30Z,2026-11-20T01:38:01Z,0214,Bot_08,-6.1
+2026-11-20T01:39:30Z,2026-11-20T02:01:07Z,0214,Bot_06,6.97
+2026-11-20T01:32:41Z,2026-11-20T02:01:07Z,0214,Bot_16,84.68
+2026-11-20T02:04:19Z,2026-11-20T02:05:14Z,0215,Bot_03,-2.76
+2026-11-20T02:04:19Z,2026-11-20T02:05:16Z,0199,Bot_03,-5.55
+2026-11-20T02:04:19Z,2026-11-20T02:05:46Z,0199,Bot_04,-5.57
+2026-11-20T02:04:19Z,2026-11-20T02:06:20Z,0216,Bot_01,-2.9
+2026-11-20T02:04:19Z,2026-11-20T02:06:20Z,0199,Bot_01,-5.77
+2026-11-20T02:04:19Z,2026-11-20T02:07:02Z,0199,Bot_07,-5.24
+2026-11-20T02:07:32Z,2026-11-20T02:07:56Z,0108,Bot_02,-3.45
+2026-11-20T02:07:32Z,2026-11-20T02:09:10Z,0199,Bot_06,-14.64
+2026-11-20T02:07:32Z,2026-11-20T02:10:33Z,0199,Bot_01,-14.5
+2026-11-20T02:07:56Z,2026-11-20T02:11:07Z,0217,Bot_02,-2.96
+2026-11-20T02:10:02Z,2026-11-20T02:11:22Z,0108,Bot_06,-2.98
+2026-11-20T02:10:02Z,2026-11-20T02:11:27Z,0108,Bot_02,-3.1
+2026-11-20T02:11:16Z,2026-11-20T02:11:37Z,0199,Bot_01,-5.07
+2026-11-20T02:09:37Z,2026-11-20T02:12:10Z,0199,Bot_06,-4.62
+2026-11-20T02:07:58Z,2026-11-20T02:12:38Z,0217,Bot_06,-2.96
+2026-11-20T02:12:37Z,2026-11-20T02:12:58Z,0218,Bot_01,-40.84
+2026-11-20T02:12:17Z,2026-11-20T02:14:42Z,0199,Bot_01,1.52
+2026-11-20T02:18:34Z,2026-11-20T02:20:18Z,0108,Bot_01,2.55
+2026-11-20T02:21:41Z,2026-11-20T02:22:42Z,0108,Bot_02,-3.81
+2026-11-20T02:56:14Z,2026-11-20T02:57:50Z,0122,Bot_06,-3.06
+2026-11-20T02:56:14Z,2026-11-20T02:57:50Z,0217,Bot_06,-2.96
+2026-11-20T02:55:25Z,2026-11-20T02:57:50Z,0199,Bot_06,-2.95
+2026-11-20T02:55:35Z,2026-11-20T02:58:36Z,0199,Bot_02,-6.2
+2026-11-20T03:13:17Z,2026-11-20T03:15:30Z,0199,Bot_06,-3.83
+2026-11-20T03:18:34Z,2026-11-20T03:18:56Z,0219,Bot_02,-14.69
+2026-11-20T03:22:48Z,2026-11-20T03:23:59Z,0220,Bot_02,-21.8
+2026-11-20T03:22:38Z,2026-11-20T03:24:09Z,0221,Bot_06,36.9
+2026-11-20T03:24:41Z,2026-11-20T03:25:16Z,0220,Bot_01,-15.69
+2026-11-20T03:25:38Z,2026-11-20T03:28:08Z,0220,Bot_01,-8.07
+2026-11-20T03:24:53Z,2026-11-20T03:28:37Z,0221,Bot_06,7.54
+2026-11-20T03:23:57Z,2026-11-20T03:29:50Z,0122,Bot_01,-2.79
+2026-11-20T03:28:46Z,2026-11-20T03:29:50Z,0221,Bot_01,-5.86
+2026-11-20T03:28:08Z,2026-11-20T03:32:09Z,0199,Bot_01,-4.39
+2026-11-20T03:32:23Z,2026-11-20T03:35:12Z,0221,Bot_06,20.4
+2026-11-20T03:25:02Z,2026-11-20T03:35:25Z,0221,Bot_02,5.47
+2026-11-20T03:32:30Z,2026-11-20T03:38:16Z,0220,Bot_02,-0.95
+2026-11-20T03:33:12Z,2026-11-20T03:38:16Z,0199,Bot_02,-3.81
+2026-11-20T03:23:31Z,2026-11-20T03:41:12Z,0220,Bot_06,-22.46
+2026-11-20T03:35:06Z,2026-11-20T03:42:38Z,0223,Bot_06,38.11
+2026-11-20T03:41:42Z,2026-11-20T03:45:09Z,0225,Bot_06,-70.1
+2026-11-20T03:40:54Z,2026-11-20T03:46:02Z,0220,Bot_02,-17.13
+2026-11-20T03:39:40Z,2026-11-20T03:47:03Z,0226,Bot_06,14.15
+2026-11-20T03:47:02Z,2026-11-20T03:47:33Z,0224,Bot_06,18.85
+2026-11-20T03:35:52Z,2026-11-20T03:48:16Z,0223,Bot_02,35.36
+2026-11-20T03:45:09Z,2026-11-20T03:48:16Z,0223,Bot_06,82.11
+2026-11-20T03:48:20Z,2026-11-20T03:51:22Z,0226,Bot_06,-16.17
+2026-11-20T03:48:50Z,2026-11-20T03:52:58Z,0224,Bot_06,27.17
+2026-11-20T03:48:11Z,2026-11-20T03:53:06Z,0224,Bot_01,-15.22
+2026-11-20T03:52:00Z,2026-11-20T03:54:26Z,0226,Bot_01,55.88
+2026-11-20T03:52:52Z,2026-11-20T03:54:49Z,0199,Bot_06,-4.58
+2026-11-20T03:54:26Z,2026-11-20T03:55:16Z,0227,Bot_01,-7.75
+2026-11-20T03:40:48Z,2026-11-20T03:56:04Z,0226,Bot_02,22.43
+2026-11-20T03:53:09Z,2026-11-20T03:56:46Z,0108,Bot_02,-4.17
+2026-11-20T03:52:40Z,2026-11-20T03:56:46Z,0199,Bot_02,-5.82
+2026-11-20T03:52:57Z,2026-11-20T03:58:10Z,0122,Bot_06,-2.79
+2026-11-20T03:54:29Z,2026-11-20T03:58:32Z,0200,Bot_06,-0.69
+2026-11-20T03:55:16Z,2026-11-20T03:59:12Z,0108,Bot_01,-5.99
+2026-11-20T03:55:16Z,2026-11-20T04:00:36Z,0200,Bot_01,9.65
+2026-11-20T03:59:19Z,2026-11-20T04:02:37Z,0200,Bot_02,-20.85
+2026-11-20T03:56:23Z,2026-11-20T04:02:45Z,0227,Bot_06,-2.09
+2026-11-20T03:57:48Z,2026-11-20T04:03:40Z,0227,Bot_01,23.83
+2026-11-20T04:03:39Z,2026-11-20T04:06:09Z,0200,Bot_01,5.9
+2026-11-20T04:03:50Z,2026-11-20T04:07:28Z,0220,Bot_06,-7.93
+2026-11-20T04:01:11Z,2026-11-20T04:07:28Z,0220,Bot_02,-4.21
+2026-11-20T04:05:48Z,2026-11-20T04:07:28Z,0228,Bot_06,-2.45
+2026-11-20T04:05:03Z,2026-11-20T04:07:28Z,0228,Bot_01,-8.15
+2026-11-20T04:10:49Z,2026-11-20T04:11:18Z,0229,Bot_16,4.52
+2026-11-20T04:19:19Z,2026-11-20T04:20:42Z,0230,Bot_15,-26.45
+2026-11-20T04:11:02Z,2026-11-20T04:31:03Z,0228,Bot_16,-13.9
+2026-11-20T04:32:15Z,2026-11-20T04:32:26Z,0232,Bot_01,-36.99
+2026-11-20T04:33:16Z,2026-11-20T04:34:31Z,0233,Bot_16,-12.03
+2026-11-20T04:32:52Z,2026-11-20T04:38:15Z,0108,Bot_05,-4.51
+2026-11-20T04:38:24Z,2026-11-20T04:39:26Z,0234,Bot_16,1.48
+2026-11-20T04:38:17Z,2026-11-20T04:39:44Z,0234,Bot_01,-22.17
+2026-11-20T04:37:04Z,2026-11-20T04:40:08Z,0232,Bot_16,30.72
+2026-11-20T04:41:38Z,2026-11-20T04:42:25Z,0235,Bot_01,-31.0
+2026-11-20T04:43:05Z,2026-11-20T04:43:27Z,0233,Bot_02,-72.25
+2026-11-20T04:42:46Z,2026-11-20T04:43:30Z,0233,Bot_06,-71.4
+2026-11-20T04:43:12Z,2026-11-20T04:43:33Z,0235,Bot_08,-0.82
+2026-11-20T04:43:12Z,2026-11-20T04:43:33Z,0236,Bot_08,-14.96
+2026-11-20T04:42:45Z,2026-11-20T04:44:12Z,0236,Bot_02,-41.91
+2026-11-20T04:43:47Z,2026-11-20T04:44:12Z,0122,Bot_02,-2.75
+2026-11-20T04:43:53Z,2026-11-20T04:44:14Z,0236,Bot_08,-21.52
+2026-11-20T04:44:13Z,2026-11-20T04:44:34Z,0122,Bot_08,-2.75
+2026-11-20T04:42:45Z,2026-11-20T04:44:38Z,0220,Bot_02,-6.49
+2026-11-20T04:42:46Z,2026-11-20T04:44:44Z,0108,Bot_06,-3.59
+2026-11-20T04:42:45Z,2026-11-20T04:45:14Z,0220,Bot_08,-6.49
+2026-11-20T04:45:29Z,2026-11-20T04:45:50Z,0220,Bot_06,-2.72
+2026-11-20T04:39:30Z,2026-11-20T04:47:30Z,0220,Bot_01,-0.18
+2026-11-20T04:50:17Z,2026-11-20T04:51:10Z,0220,Bot_02,-7.0
+2026-11-20T04:51:10Z,2026-11-20T04:51:37Z,0236,Bot_02,-1.57
+2026-11-20T04:51:28Z,2026-11-20T04:51:53Z,0122,Bot_06,-2.75
+2026-11-20T04:49:51Z,2026-11-20T04:52:04Z,0108,Bot_02,-5.5
+2026-11-20T04:51:52Z,2026-11-20T04:52:17Z,0108,Bot_06,-2.73
+2026-11-20T04:52:17Z,2026-11-20T04:52:41Z,0122,Bot_06,-2.75
+2026-11-20T05:04:49Z,2026-11-20T05:05:09Z,0237,Bot_16,-23.13
+2026-11-20T05:09:31Z,2026-11-20T05:11:43Z,0237,Bot_02,25.79
+2026-11-20T05:05:31Z,2026-11-20T05:11:44Z,0237,Bot_15,155.82
+2026-11-20T05:05:32Z,2026-11-20T05:18:52Z,0220,Bot_15,-15.15
+2026-11-20T05:17:48Z,2026-11-20T05:25:47Z,0108,Bot_01,-3.41
+2026-11-20T05:29:37Z,2026-11-20T05:30:46Z,0238,Bot_01,-2.95
+2026-11-20T05:30:39Z,2026-11-20T05:31:45Z,0238,Bot_07,-40.84
+2026-11-20T05:25:31Z,2026-11-20T05:33:31Z,0199,Bot_01,-4.4
+2026-11-20T05:36:34Z,2026-11-20T05:37:53Z,0239,Bot_16,6.91
+2026-11-20T05:38:09Z,2026-11-20T05:39:38Z,0239,Bot_02,-14.53
+2026-11-20T05:37:17Z,2026-11-20T05:40:12Z,0238,Bot_02,11.51
+2026-11-20T05:37:17Z,2026-11-20T05:40:14Z,0238,Bot_04,9.08
+2026-11-20T05:32:58Z,2026-11-20T05:51:47Z,0220,Bot_16,32.48
+2026-11-20T05:35:51Z,2026-11-20T05:51:47Z,0220,Bot_15,51.56
+2026-11-20T05:50:24Z,2026-11-20T05:52:30Z,0240,Bot_02,-35.32
+2026-11-20T05:54:48Z,2026-11-20T05:56:42Z,0108,Bot_16,-15.86
+2026-11-20T05:59:56Z,2026-11-20T06:02:32Z,0241,Bot_02,-17.49
+2026-11-20T05:56:59Z,2026-11-20T06:02:34Z,0241,Bot_16,48.36
+2026-11-20T06:01:29Z,2026-11-20T06:04:16Z,0242,Bot_01,12.51
+2026-11-20T06:00:06Z,2026-11-20T06:07:26Z,0243,Bot_16,-6.86
+2026-11-20T05:59:38Z,2026-11-20T06:12:58Z,0243,Bot_15,-11.06
+2026-11-20T06:15:56Z,2026-11-20T06:16:00Z,0244,Bot_16,-13.26
+2026-11-20T06:14:17Z,2026-11-20T06:16:01Z,0245,Bot_01,-24.47
+2026-11-20T06:13:30Z,2026-11-20T06:17:14Z,0246,Bot_16,-86.72
+2026-11-20T06:13:30Z,2026-11-20T06:17:14Z,0246,Bot_01,-86.71
+2026-11-20T06:17:00Z,2026-11-20T06:17:17Z,0247,Bot_16,-11.26
+2026-11-20T06:14:47Z,2026-11-20T06:19:23Z,0244,Bot_15,37.86
+2026-11-20T06:16:54Z,2026-11-20T06:24:53Z,0247,Bot_01,31.2
+2026-11-20T06:25:02Z,2026-11-20T06:28:59Z,0245,Bot_07,30.11
+2026-11-20T06:32:37Z,2026-11-20T06:37:32Z,0248,Bot_15,-23.98
+2026-11-20T06:18:46Z,2026-11-20T06:38:19Z,0245,Bot_15,38.96
+2026-11-20T06:33:08Z,2026-11-20T06:38:20Z,0245,Bot_04,-42.93
+2026-11-20T06:53:35Z,2026-11-20T06:55:48Z,0249,Bot_15,-31.55
+2026-11-20T06:43:51Z,2026-11-20T06:57:19Z,0108,Bot_10,-16.95
+2026-11-20T06:53:34Z,2026-11-20T06:58:02Z,0249,Bot_16,-4.46
+2026-11-20T06:49:15Z,2026-11-20T08:39:24Z,0202,Bot_16,-39.96
+2026-11-20T09:12:52Z,2026-11-20T09:20:51Z,0242,Bot_16_g2,-5.66
+2026-11-20T09:12:53Z,2026-11-20T09:20:52Z,0251,Bot_01,-3.27
+2026-11-20T09:12:54Z,2026-11-20T09:20:53Z,0252,Bot_16_g2,27.18
+2026-11-20T09:17:58Z,2026-11-20T09:26:28Z,0108,Bot_02,-14.79
+2026-11-20T09:27:17Z,2026-11-20T09:31:56Z,0251,Bot_02,-22.46
+2026-11-20T09:12:42Z,2026-11-20T09:33:11Z,0252,Bot_05,35.72
+2026-11-20T09:48:35Z,2026-11-20T09:55:21Z,0253,Bot_01,-60.35
+2026-11-20T09:48:21Z,2026-11-20T09:55:21Z,0253,Bot_16_g2,-59.8
+2026-11-20T09:48:19Z,2026-11-20T09:56:19Z,0251,Bot_16_g2,5.78
+2026-11-20T09:11:08Z,2026-11-20T09:59:28Z,0251,Bot_15_g2,21.56
+2026-11-20T09:41:13Z,2026-11-20T10:05:18Z,0254,Bot_05,-25.2
+2026-11-20T09:11:26Z,2026-11-20T10:11:26Z,0122,Bot_15_g2,-4.01
+2026-11-20T10:13:57Z,2026-11-20T10:14:53Z,0255,Bot_15_g2,-61.22
+2026-11-20T10:05:20Z,2026-11-20T10:17:41Z,0256,Bot_15_g2,5.52
+2026-11-20T10:14:58Z,2026-11-20T10:17:41Z,0256,Bot_02,-22.26
+2026-11-20T09:58:29Z,2026-11-20T10:18:59Z,0252,Bot_05,45.92
+2026-11-20T10:26:13Z,2026-11-20T10:41:37Z,0257,Bot_05,5.66
+2026-11-20T10:16:08Z,2026-11-20T10:43:07Z,0252,Bot_15_g2,14.97
+2026-11-20T10:27:48Z,2026-11-20T10:48:17Z,0254,Bot_05,-25.49
+2026-11-20T09:48:23Z,2026-11-20T10:48:24Z,0258,Bot_03_g3,-29.06
+2026-11-20T10:52:23Z,2026-11-20T10:53:36Z,0259,Bot_05,-84.08
+2026-11-20T09:55:52Z,2026-11-20T10:55:53Z,0260,Bot_03_g3,-39.07
+2026-11-20T10:54:57Z,2026-11-20T10:56:43Z,0261,Bot_15_g2,-62.15
+2026-11-20T10:21:49Z,2026-11-20T11:21:51Z,0122,Bot_15_g2,-6.43
+2026-11-20T11:22:05Z,2026-11-20T11:31:37Z,0262,Bot_15_g2,-65.43
+2026-11-20T11:02:33Z,2026-11-20T12:02:35Z,0108,Bot_15_g2,-20.09
+2026-11-20T12:47:50Z,2026-11-20T12:48:55Z,0263,Bot_10,2.66
+2026-11-20T12:59:50Z,2026-11-20T13:01:44Z,0264,Bot_01,-90.65
+2026-11-20T12:59:38Z,2026-11-20T13:06:26Z,0265,Bot_01,25.99
+2026-11-20T12:59:34Z,2026-11-20T13:06:26Z,0265,Bot_16_g2,33.68
+2026-11-20T13:03:03Z,2026-11-20T13:07:43Z,0266,Bot_16_g2,43.84
+2026-11-20T13:08:02Z,2026-11-20T13:09:15Z,0267,Bot_16_g2,-86.31
+2026-11-20T13:14:51Z,2026-11-20T13:17:15Z,0268,Bot_02,38.7
+2026-11-20T13:29:12Z,2026-11-20T13:30:32Z,0269,Bot_16_g2,-87.46
+2026-11-20T13:29:15Z,2026-11-20T13:31:23Z,0270,Bot_02,38.98
+2026-11-20T13:33:24Z,2026-11-20T13:33:32Z,0271,Bot_01,-32.07
+2026-11-20T13:32:45Z,2026-11-20T13:35:02Z,0272,Bot_01,80.98
+2026-11-20T13:30:02Z,2026-11-20T13:35:20Z,0273,Bot_16_g2,-20.19
+2026-11-20T13:37:28Z,2026-11-20T13:42:23Z,0273,Bot_07,44.92
+2026-11-20T13:43:25Z,2026-11-20T13:45:38Z,0274,Bot_02,42.41
+2026-11-20T13:35:05Z,2026-11-20T13:45:43Z,0273,Bot_06_g3,2.25
+2026-11-20T13:47:28Z,2026-11-20T13:48:16Z,0275,Bot_01,-23.53
+2026-11-20T13:56:19Z,2026-11-20T13:56:36Z,0276,Bot_03_g3,-86.9
+2026-11-20T13:57:51Z,2026-11-20T13:59:38Z,0277,Bot_01,-24.78
+2026-11-20T13:47:35Z,2026-11-20T14:02:57Z,0273,Bot_04,-55.97
+2026-11-20T14:00:00Z,2026-11-20T14:03:28Z,0278,Bot_06_g3,112.3
+2026-11-20T14:11:18Z,2026-11-20T14:11:23Z,0279,Bot_06_g3,-87.52
+2026-11-20T14:12:29Z,2026-11-20T14:16:26Z,0280,Bot_01,77.8
+2026-11-20T14:10:52Z,2026-11-20T14:18:08Z,0281,Bot_16_g2,-42.6
+2026-11-20T14:23:07Z,2026-11-20T14:23:21Z,0282,Bot_06_g3,-86.25
+2026-11-20T13:40:29Z,2026-11-20T14:27:29Z,0281,Bot_03_g3,-54.4
+2026-11-20T14:36:15Z,2026-11-20T14:37:28Z,0283,Bot_01,-27.94
+2026-11-20T14:32:51Z,2026-11-20T14:38:00Z,0284,Bot_01,17.33
+2026-11-20T14:33:14Z,2026-11-20T14:38:04Z,0284,Bot_06_g3,19.17
+2026-11-20T14:40:52Z,2026-11-20T14:41:14Z,0285,Bot_01,-87.18
+2026-11-20T14:43:27Z,2026-11-20T14:46:12Z,0286,Bot_01,122.35
+2026-11-20T14:45:35Z,2026-11-20T14:53:02Z,0287,Bot_06_g3,250.26
+2026-11-20T14:52:06Z,2026-11-20T14:54:54Z,0288,Bot_01,-0.66
+2026-11-20T14:53:12Z,2026-11-20T14:56:17Z,0289,Bot_06_g3,-10.42
+2026-11-20T14:51:53Z,2026-11-20T14:57:36Z,0205,Bot_06_g3,-6.65
+2026-11-20T14:58:39Z,2026-11-20T14:59:46Z,0290,Bot_01,-87.69
+2026-11-20T15:00:12Z,2026-11-20T15:00:41Z,0291,Bot_06_g3,-88.25
+2026-11-20T14:52:53Z,2026-11-20T15:00:52Z,0205,Bot_01,-11.92
+2026-11-20T15:08:32Z,2026-11-20T15:10:48Z,0292,Bot_02,32.59
+2026-11-20T15:29:34Z,2026-11-20T15:31:37Z,0293,Bot_02,-92.4
+2026-11-20T15:32:56Z,2026-11-20T15:33:33Z,0294,Bot_01,-50.21
+2026-11-20T15:34:35Z,2026-11-20T15:36:49Z,0295,Bot_06_g3,-32.41
+2026-11-20T15:41:44Z,2026-11-20T15:44:37Z,0296,Bot_06_g3,104.11
+2026-11-20T15:42:25Z,2026-11-20T15:44:37Z,0296,Bot_02,26.31
+2026-11-20T15:57:51Z,2026-11-20T15:57:54Z,0298,Bot_01,-27.15
+2026-11-20T15:59:21Z,2026-11-20T16:02:52Z,0298,Bot_06_g3,116.71
+2026-11-20T16:00:00Z,2026-11-20T16:02:53Z,0298,Bot_01,82.89
+2026-11-20T15:58:57Z,2026-11-20T16:03:36Z,0299,Bot_07,28.85
+2026-11-20T16:01:05Z,2026-11-20T16:04:42Z,0300,Bot_06_g3,137.29
+2026-11-20T16:01:22Z,2026-11-20T16:04:43Z,0300,Bot_01,86.76
+2026-11-20T15:58:55Z,2026-11-20T16:05:16Z,0299,Bot_06_g3,-0.4
+2026-11-20T16:12:13Z,2026-11-20T16:12:18Z,0301,Bot_06_g3,-86.73
+2026-11-20T16:15:26Z,2026-11-20T16:15:28Z,0302,Bot_01,-13.36
+2026-11-20T16:19:51Z,2026-11-20T16:22:00Z,0299,Bot_04,-7.25
+2026-11-20T16:27:28Z,2026-11-20T16:27:34Z,0303,Bot_01,-10.63
+2026-11-20T16:38:22Z,2026-11-20T16:40:30Z,0304,Bot_03_g3,-58.98
+2026-11-20T16:37:24Z,2026-11-20T16:42:08Z,0305,Bot_03_g3,17.32
+2026-11-20T16:37:55Z,2026-11-20T16:42:08Z,0305,Bot_08,11.57
+2026-11-20T16:42:14Z,2026-11-20T16:42:24Z,0305,Bot_01,-4.84
+2026-11-20T16:46:41Z,2026-11-20T16:46:58Z,0306,Bot_06_g3,-81.5
+2026-11-20T16:51:03Z,2026-11-20T16:53:32Z,0307,Bot_03_g3,21.56
+2026-11-20T16:51:26Z,2026-11-20T16:53:33Z,0308,Bot_06_g3,125.53
+2026-11-20T16:56:54Z,2026-11-20T16:57:49Z,0309,Bot_05,7.49
+2026-11-20T16:56:56Z,2026-11-20T17:00:20Z,0310,Bot_06_g3,78.0
+2026-11-20T16:56:45Z,2026-11-20T17:00:45Z,0309,Bot_06_g3,-0.79
+2026-11-20T16:05:25Z,2026-11-20T17:05:26Z,0122,Bot_16_g2,-10.65
+2026-11-20T17:17:00Z,2026-11-20T17:19:24Z,0311,Bot_16_g2,43.42
+2026-11-20T17:15:37Z,2026-11-20T17:21:51Z,0311,Bot_06_g3,97.5
+2026-11-20T17:21:27Z,2026-11-20T17:22:30Z,0312,Bot_06_g3,-34.72
+2026-11-20T17:20:23Z,2026-11-20T17:22:30Z,0313,Bot_02,14.35
+2026-11-20T17:20:01Z,2026-11-20T17:22:31Z,0313,Bot_06_g3,35.53
+2026-11-20T17:21:34Z,2026-11-20T17:22:33Z,0312,Bot_03_g3,-59.5
+2026-11-20T17:24:53Z,2026-11-20T17:24:56Z,0314,Bot_06_g3,-86.4
+2026-11-20T17:26:19Z,2026-11-20T17:27:34Z,0315,Bot_06_g3,-86.31
+2026-11-20T17:31:17Z,2026-11-20T17:31:28Z,0316,Bot_10,-13.59
+2026-11-20T17:31:03Z,2026-11-20T17:31:53Z,0316,Bot_16_g2,-65.08
+2026-11-20T17:32:17Z,2026-11-20T17:33:14Z,0318,Bot_15_g2,20.83
+2026-11-20T17:39:03Z,2026-11-20T17:40:45Z,0319,Bot_16_g2,25.55
+2026-11-20T17:38:32Z,2026-11-20T17:43:19Z,0319,Bot_02,-60.34
+2026-11-20T17:57:32Z,2026-11-20T17:57:48Z,0320,Bot_16_g2,21.86
+2026-11-20T17:46:39Z,2026-11-20T17:59:33Z,0321,Bot_15_g2,16.4
+2026-11-20T18:00:08Z,2026-11-20T18:02:29Z,0322,Bot_02,-86.39
+2026-11-20T17:59:54Z,2026-11-20T18:02:58Z,0323,Bot_02,129.19
+2026-11-20T18:04:02Z,2026-11-20T18:05:02Z,0324,Bot_16_g2,36.95
+2026-11-20T18:04:48Z,2026-11-20T18:05:18Z,0325,Bot_02,-86.64
+2026-11-20T18:04:58Z,2026-11-20T18:05:44Z,0326,Bot_15_g2,15.66
+2026-11-20T18:06:55Z,2026-11-20T18:07:32Z,0327,Bot_15_g2,35.84
+2026-11-20T18:06:52Z,2026-11-20T18:11:55Z,0327,Bot_02,-52.64
+2026-11-20T18:14:31Z,2026-11-20T18:14:46Z,0328,Bot_16_g2,16.23
+2026-11-20T18:19:31Z,2026-11-20T18:22:37Z,0329,Bot_06_g3,-10.26
+2026-11-20T18:22:21Z,2026-11-20T18:25:27Z,0217,Bot_06_g3,-2.72
+2026-11-20T18:24:50Z,2026-11-20T18:25:50Z,0330,Bot_06_g3,-33.04
+2026-11-20T17:26:13Z,2026-11-20T18:26:13Z,0122,Bot_16_g2,-18.79
+2026-11-20T18:25:00Z,2026-11-20T18:26:23Z,0330,Bot_05,-61.28
+2026-11-20T18:28:57Z,2026-11-20T18:30:25Z,0331,Bot_06_g3,-86.83
+2026-11-20T18:35:15Z,2026-11-20T18:35:26Z,0332,Bot_05,7.01
+2026-11-20T18:35:28Z,2026-11-20T18:36:00Z,0332,Bot_10,13.93
+2026-11-20T18:35:14Z,2026-11-20T18:36:43Z,0332,Bot_06_g3,-1.12
+2026-11-20T18:09:38Z,2026-11-20T18:38:54Z,0329,Bot_02,-52.21
+2026-11-20T18:38:01Z,2026-11-20T18:41:11Z,0333,Bot_06_g3,46.48
+2026-11-20T18:42:13Z,2026-11-20T18:45:00Z,0334,Bot_06_g3,-18.72
+2026-11-20T18:44:46Z,2026-11-20T18:46:07Z,0335,Bot_05,10.92
+2026-11-20T18:45:08Z,2026-11-20T18:46:55Z,0336,Bot_16_g2,25.02
+2026-11-20T18:47:59Z,2026-11-20T18:49:26Z,0337,Bot_06_g3,-86.78
+2026-11-20T18:46:15Z,2026-11-20T18:50:14Z,0335,Bot_06_g3,-28.93
+2026-11-20T18:51:02Z,2026-11-20T18:51:07Z,0338,Bot_06_g3,-87.76
+2026-11-20T18:12:19Z,2026-11-20T19:00:07Z,0273,Bot_15_g2,-64.55
+2026-11-20T19:09:25Z,2026-11-20T19:12:42Z,0340,Bot_06_g3,156.78
+2026-11-20T18:39:22Z,2026-11-20T19:17:11Z,0341,Bot_03_g3,10.88
+2026-11-20T18:17:25Z,2026-11-20T19:17:28Z,0199,Bot_15_g2,-29.35
+2026-11-20T19:17:38Z,2026-11-20T19:17:47Z,0341,Bot_01,-8.48
+2026-11-20T19:18:28Z,2026-11-20T19:21:23Z,0341,Bot_05,8.34
+2026-11-20T19:21:18Z,2026-11-20T19:21:38Z,0342,Bot_16_g2,28.29
+2026-11-20T19:21:15Z,2026-11-20T19:23:42Z,0342,Bot_06_g3,128.78
+2026-11-20T19:23:24Z,2026-11-20T19:23:51Z,0343,Bot_06_g3,-10.23
+2026-11-20T19:25:11Z,2026-11-20T19:25:20Z,0344,Bot_06_g3,-86.65
+2026-11-20T19:30:15Z,2026-11-20T19:30:17Z,0345,Bot_01,-7.13
+2026-11-20T19:29:55Z,2026-11-20T19:33:34Z,0345,Bot_06_g3,-41.82
+2026-11-20T19:12:29Z,2026-11-20T19:35:38Z,0341,Bot_02,-53.02
+2026-11-20T19:35:45Z,2026-11-20T19:35:52Z,0346,Bot_15_g2,21.93
+2026-11-20T19:36:10Z,2026-11-20T19:36:16Z,0346,Bot_01,-3.43
+2026-11-20T19:33:20Z,2026-11-20T19:36:26Z,0348,Bot_06_g3,-3.47
+2026-11-20T19:35:23Z,2026-11-20T19:36:52Z,0346,Bot_06_g3,21.26
+2026-11-20T18:36:53Z,2026-11-20T19:36:54Z,0349,Bot_05,-13.64
+2026-11-20T19:37:24Z,2026-11-20T19:38:47Z,0346,Bot_10,8.92
+2026-11-20T19:40:25Z,2026-11-20T19:40:27Z,0350,Bot_01,-8.56
+2026-11-20T19:42:29Z,2026-11-20T19:42:39Z,0351,Bot_06_g3,-86.78
+2026-11-20T19:45:02Z,2026-11-20T19:45:15Z,0352,Bot_06_g3,-86.94
+2026-11-20T19:50:21Z,2026-11-20T19:53:27Z,0353,Bot_06_g3,150.41
+2026-11-20T19:55:31Z,2026-11-20T19:55:42Z,0354,Bot_06_g3,-18.67
+2026-11-20T19:58:01Z,2026-11-20T19:58:09Z,0355,Bot_05,2.41
+2026-11-20T20:00:19Z,2026-11-20T20:00:29Z,0356,Bot_06_g3,-88.9
+2026-11-20T20:04:53Z,2026-11-20T20:07:45Z,0357,Bot_06_g3,129.87
+2026-11-20T20:08:07Z,2026-11-20T20:08:32Z,0358,Bot_06_g3,-86.93
+2026-11-20T20:15:45Z,2026-11-20T20:15:51Z,0359,Bot_05,5.57
+2026-11-20T20:15:45Z,2026-11-20T20:16:16Z,0359,Bot_06_g3,-45.19
+2026-11-20T20:18:48Z,2026-11-20T20:21:41Z,0360,Bot_06_g3,107.06
+2026-11-20T20:18:50Z,2026-11-20T20:21:41Z,0360,Bot_01,85.47
+2026-11-20T20:30:56Z,2026-11-20T20:31:03Z,0362,Bot_06_g3,-27.28
+2026-11-20T20:32:53Z,2026-11-20T20:32:56Z,0363,Bot_01,-10.5
+2026-11-20T20:32:46Z,2026-11-20T20:32:57Z,0363,Bot_06_g3,9.44
+2026-11-20T20:30:15Z,2026-11-20T20:33:21Z,0364,Bot_06_g3,-3.7
+2026-11-20T20:33:25Z,2026-11-20T20:33:51Z,0365,Bot_06_g3,-84.83
+2026-11-20T20:33:03Z,2026-11-20T20:35:29Z,0363,Bot_02,52.28
+2026-11-20T20:32:19Z,2026-11-20T20:35:52Z,0366,Bot_06_g3,3.05
+2026-11-20T20:32:26Z,2026-11-20T20:37:29Z,0366,Bot_02,-50.69
+2026-11-20T20:38:26Z,2026-11-20T20:39:04Z,0367,Bot_08,12.04
+2026-11-20T20:40:43Z,2026-11-20T20:40:57Z,0369,Bot_05,8.04
+2026-11-20T20:41:02Z,2026-11-20T20:42:45Z,0364,Bot_08,11.48
+2026-11-20T20:57:55Z,2026-11-20T20:58:28Z,0371,Bot_05,25.3
+2026-11-20T21:02:13Z,2026-11-20T21:03:05Z,0372,Bot_16_g2,26.56
+2026-11-20T20:52:59Z,2026-11-20T21:17:09Z,0373,Bot_02,-50.68
+2026-11-20T20:38:26Z,2026-11-20T21:38:28Z,0364,Bot_16_g2,-14.34
+2026-11-20T21:41:14Z,2026-11-20T21:41:18Z,0375,Bot_05,19.45
+2026-11-20T21:40:52Z,2026-11-20T21:44:40Z,0376,Bot_02,-23.76
+2026-11-20T21:44:25Z,2026-11-20T21:47:24Z,0372,Bot_05,21.58
+2026-11-20T22:01:34Z,2026-11-20T22:01:51Z,0377,Bot_06_g3,6.37
+2026-11-20T21:30:52Z,2026-11-20T22:04:29Z,0372,Bot_02,31.93
+2026-11-20T22:06:32Z,2026-11-20T22:06:35Z,0378,Bot_08,-3.58
+2026-11-20T22:06:32Z,2026-11-20T22:08:23Z,0378,Bot_02,-53.89
+2026-11-20T22:16:20Z,2026-11-20T22:16:24Z,0379,Bot_02,-87.71
+2026-11-20T22:18:06Z,2026-11-20T22:18:18Z,0380,Bot_06_g3,-87.66
+2026-11-20T22:20:39Z,2026-11-20T22:20:42Z,0381,Bot_06_g3,-82.92
+2026-11-20T22:18:30Z,2026-11-20T22:21:36Z,0382,Bot_06_g3,-1.98
+2026-11-20T22:19:41Z,2026-11-20T22:22:46Z,0364,Bot_06_g3,-8.02
+2026-11-20T22:06:30Z,2026-11-20T22:23:20Z,0382,Bot_05,13.71
+2026-11-20T22:27:25Z,2026-11-20T22:27:52Z,0383,Bot_06_g3,-30.02
+2026-11-20T22:27:34Z,2026-11-20T22:28:05Z,0383,Bot_02,-85.98
+2026-11-20T22:41:08Z,2026-11-20T22:42:10Z,0385,Bot_06_g3,-28.44
+2026-11-20T22:39:00Z,2026-11-20T22:42:15Z,0386,Bot_06_g3,-7.32
+2026-11-20T22:45:26Z,2026-11-20T22:54:08Z,0385,Bot_01,9.7
+2026-11-20T22:58:53Z,2026-11-20T22:59:41Z,0389,Bot_06_g3,-23.33
+2026-11-20T23:02:01Z,2026-11-20T23:04:46Z,0390,Bot_06_g3,30.84
+2026-11-20T22:32:01Z,2026-11-20T23:10:04Z,0329,Bot_08,27.97
+2026-11-20T22:50:04Z,2026-11-20T23:10:06Z,0329,Bot_03_g3,38.13
+2026-11-20T22:18:52Z,2026-11-20T23:18:53Z,0364,Bot_03_g3,-25.74
+2026-11-20T23:14:23Z,2026-11-20T23:19:02Z,0391,Bot_07,11.31
+2026-11-20T23:11:08Z,2026-11-20T23:24:27Z,0385,Bot_05,21.39
+2026-11-20T23:25:02Z,2026-11-20T23:29:48Z,0392,Bot_08,-60.54
+2026-11-20T23:13:55Z,2026-11-20T23:29:51Z,0385,Bot_03_g3,30.05
+2026-11-20T23:36:45Z,2026-11-21T00:12:34Z,0385,Bot_15_g2,-70.12
+2026-11-20T23:18:27Z,2026-11-21T00:18:28Z,0382,Bot_03_g3,-9.84
+2026-11-21T00:19:02Z,2026-11-21T00:22:07Z,0393,Bot_16_g2,20.17
+2026-11-21T00:21:00Z,2026-11-21T00:24:02Z,0393,Bot_05,34.95
+2026-11-20T23:35:10Z,2026-11-21T00:35:10Z,0364,Bot_15_g2,-27.88
+2026-11-20T23:35:39Z,2026-11-21T00:35:40Z,0364,Bot_05,-28.52
+2026-11-21T00:34:26Z,2026-11-21T00:37:31Z,0395,Bot_06_g3,-2.31
+2026-11-21T00:45:29Z,2026-11-21T00:46:43Z,0396,Bot_15_g2,15.25
+2026-11-21T00:53:06Z,2026-11-21T00:55:04Z,0396,Bot_03_g3,-60.19
+2026-11-21T00:46:08Z,2026-11-21T00:59:38Z,0364,Bot_05,20.89
+2026-11-21T00:57:04Z,2026-11-21T01:00:54Z,0397,Bot_05,25.79
+2026-11-21T01:00:38Z,2026-11-21T01:01:31Z,0398,Bot_05,16.65
+2026-11-21T01:02:43Z,2026-11-21T01:03:53Z,0397,Bot_10,-25.92
+2026-11-21T01:17:25Z,2026-11-21T01:18:08Z,0399,Bot_15_g2,22.94
+2026-11-21T00:47:53Z,2026-11-21T01:18:32Z,0364,Bot_08,23.86
+2026-11-21T01:13:52Z,2026-11-21T01:18:38Z,0364,Bot_16_g2,21.82
+2026-11-21T01:40:33Z,2026-11-21T01:43:38Z,0400,Bot_15_g2,-65.95
+2026-11-21T01:58:47Z,2026-11-21T01:59:14Z,0401,Bot_05,20.73
+2026-11-21T02:02:11Z,2026-11-21T02:02:15Z,0402,Bot_05,13.25
+2026-11-21T02:19:34Z,2026-11-21T02:21:16Z,0403,Bot_15_g2,-62.64
+2026-11-21T02:21:26Z,2026-11-21T02:21:56Z,0404,Bot_08,20.24
+2026-11-21T02:23:07Z,2026-11-21T02:25:38Z,0405,Bot_05,-67.54
+2026-11-21T02:40:51Z,2026-11-21T02:41:27Z,0406,Bot_05,18.97
+2026-11-21T02:27:09Z,2026-11-21T02:42:46Z,0364,Bot_15_g2,15.11
+2026-11-21T01:51:32Z,2026-11-21T02:51:33Z,0364,Bot_08,11.63
+2026-11-21T02:57:34Z,2026-11-21T02:57:51Z,0407,Bot_10,-1.16
+2026-11-21T02:59:03Z,2026-11-21T03:02:51Z,0408,Bot_05,21.2
+2026-11-21T02:43:32Z,2026-11-21T03:43:33Z,0382,Bot_05,-8.69
+2026-11-21T03:07:13Z,2026-11-21T04:07:15Z,0364,Bot_05,17.53
+2026-11-21T03:37:23Z,2026-11-21T04:10:59Z,0406,Bot_02,-34.95
+2026-11-21T04:07:46Z,2026-11-21T04:11:33Z,0409,Bot_05,-59.84
+2026-11-21T03:21:50Z,2026-11-21T04:21:52Z,0406,Bot_05,-50.02
+2026-11-21T04:15:48Z,2026-11-21T04:25:22Z,0410,Bot_05,21.79
+2026-11-21T04:33:45Z,2026-11-21T04:34:53Z,0411,Bot_03_g3,29.7
+2026-11-21T04:46:10Z,2026-11-21T04:47:17Z,0409,Bot_05,22.76
+2026-11-21T04:45:06Z,2026-11-21T04:48:11Z,0412,Bot_06_g3,-32.26
+2026-11-21T04:48:14Z,2026-11-21T04:48:47Z,0409,Bot_10,-10.59
+2026-11-21T04:06:29Z,2026-11-21T05:06:31Z,0413,Bot_05,-13.11
+2026-11-21T05:08:49Z,2026-11-21T05:09:00Z,0414,Bot_06_g3,-29.47
+2026-11-21T05:12:57Z,2026-11-21T05:16:54Z,0415,Bot_05,21.79
+2026-11-21T05:12:58Z,2026-11-21T05:19:52Z,0415,Bot_02,64.98
+2026-11-21T05:19:40Z,2026-11-21T05:21:20Z,0416,Bot_06_g3,-23.09
+2026-11-21T05:25:40Z,2026-11-21T05:27:02Z,0417,Bot_06_g3,-33.34
+2026-11-21T05:29:43Z,2026-11-21T05:32:04Z,0416,Bot_10,-5.89
+2026-11-21T05:22:42Z,2026-11-21T05:37:44Z,0411,Bot_20,5.83
+2026-11-21T05:45:13Z,2026-11-21T05:45:51Z,0418,Bot_08,20.43
+2026-11-21T05:40:08Z,2026-11-21T05:46:16Z,0418,Bot_05,31.45
+2026-11-21T05:47:17Z,2026-11-21T05:50:51Z,0419,Bot_05,20.52
+2026-11-21T05:48:28Z,2026-11-21T05:53:44Z,0419,Bot_06_g3,-4.37
+2026-11-21T05:52:12Z,2026-11-21T05:53:57Z,0419,Bot_01,-45.87
+2026-11-21T05:55:07Z,2026-11-21T05:59:29Z,0417,Bot_19,-20.62
+2026-11-21T06:05:46Z,2026-11-21T06:06:54Z,0417,Bot_05,20.9
+2026-11-21T05:10:18Z,2026-11-21T06:10:20Z,0411,Bot_05,-10.49
+2026-11-21T06:06:24Z,2026-11-21T06:15:43Z,0417,Bot_01,26.92
+2026-11-21T06:22:56Z,2026-11-21T06:26:02Z,0420,Bot_06_g3,-4.85
+2026-11-21T06:22:57Z,2026-11-21T06:29:28Z,0420,Bot_01,-43.93
+2026-11-21T06:33:56Z,2026-11-21T06:36:53Z,0421,Bot_06_g3,-11.36
+2026-11-21T06:34:21Z,2026-11-21T06:37:15Z,0421,Bot_07,-21.46
+2026-11-21T06:37:46Z,2026-11-21T06:42:53Z,0421,Bot_05,-57.47
+2026-11-21T06:53:25Z,2026-11-21T06:59:43Z,0422,Bot_03_g3,-32.33
+2026-11-21T06:28:58Z,2026-11-21T07:06:05Z,0419,Bot_05,-46.84
+2026-11-21T07:05:53Z,2026-11-21T07:14:15Z,0423,Bot_01,-45.91
+2026-11-21T07:25:50Z,2026-11-21T07:28:27Z,0424,Bot_08,-74.25
+2026-11-21T07:06:01Z,2026-11-21T07:43:54Z,0423,Bot_16_g2,0.19
+2026-11-21T07:44:33Z,2026-11-21T07:48:58Z,0423,Bot_10,-30.56
+2026-11-21T07:43:47Z,2026-11-21T08:06:04Z,0425,Bot_15_g2,-85.33
+2026-11-21T08:03:48Z,2026-11-21T08:08:57Z,0426,Bot_08,-61.64
+2026-11-21T07:24:30Z,2026-11-21T08:24:31Z,0423,Bot_15_g2,-16.13
+2026-11-21T08:00:56Z,2026-11-21T09:00:57Z,0423,Bot_08,-33.39
+2026-11-21T09:07:56Z,2026-11-21T09:14:17Z,0427,Bot_05,-46.35
+2026-11-21T09:25:52Z,2026-11-21T09:28:46Z,0428,Bot_05,-57.68
+2026-11-21T09:46:38Z,2026-11-21T09:48:27Z,0429,Bot_08,26.99
+2026-11-21T09:50:56Z,2026-11-21T09:51:17Z,0429,Bot_10,4.77
+2026-11-21T10:02:54Z,2026-11-21T10:03:19Z,0430,Bot_10,-2.43
+2026-11-21T10:21:57Z,2026-11-21T10:23:34Z,0429,Bot_10,-8.49
+2026-11-21T10:46:54Z,2026-11-21T10:47:18Z,0431,Bot_10,-6.97
+2026-11-21T10:30:53Z,2026-11-21T10:47:30Z,0429,Bot_08,24.19
+2026-11-21T09:43:37Z,2026-11-21T10:54:46Z,0429,Bot_05,77.33
+2026-11-21T11:17:28Z,2026-11-21T11:18:01Z,0432,Bot_10,-21.01
+2026-11-21T11:38:25Z,2026-11-21T11:44:09Z,0433,Bot_10,9.34
+2026-11-21T11:51:29Z,2026-11-21T11:51:47Z,0434,Bot_08,24.86
+2026-11-21T12:09:53Z,2026-11-21T12:12:00Z,0433,Bot_10,-6.78
+2026-11-21T12:28:00Z,2026-11-21T12:28:59Z,0435,Bot_10,-17.84
+2026-11-21T12:03:32Z,2026-11-21T12:31:11Z,0433,Bot_05,-39.61
+2026-11-21T12:35:47Z,2026-11-21T12:42:13Z,0436,Bot_16_g2,-70.58
+2026-11-21T12:40:31Z,2026-11-21T12:46:28Z,0437,Bot_08,-61.44
+2026-11-21T12:40:18Z,2026-11-21T12:46:51Z,0437,Bot_16_g2,-71.49
+2026-11-21T12:43:07Z,2026-11-21T12:49:14Z,0438,Bot_05,120.16
+2026-11-21T13:09:59Z,2026-11-21T13:10:07Z,0439,Bot_10,-20.72
+2026-11-21T13:05:20Z,2026-11-21T13:10:39Z,0440,Bot_05,-53.17
+2026-11-21T13:17:06Z,2026-11-21T13:17:27Z,0441,Bot_03_g3,16.65
+2026-11-21T13:17:09Z,2026-11-21T13:20:13Z,0442,Bot_01,7.25
+2026-11-21T13:14:03Z,2026-11-21T13:20:13Z,0442,Bot_16_g2,59.2
+2026-11-21T13:08:11Z,2026-11-21T13:22:15Z,0439,Bot_16_g2,-60.36
+2026-11-21T13:17:31Z,2026-11-21T13:22:15Z,0439,Bot_04,-64.85
+2026-11-21T13:18:59Z,2026-11-21T13:23:39Z,0443,Bot_06_g3,173.42
+2026-11-21T13:18:59Z,2026-11-21T13:23:39Z,0443,Bot_02,173.42
+2026-11-21T13:13:45Z,2026-11-21T13:25:35Z,0444,Bot_05,-45.88
+2026-11-21T13:27:16Z,2026-11-21T13:31:16Z,0445,Bot_01,104.16
+2026-11-21T13:27:13Z,2026-11-21T13:31:16Z,0445,Bot_06_g3,115.57
+2026-11-21T13:33:51Z,2026-11-21T13:37:59Z,0447,Bot_02,84.73
+2026-11-21T13:33:24Z,2026-11-21T13:38:02Z,0447,Bot_06_g3,86.36
+2026-11-21T13:35:20Z,2026-11-21T13:38:09Z,0446,Bot_02,-33.94
+2026-11-21T13:16:08Z,2026-11-21T13:38:20Z,0444,Bot_08,-60.57
+2026-11-21T13:44:32Z,2026-11-21T13:46:26Z,0448,Bot_06_g3,-87.73
+2026-11-21T13:46:36Z,2026-11-21T13:49:42Z,0449,Bot_01,-55.06
+2026-11-21T13:47:57Z,2026-11-21T13:51:48Z,0450,Bot_01,106.77
+2026-11-21T13:47:37Z,2026-11-21T13:51:48Z,0450,Bot_03_g3,95.46
+2026-11-21T13:51:57Z,2026-11-21T13:52:04Z,0451,Bot_06_g3,16.49
+2026-11-21T13:43:52Z,2026-11-21T13:53:23Z,0452,Bot_01,-65.38
+2026-11-21T13:42:49Z,2026-11-21T13:53:23Z,0452,Bot_05,-64.33
+2026-11-21T13:54:40Z,2026-11-21T13:54:46Z,0453,Bot_02,-89.57
+2026-11-21T13:54:37Z,2026-11-21T13:54:46Z,0453,Bot_03_g3,-88.22
+2026-11-21T13:55:47Z,2026-11-21T13:59:07Z,0454,Bot_06_g3,99.72
+2026-11-21T13:56:47Z,2026-11-21T14:01:32Z,0455,Bot_06_g3,2.42
+2026-11-21T13:56:51Z,2026-11-21T14:09:21Z,0455,Bot_16_g2,128.57
+2026-11-21T14:11:02Z,2026-11-21T14:12:19Z,0457,Bot_06_g3,1.61
+2026-11-21T14:09:58Z,2026-11-21T14:12:52Z,0456,Bot_03_g3,24.82
+2026-11-21T14:09:57Z,2026-11-21T14:12:52Z,0456,Bot_01,24.82
+2026-11-21T14:11:26Z,2026-11-21T14:13:27Z,0457,Bot_01,-46.09
+2026-11-21T14:14:00Z,2026-11-21T14:14:07Z,0458,Bot_10,-8.76
+2026-11-21T14:12:32Z,2026-11-21T14:17:46Z,0458,Bot_01,21.72
+2026-11-21T14:27:05Z,2026-11-21T14:27:15Z,0462,Bot_02,-87.76
+2026-11-21T14:26:42Z,2026-11-21T14:28:42Z,0463,Bot_06_g3,-3.46
+2026-11-21T14:26:47Z,2026-11-21T14:30:12Z,0463,Bot_16_g2,-75.87
+2026-11-21T14:28:48Z,2026-11-21T14:31:30Z,0464,Bot_01,116.7
+2026-11-21T14:28:44Z,2026-11-21T14:31:30Z,0464,Bot_06_g3,126.6
+2026-11-21T14:39:09Z,2026-11-21T14:39:45Z,0465,Bot_06_g3,28.83
+2026-11-21T14:39:10Z,2026-11-21T14:39:45Z,0465,Bot_02,24.24
+2026-11-21T14:50:31Z,2026-11-21T14:50:48Z,0467,Bot_06_g3,3.64
+2026-11-21T14:55:14Z,2026-11-21T14:55:21Z,0468,Bot_02,-89.12
+2026-11-21T14:54:25Z,2026-11-21T14:57:08Z,0470,Bot_06_g3,80.96
+2026-11-21T14:56:59Z,2026-11-21T15:04:28Z,0469,Bot_03_g3,79.11
+2026-11-21T14:43:07Z,2026-11-21T15:10:56Z,0471,Bot_08,18.18
+2026-11-21T15:10:38Z,2026-11-21T15:14:33Z,0472,Bot_03_g3,112.86
+2026-11-21T15:14:45Z,2026-11-21T15:15:06Z,0473,Bot_03_g3,17.29
+2026-11-21T15:15:06Z,2026-11-21T15:17:51Z,0473,Bot_02,49.74
+2026-11-21T15:26:57Z,2026-11-21T15:27:03Z,0474,Bot_08,32.93
+2026-11-21T15:28:09Z,2026-11-21T15:28:14Z,0475,Bot_01,-82.26
+2026-11-21T15:27:00Z,2026-11-21T15:30:25Z,0474,Bot_16_g2,9.67
+2026-11-21T15:31:02Z,2026-11-21T15:33:27Z,0476,Bot_16_g2,-4.6
+2026-11-21T14:35:22Z,2026-11-21T15:34:45Z,0463,Bot_08,20.68
+2026-11-21T15:31:09Z,2026-11-21T15:36:48Z,0477,Bot_06_g3,-7.23
+2026-11-21T15:31:27Z,2026-11-21T15:39:29Z,0477,Bot_04,-17.04
+2026-11-21T15:40:11Z,2026-11-21T15:42:55Z,0479,Bot_03_g3,120.56
+2026-11-21T15:10:03Z,2026-11-21T15:47:28Z,0463,Bot_16_g2,-15.2
+2026-11-21T15:44:05Z,2026-11-21T15:49:27Z,0480,Bot_16_g2,168.96
+2026-11-21T15:49:58Z,2026-11-21T15:53:41Z,0481,Bot_02,-49.28
+2026-11-21T15:49:58Z,2026-11-21T15:53:41Z,0481,Bot_03_g3,-47.34
+2026-11-21T15:51:21Z,2026-11-21T15:57:46Z,0482,Bot_03_g3,81.28
+2026-11-21T15:59:10Z,2026-11-21T15:59:31Z,0483,Bot_08,-85.03
+2026-11-21T15:59:11Z,2026-11-21T15:59:31Z,0483,Bot_02,-85.03
+2026-11-21T15:59:42Z,2026-11-21T16:00:12Z,0484,Bot_03_g3,-86.66
+2026-11-21T15:59:49Z,2026-11-21T16:00:12Z,0484,Bot_02,-87.79
+2026-11-21T15:55:53Z,2026-11-21T16:03:31Z,0485,Bot_16_g2,-11.18
+2026-11-21T16:02:17Z,2026-11-21T16:04:33Z,0486,Bot_03_g3,63.95
+2026-11-21T16:02:09Z,2026-11-21T16:04:34Z,0486,Bot_01,63.43
+2026-11-21T16:09:48Z,2026-11-21T16:09:50Z,0487,Bot_03_g3,-87.27
+2026-11-21T16:11:13Z,2026-11-21T16:13:29Z,0490,Bot_01,-88.59
+2026-11-21T16:11:07Z,2026-11-21T16:13:29Z,0490,Bot_03_g3,-87.54
+2026-11-21T16:08:34Z,2026-11-21T16:13:44Z,0491,Bot_16_g2,133.72
+2026-11-21T16:08:39Z,2026-11-21T16:13:44Z,0491,Bot_01,131.69
+2026-11-21T16:12:16Z,2026-11-21T16:13:58Z,0489,Bot_03_g3,-84.54
+2026-11-21T16:09:55Z,2026-11-21T16:14:35Z,0492,Bot_03_g3,-87.99
+2026-11-21T16:14:17Z,2026-11-21T16:14:35Z,0492,Bot_16_g2,-89.09
+2026-11-21T16:05:58Z,2026-11-21T16:43:23Z,0493,Bot_16_g2,-36.93
+2026-11-21T16:22:25Z,2026-11-21T16:53:15Z,0494,Bot_16_g2,75.85
+2026-11-21T16:34:17Z,2026-11-21T17:11:41Z,0477,Bot_16_g2,-57.01
+2026-11-22T00:02:20Z,2026-11-22T00:03:34Z,0496,Bot_20,63.34
+2026-11-22T00:00:20Z,2026-11-22T00:03:52Z,0497,Bot_01,35.37
+2026-11-22T00:02:50Z,2026-11-22T00:05:18Z,0496,Bot_16_g2,48.68
+2026-11-22T00:11:46Z,2026-11-22T00:13:11Z,0498,Bot_01,-49.3
+2026-11-22T00:11:39Z,2026-11-22T00:13:48Z,0498,Bot_16_g2,-70.68
+2026-11-22T00:03:52Z,2026-11-22T00:14:56Z,0499,Bot_16_g2,133.13
+2026-11-22T00:03:46Z,2026-11-22T00:14:56Z,0499,Bot_04,119.01
+2026-11-22T00:26:59Z,2026-11-22T00:28:00Z,0500,Bot_10,0.26
+2026-11-22T00:29:13Z,2026-11-22T00:36:29Z,0501,Bot_15_g2,-66.02
+2026-11-22T01:07:07Z,2026-11-22T01:10:46Z,0502,Bot_16_g2,-1.79
+2026-11-22T01:09:44Z,2026-11-22T01:12:19Z,0503,Bot_16_g2,-73.22
+2026-11-22T01:17:56Z,2026-11-22T01:21:10Z,0504,Bot_16_g2,-70.57
+2026-11-22T01:26:09Z,2026-11-22T01:29:03Z,0505,Bot_16_g2,286.0
+2026-11-22T01:11:52Z,2026-11-22T01:29:22Z,0506,Bot_08,-71.63
+2026-11-22T01:11:38Z,2026-11-22T01:29:22Z,0506,Bot_16_g2,-67.47
+2026-11-22T01:14:43Z,2026-11-22T01:35:25Z,0507,Bot_05,-87.58
+2026-11-22T01:14:06Z,2026-11-22T01:35:25Z,0507,Bot_15_g2,-87.62
+2026-11-22T01:36:34Z,2026-11-22T01:38:09Z,0508,Bot_16_g2,-69.04
+2026-11-22T01:20:32Z,2026-11-22T01:45:27Z,0509,Bot_15_g2,48.61
+2026-11-22T01:20:38Z,2026-11-22T01:45:27Z,0509,Bot_16_g2,49.21
+2026-11-22T01:43:02Z,2026-11-22T01:47:13Z,0510,Bot_16_g2,16.81
+2026-11-22T01:48:38Z,2026-11-22T01:54:20Z,0511,Bot_08,-81.05
+2026-11-22T01:47:51Z,2026-11-22T01:54:20Z,0511,Bot_16_g2,-81.39
+2026-11-22T01:51:29Z,2026-11-22T01:54:21Z,0512,Bot_16_g2,-72.84
+2026-11-22T02:00:08Z,2026-11-22T02:01:11Z,0513,Bot_05,-47.23
+2026-11-22T01:45:03Z,2026-11-22T02:22:10Z,0514,Bot_05,-28.04
+2026-11-22T01:51:20Z,2026-11-22T02:28:45Z,0514,Bot_16_g2,-34.41
+2026-11-22T02:44:39Z,2026-11-22T02:47:57Z,0516,Bot_16_g2,73.18
+2026-11-22T02:12:27Z,2026-11-22T02:48:39Z,0517,Bot_15_g2,39.95
+2026-11-22T02:26:04Z,2026-11-22T02:48:39Z,0517,Bot_16_g2,42.0
+2026-11-22T02:49:52Z,2026-11-22T02:57:07Z,0518,Bot_16_g2,20.11
+2026-11-22T03:01:38Z,2026-11-22T03:06:47Z,0519,Bot_16_g2,127.55
+2026-11-22T02:54:15Z,2026-11-22T03:10:04Z,0520,Bot_16_g2,-70.1
+2026-11-22T03:10:37Z,2026-11-22T03:15:13Z,0521,Bot_16_g2,30.64
+2026-11-22T03:11:00Z,2026-11-22T03:15:15Z,0521,Bot_01,21.04
+2026-11-22T03:00:19Z,2026-11-22T03:37:44Z,0522,Bot_16_g2,-17.43
+2026-11-22T03:42:46Z,2026-11-22T03:46:50Z,0523,Bot_16_g2,46.07
+2026-11-22T03:46:08Z,2026-11-22T03:51:08Z,0522,Bot_20,47.59
+2026-11-22T03:00:43Z,2026-11-22T03:53:07Z,0522,Bot_15_g2,38.38
+2026-11-22T03:58:19Z,2026-11-22T04:08:41Z,0524,Bot_16_g2,111.18
+2026-11-22T03:58:51Z,2026-11-22T04:08:41Z,0524,Bot_06_g3,87.62
+2026-11-22T04:00:42Z,2026-11-22T04:10:23Z,0525,Bot_01,-47.47
+2026-11-22T04:04:16Z,2026-11-22T04:11:22Z,0526,Bot_01,-46.64
+2026-11-22T04:05:13Z,2026-11-22T04:11:24Z,0526,Bot_03_g3,-53.94
+2026-11-22T04:10:48Z,2026-11-22T04:14:28Z,0527,Bot_01,-52.65
+2026-11-22T04:31:10Z,2026-11-22T04:37:58Z,0528,Bot_16_g2,64.25
+2026-11-22T04:31:17Z,2026-11-22T04:37:59Z,0528,Bot_15_g2,65.39
+2026-11-22T04:00:41Z,2026-11-22T04:38:06Z,0525,Bot_16_g2,-16.59
+2026-11-22T04:41:26Z,2026-11-22T04:46:11Z,0527,Bot_06_g3,-3.68
+2026-11-22T04:43:57Z,2026-11-22T04:47:07Z,0529,Bot_06_g3,-11.5
+2026-11-22T04:41:26Z,2026-11-22T04:47:44Z,0527,Bot_03_g3,-7.5
+2026-11-22T04:10:47Z,2026-11-22T04:48:13Z,0527,Bot_16_g2,0.7
+2026-11-22T04:38:30Z,2026-11-22T04:49:55Z,0530,Bot_16_g2,37.59
+2026-11-22T04:38:30Z,2026-11-22T04:49:56Z,0530,Bot_05,37.69
+2026-11-22T05:04:40Z,2026-11-22T05:06:10Z,0527,Bot_10,0.76
+2026-11-22T04:31:19Z,2026-11-22T05:08:26Z,0525,Bot_05,-37.13
+2026-11-22T04:44:17Z,2026-11-22T05:14:42Z,0525,Bot_01,1.18
+2026-11-22T05:14:44Z,2026-11-22T05:18:36Z,0525,Bot_06_g3,-34.23
+2026-11-22T04:43:58Z,2026-11-22T05:28:29Z,0529,Bot_16_g2,161.49
+2026-11-22T05:00:38Z,2026-11-22T05:28:29Z,0529,Bot_15_g2,157.24
+2026-11-22T05:13:28Z,2026-11-22T05:50:52Z,0525,Bot_16_g2,-17.58
+2026-11-22T06:01:42Z,2026-11-22T06:03:19Z,0525,Bot_10,-22.21
+2026-11-22T05:50:02Z,2026-11-22T06:03:23Z,0531,Bot_16_g2,-71.27
+2026-11-22T06:14:22Z,2026-11-22T06:16:18Z,0532,Bot_01,-53.26
+2026-11-22T06:15:07Z,2026-11-22T06:19:39Z,0532,Bot_16_g2,-71.57
+2026-11-22T05:52:22Z,2026-11-22T06:44:07Z,0525,Bot_16_g2,57.94
+2026-11-22T06:45:58Z,2026-11-22T07:13:48Z,0533,Bot_15_g2,-60.93
+2026-11-22T07:05:22Z,2026-11-22T07:15:04Z,0534,Bot_05,36.75
+2026-11-22T07:22:03Z,2026-11-22T07:30:42Z,0535,Bot_05,-15.65
+2026-11-22T07:51:35Z,2026-11-22T07:58:09Z,0536,Bot_05,-58.45
+2026-11-22T08:37:11Z,2026-11-22T08:51:11Z,0538,Bot_15_g2,36.14
+2026-11-22T08:54:02Z,2026-11-22T09:29:44Z,0539,Bot_15_g2,-70.36
+2026-11-22T09:08:08Z,2026-11-22T09:54:02Z,0540,Bot_15_g2,-9.04
+2026-11-22T10:55:28Z,2026-11-22T10:55:31Z,0542,Bot_15_g2,-87.92
+2026-11-22T10:13:19Z,2026-11-22T10:59:14Z,0543,Bot_15_g2,-51.95
+2026-11-22T11:31:23Z,2026-11-22T11:38:24Z,0544,Bot_20,-0.73
+2026-11-22T11:01:28Z,2026-11-22T11:38:52Z,0545,Bot_16_g2,-31.08
+2026-11-22T11:52:47Z,2026-11-22T12:00:52Z,0546,Bot_16_g2,76.71
+2026-11-22T12:00:04Z,2026-11-22T12:37:28Z,0545,Bot_16_g2,-5.64
+2026-11-22T15:36:41Z,2026-11-22T15:39:51Z,0547,Bot_16_g2,61.12
+2026-11-22T14:55:35Z,2026-11-22T15:41:30Z,0548,Bot_15_g2,-14.18
+2026-11-22T15:45:26Z,2026-11-22T15:51:46Z,0549,Bot_16_g2,-73.83
+2026-11-22T15:54:56Z,2026-11-22T15:56:16Z,0550,Bot_16_g2,-71.36
+2026-11-22T16:04:11Z,2026-11-22T16:09:09Z,0551,Bot_16_g2,-72.71
+2026-11-22T15:41:23Z,2026-11-22T16:18:47Z,0552,Bot_16_g2,-49.15
+2026-11-22T16:18:29Z,2026-11-22T16:22:54Z,0553,Bot_16_g2,0.19
+2026-11-22T16:18:19Z,2026-11-22T16:23:40Z,0554,Bot_15_g2,46.62
+2026-11-22T16:10:08Z,2026-11-22T16:23:40Z,0554,Bot_16_g2,57.1
+2026-11-22T16:28:52Z,2026-11-22T16:31:34Z,0555,Bot_16_g2,-75.61
+2026-11-22T16:36:20Z,2026-11-22T16:42:16Z,0557,Bot_16_g2,-70.4
+2026-11-22T16:40:48Z,2026-11-22T16:53:47Z,0558,Bot_15_g2,98.16
+2026-11-22T16:55:05Z,2026-11-22T16:55:14Z,0559,Bot_16_g2,-87.43
+2026-11-22T16:28:22Z,2026-11-22T17:05:47Z,0556,Bot_16_g2,-35.26
+2026-11-22T17:07:30Z,2026-11-22T17:08:23Z,0560,Bot_16_g2,-89.65
+2026-11-22T16:40:33Z,2026-11-22T17:17:58Z,0561,Bot_16_g2,-48.5
+2026-11-22T17:15:48Z,2026-11-22T17:18:48Z,0562,Bot_20,-19.75
+2026-11-22T16:56:54Z,2026-11-22T17:32:28Z,0563,Bot_16_g2,52.4
+2026-11-22T16:56:29Z,2026-11-22T17:32:28Z,0563,Bot_15_g2,53.7
+2026-11-22T17:38:27Z,2026-11-22T17:38:53Z,0562,Bot_11,-4.37
+2026-11-22T18:00:09Z,2026-11-22T18:45:49Z,0564,Bot_15_g2,-71.55
+2026-11-22T23:00:20Z,2026-11-22T23:09:14Z,0565,Bot_16_g2,36.23
+2026-11-22T23:00:44Z,2026-11-22T23:09:15Z,0565,Bot_01,26.85
+2026-11-22T23:15:57Z,2026-11-22T23:20:42Z,0566,Bot_10_g4,-8.06
+2026-11-22T23:13:38Z,2026-11-22T23:24:14Z,0562,Bot_03_g4,-6.13
+2026-11-22T23:33:45Z,2026-11-22T23:34:46Z,0568,Bot_01,-43.62
+2026-11-22T23:38:40Z,2026-11-22T23:41:19Z,0569,Bot_01,152.9
+2026-11-22T23:36:57Z,2026-11-22T23:41:31Z,0568,Bot_05,-57.11
+2026-11-22T23:37:46Z,2026-11-22T23:42:48Z,0570,Bot_02,-20.1
+2026-11-22T23:05:45Z,2026-11-22T23:43:11Z,0562,Bot_16_g2,-9.73
+2026-11-22T23:41:30Z,2026-11-22T23:43:12Z,0571,Bot_06_g3,-47.63
+2026-11-22T23:41:10Z,2026-11-22T23:43:30Z,0571,Bot_03_g4,-60.87
+2026-11-22T23:21:17Z,2026-11-22T23:58:42Z,0570,Bot_16_g2,-42.58
+2026-11-22T23:57:30Z,2026-11-23T00:00:22Z,0572,Bot_05,404.18
+2026-11-22T23:57:37Z,2026-11-23T00:00:22Z,0572,Bot_08,421.55
+2026-11-22T23:25:34Z,2026-11-23T00:02:59Z,0573,Bot_16_g2,-7.72
+2026-11-22T23:24:35Z,2026-11-23T00:10:30Z,0573,Bot_15_g2,-33.72
+2026-11-23T00:02:33Z,2026-11-23T00:11:11Z,0574,Bot_16_g2,-70.55
+2026-11-22T23:42:01Z,2026-11-23T00:27:56Z,0566,Bot_15_g2,12.92
+2026-11-23T00:31:20Z,2026-11-23T00:33:55Z,0575,Bot_08,-64.77
+2026-11-23T00:31:43Z,2026-11-23T00:37:46Z,0571,Bot_06_g3,-3.02
+2026-11-23T00:19:41Z,2026-11-23T00:57:05Z,0571,Bot_16_g2,-57.21
+2026-11-23T01:05:55Z,2026-11-23T01:08:11Z,0576,Bot_16_g2,-78.53
+2026-11-23T01:06:09Z,2026-11-23T01:08:11Z,0576,Bot_05,-78.95
+2026-11-23T00:23:42Z,2026-11-23T01:09:36Z,0574,Bot_15_g2,-35.0
+2026-11-23T00:26:14Z,2026-11-23T01:15:02Z,0562,Bot_16_g2,58.53
+2026-11-23T01:13:30Z,2026-11-23T01:15:03Z,0577,Bot_05,-60.12
+2026-11-23T01:11:04Z,2026-11-23T01:15:49Z,0578,Bot_16_g2,-75.19
+2026-11-23T00:24:21Z,2026-11-23T01:24:24Z,0574,Bot_08,-34.29
+2026-11-23T00:41:17Z,2026-11-23T01:27:12Z,0579,Bot_15_g2,-43.2
+2026-11-23T01:35:16Z,2026-11-23T01:40:01Z,0580,Bot_06_g3,-5.21
+2026-11-23T01:26:27Z,2026-11-23T01:40:07Z,0581,Bot_16_g2,102.05
+2026-11-23T01:33:39Z,2026-11-23T01:40:07Z,0581,Bot_08,110.29
+2026-11-23T00:42:33Z,2026-11-23T01:42:35Z,0579,Bot_08,-45.04
+2026-11-23T01:51:13Z,2026-11-23T01:58:24Z,0582,Bot_05,-63.27
+2026-11-23T01:54:04Z,2026-11-23T01:58:24Z,0582,Bot_16_g2,-51.15
+2026-11-23T00:46:43Z,2026-11-23T01:58:55Z,0580,Bot_16_g2,-3.4
+2026-11-23T01:58:06Z,2026-11-23T01:59:52Z,0583,Bot_06_g3,-23.08
+2026-11-23T01:58:12Z,2026-11-23T02:01:28Z,0583,Bot_05,-57.88
+2026-11-23T02:10:18Z,2026-11-23T02:15:37Z,0585,Bot_01,55.41
+2026-11-23T02:12:57Z,2026-11-23T02:15:37Z,0585,Bot_10_g4,55.69
+2026-11-23T01:44:23Z,2026-11-23T02:21:47Z,0586,Bot_16_g2,-14.27
+2026-11-23T02:25:47Z,2026-11-23T02:26:26Z,0588,Bot_15_g2,-87.76
+2026-11-23T02:23:15Z,2026-11-23T02:27:18Z,0587,Bot_04,-23.14
+2026-11-23T01:44:26Z,2026-11-23T02:30:20Z,0586,Bot_15_g2,-14.47
+2026-11-23T02:27:08Z,2026-11-23T02:38:45Z,0589,Bot_08,-70.91
+2026-11-23T02:26:53Z,2026-11-23T02:38:57Z,0589,Bot_16_g2,-70.78
+2026-11-23T02:49:39Z,2026-11-23T02:53:43Z,0590,Bot_06_g3,33.09
+2026-11-23T02:39:02Z,2026-11-23T02:53:43Z,0590,Bot_16_g2,23.84
+2026-11-23T02:56:00Z,2026-11-23T03:03:19Z,0591,Bot_16_g2,8.81
+2026-11-23T02:57:03Z,2026-11-23T03:03:19Z,0591,Bot_01,-0.94
+2026-11-23T03:02:32Z,2026-11-23T03:03:57Z,0592,Bot_06_g3,-25.08
+2026-11-23T03:02:32Z,2026-11-23T03:04:55Z,0592,Bot_03_g4,-61.76
+2026-11-23T02:42:35Z,2026-11-23T03:06:20Z,0593,Bot_16_g2,-70.62
+2026-11-23T02:38:37Z,2026-11-23T03:08:06Z,0594,Bot_08,8.07
+2026-11-23T02:27:45Z,2026-11-23T03:08:07Z,0594,Bot_16_g2,39.32
+2026-11-23T03:06:48Z,2026-11-23T03:10:51Z,0595,Bot_10_g4,996.26
+2026-11-23T03:08:08Z,2026-11-23T03:10:51Z,0595,Bot_01,794.99
+2026-11-23T03:08:08Z,2026-11-23T03:10:53Z,0595,Bot_06_g3,928.15
+2026-11-23T03:08:08Z,2026-11-23T03:12:53Z,0596,Bot_06_g3,-41.55
+2026-11-23T03:15:24Z,2026-11-23T03:22:41Z,0593,Bot_16_g2,31.89
+2026-11-23T02:44:50Z,2026-11-23T03:22:42Z,0593,Bot_08,43.63
+2026-11-23T03:26:41Z,2026-11-23T03:30:03Z,0597,Bot_06_g3,-18.25
+2026-11-23T03:32:48Z,2026-11-23T03:35:36Z,0598,Bot_01,-31.54
+2026-11-23T03:32:10Z,2026-11-23T03:35:36Z,0598,Bot_06_g3,-22.87
+2026-11-23T03:26:41Z,2026-11-23T03:37:28Z,0597,Bot_01,-47.49
+2026-11-23T03:39:30Z,2026-11-23T03:42:49Z,0599,Bot_01,30.49
+2026-11-23T03:39:26Z,2026-11-23T03:42:49Z,0599,Bot_16_g2,42.08
+2026-11-23T03:46:39Z,2026-11-23T03:51:24Z,0601,Bot_06_g3,-7.39
+2026-11-23T03:51:12Z,2026-11-23T03:53:46Z,0600,Bot_06_g3,-19.01
+2026-11-23T03:51:05Z,2026-11-23T03:57:28Z,0600,Bot_01,-0.86
+2026-11-23T03:47:19Z,2026-11-23T04:18:13Z,0601,Bot_08,84.43
+2026-11-23T04:17:34Z,2026-11-23T04:22:19Z,0602,Bot_06_g3,-33.89
+2026-11-23T04:19:08Z,2026-11-23T04:27:20Z,0603,Bot_01,75.43
+2026-11-23T04:18:54Z,2026-11-23T04:27:20Z,0603,Bot_16_g2,87.24
+2026-11-23T04:29:40Z,2026-11-23T04:32:07Z,0604,Bot_01,-44.18
+2026-11-23T04:28:54Z,2026-11-23T04:35:49Z,0604,Bot_16_g2,-72.8
+2026-11-23T04:36:36Z,2026-11-23T04:41:38Z,0605,Bot_02,20.95
+2026-11-23T04:44:19Z,2026-11-23T04:48:59Z,0605,Bot_07,2.71
+2026-11-23T04:38:16Z,2026-11-23T04:59:31Z,0605,Bot_16_g2,87.79
+2026-11-23T05:00:40Z,2026-11-23T05:00:43Z,0606,Bot_16_g2,-5.33
+2026-11-23T05:00:39Z,2026-11-23T05:00:43Z,0606,Bot_06_g3,-5.64
+2026-11-23T05:02:24Z,2026-11-23T05:05:00Z,0607,Bot_02,76.44
+2026-11-23T05:10:42Z,2026-11-23T05:21:20Z,0608,Bot_03_g4,11.58
+2026-11-23T05:10:41Z,2026-11-23T05:25:58Z,0608,Bot_16_g2,-70.03
+2026-11-23T05:33:12Z,2026-11-23T05:35:45Z,0609,Bot_01,55.24
+2026-11-23T05:33:07Z,2026-11-23T05:35:45Z,0609,Bot_06_g3,52.93
+2026-11-23T05:42:23Z,2026-11-23T05:49:07Z,0610,Bot_01,27.85
+2026-11-23T05:51:45Z,2026-11-23T05:53:18Z,0611,Bot_06_g3,-23.98
+2026-11-23T05:51:46Z,2026-11-23T05:55:23Z,0611,Bot_01,-48.69
+2026-11-23T05:54:59Z,2026-11-23T05:55:32Z,0612,Bot_06_g3,-30.44
+2026-11-23T05:55:00Z,2026-11-23T05:57:29Z,0612,Bot_01,-45.2
+2026-11-23T05:55:00Z,2026-11-23T05:57:37Z,0612,Bot_03_g4,-61.52
+2026-11-23T05:57:44Z,2026-11-23T05:58:51Z,0613,Bot_06_g3,-23.59
+2026-11-23T05:57:44Z,2026-11-23T05:59:13Z,0613,Bot_01,-48.06
+2026-11-23T06:00:13Z,2026-11-23T06:01:25Z,0613,Bot_16_g2,-72.83
+2026-11-23T05:51:36Z,2026-11-23T06:02:13Z,0614,Bot_03_g4,-32.23
+2026-11-23T06:04:46Z,2026-11-23T06:06:32Z,0615,Bot_06_g3,-21.94
+2026-11-23T06:04:47Z,2026-11-23T06:09:21Z,0615,Bot_03_g4,-69.49
+2026-11-23T06:04:46Z,2026-11-23T06:09:22Z,0615,Bot_10_g4,-69.12
+2026-11-23T06:08:30Z,2026-11-23T06:09:46Z,0616,Bot_01,-48.6
+2026-11-23T06:08:32Z,2026-11-23T06:10:13Z,0616,Bot_16_g2,-76.07
+2026-11-23T06:06:56Z,2026-11-23T06:10:54Z,0617,Bot_16_g2,178.73
+2026-11-23T06:06:55Z,2026-11-23T06:10:56Z,0617,Bot_06_g3,184.77
+2026-11-23T06:07:35Z,2026-11-23T06:12:37Z,0618,Bot_02,-7.46
+2026-11-23T06:13:57Z,2026-11-23T06:17:30Z,0620,Bot_16_g2,78.87
+2026-11-23T06:14:07Z,2026-11-23T06:17:30Z,0620,Bot_01,75.4
+2026-11-23T06:14:49Z,2026-11-23T06:17:31Z,0619,Bot_01,-52.44
+2026-11-23T05:51:09Z,2026-11-23T06:28:34Z,0614,Bot_16_g2,-55.15
+2026-11-23T06:44:37Z,2026-11-23T06:49:21Z,0621,Bot_08,-66.56
+2026-11-23T06:44:37Z,2026-11-23T06:49:21Z,0621,Bot_16_g2,-69.2
+2026-11-23T06:54:28Z,2026-11-23T06:58:15Z,0622,Bot_06_g3,-2.63
+2026-11-23T06:55:31Z,2026-11-23T07:00:34Z,0623,Bot_02,26.88
+2026-11-23T06:52:26Z,2026-11-23T07:00:42Z,0624,Bot_06_g3,92.08
+2026-11-23T06:58:15Z,2026-11-23T07:03:00Z,0625,Bot_10_g4,-6.36
+2026-11-23T06:57:47Z,2026-11-23T07:06:15Z,0625,Bot_16_g2,-22.86
+2026-11-23T07:07:10Z,2026-11-23T07:10:12Z,0626,Bot_01,5.85
+2026-11-23T06:54:29Z,2026-11-23T07:12:37Z,0622,Bot_16_g2,-11.94
+2026-11-23T06:58:39Z,2026-11-23T07:12:49Z,0622,Bot_01,-44.12
+2026-11-23T07:17:02Z,2026-11-23T07:20:38Z,0627,Bot_06_g3,-23.34
+2026-11-23T07:19:27Z,2026-11-23T07:20:39Z,0627,Bot_07,-26.97
+2026-11-23T07:23:40Z,2026-11-23T07:26:11Z,0627,Bot_20,-5.22
+2026-11-23T07:27:02Z,2026-11-23T07:29:14Z,0628,Bot_06_g3,-10.6
+2026-11-23T07:27:20Z,2026-11-23T07:32:47Z,0628,Bot_01,24.58
+2026-11-23T07:36:07Z,2026-11-23T07:41:10Z,0629,Bot_02,11.37
+2026-11-23T07:39:52Z,2026-11-23T07:42:24Z,0630,Bot_06_g3,-21.67
+2026-11-23T07:39:58Z,2026-11-23T07:43:49Z,0630,Bot_01,-44.09
+2026-11-23T07:49:05Z,2026-11-23T07:53:11Z,0631,Bot_06_g3,63.58
+2026-11-23T07:49:20Z,2026-11-23T07:53:11Z,0631,Bot_01,41.58
+2026-11-23T07:51:19Z,2026-11-23T07:55:28Z,0632,Bot_06_g3,-25.49
+2026-11-23T07:53:33Z,2026-11-23T07:57:44Z,0632,Bot_01,-43.58
+2026-11-23T08:19:46Z,2026-11-23T08:24:22Z,0561,Bot_20,-16.24
+2026-11-23T08:34:38Z,2026-11-23T08:37:40Z,0633,Bot_06_g3,8.64
+2026-11-23T08:34:41Z,2026-11-23T08:37:42Z,0633,Bot_01,-0.73
+2026-11-23T09:01:49Z,2026-11-23T09:03:28Z,0634,Bot_06_g3,-29.2
+2026-11-23T09:05:18Z,2026-11-23T09:09:24Z,0634,Bot_01,-43.49
+2026-11-23T09:16:08Z,2026-11-23T09:17:39Z,0635,Bot_01,-50.3
+2026-11-23T09:16:08Z,2026-11-23T09:17:53Z,0635,Bot_06_g3,-52.41
+2026-11-23T09:16:08Z,2026-11-23T09:18:06Z,0635,Bot_02,-57.46
+2026-11-23T09:16:54Z,2026-11-23T09:21:41Z,0636,Bot_06_g3,-2.14
+2026-11-23T09:18:17Z,2026-11-23T09:24:00Z,0635,Bot_16_g5,-67.19
+2026-11-23T09:26:02Z,2026-11-23T09:31:04Z,0637,Bot_02,25.38
+2026-11-23T09:20:37Z,2026-11-23T09:34:22Z,0636,Bot_01,-44.82
+2026-11-23T09:35:02Z,2026-11-23T09:40:28Z,0638,Bot_06_g3,-1.86
+2026-11-23T09:41:10Z,2026-11-23T09:43:12Z,0639,Bot_01,20.43
+2026-11-23T09:47:45Z,2026-11-23T09:51:18Z,0640,Bot_07,-27.2
+2026-11-23T09:51:35Z,2026-11-23T09:54:18Z,0641,Bot_06_g3,-28.75
+2026-11-23T09:53:37Z,2026-11-23T09:54:19Z,0642,Bot_02,-91.16
+2026-11-23T09:51:35Z,2026-11-23T09:56:20Z,0641,Bot_10_g4,-26.02
+2026-11-23T09:52:52Z,2026-11-23T09:57:00Z,0643,Bot_02,112.0
+2026-11-23T09:49:44Z,2026-11-23T09:57:01Z,0638,Bot_01,-43.46
+2026-11-23T09:58:28Z,2026-11-23T10:01:41Z,0644,Bot_06_g3,-25.97
+2026-11-23T09:44:45Z,2026-11-23T10:10:51Z,0640,Bot_01,24.34
+2026-11-23T09:58:35Z,2026-11-23T10:22:40Z,0644,Bot_01,42.56
+2026-11-23T10:20:59Z,2026-11-23T10:26:01Z,0637,Bot_02,37.84
+2026-11-23T10:34:38Z,2026-11-23T10:39:01Z,0645,Bot_06_g3,-17.27
+2026-11-23T10:40:41Z,2026-11-23T10:44:13Z,0646,Bot_06_g3,-28.65
+2026-11-23T10:40:43Z,2026-11-23T10:44:46Z,0646,Bot_04,-27.32
+2026-11-23T10:46:45Z,2026-11-23T10:48:44Z,0647,Bot_08,-78.28
+2026-11-23T10:57:47Z,2026-11-23T11:00:36Z,0645,Bot_20,-22.86
+2026-11-23T10:34:39Z,2026-11-23T11:05:03Z,0645,Bot_01,2.54
+2026-11-23T10:51:33Z,2026-11-23T11:07:17Z,0648,Bot_08,-70.91
+2026-11-23T11:05:42Z,2026-11-23T11:11:07Z,0645,Bot_16_g5,-51.84
+2026-11-23T11:02:28Z,2026-11-23T11:14:38Z,0649,Bot_16_g5,-35.66
+2026-11-23T11:17:51Z,2026-11-23T11:22:53Z,0650,Bot_02,-10.36
+2026-11-23T11:18:49Z,2026-11-23T11:23:35Z,0650,Bot_10_g4,-22.45
+2026-11-23T11:18:50Z,2026-11-23T11:25:18Z,0650,Bot_01,-45.01
+2026-11-23T11:28:03Z,2026-11-23T11:32:48Z,0638,Bot_10_g4,-3.95
+2026-11-23T11:32:21Z,2026-11-23T11:34:52Z,0651,Bot_06_g3,18.24
+2026-11-23T11:41:58Z,2026-11-23T11:44:11Z,0652,Bot_02,109.95
+2026-11-23T11:52:02Z,2026-11-23T11:57:05Z,0653,Bot_02,5.83
+2026-11-23T11:55:44Z,2026-11-23T11:58:31Z,0654,Bot_02,49.88
+2026-11-23T11:53:10Z,2026-11-23T12:01:15Z,0552,Bot_06_g3,-8.53
+2026-11-23T12:06:52Z,2026-11-23T12:07:56Z,0655,Bot_06_g3,-30.3
+2026-11-23T12:08:36Z,2026-11-23T12:08:55Z,0656,Bot_01,-88.27
+2026-11-23T11:53:17Z,2026-11-23T12:11:29Z,0552,Bot_01,57.26
+2026-11-23T12:32:15Z,2026-11-23T12:38:02Z,0657,Bot_16_g5,47.03
+2026-11-23T13:15:18Z,2026-11-23T13:27:28Z,0658,Bot_16_g5,-28.41
+2026-11-23T13:36:13Z,2026-11-23T13:48:22Z,0659,Bot_16_g5,-5.01
+2026-11-23T13:59:06Z,2026-11-23T14:07:55Z,0659,Bot_20,5.06
+2026-11-23T14:07:06Z,2026-11-23T14:19:16Z,0659,Bot_16_g5,-24.49
+2026-11-24T00:04:07Z,2026-11-24T00:04:10Z,0660,Bot_16_g5,-3.16
+2026-11-24T00:03:53Z,2026-11-24T00:05:00Z,0661,Bot_06_g3,-23.59
+2026-11-24T00:03:53Z,2026-11-24T00:05:20Z,0661,Bot_05,-63.43
+2026-11-24T00:01:10Z,2026-11-24T00:05:55Z,0662,Bot_06_g3,1.17
+2026-11-24T00:03:25Z,2026-11-24T00:08:10Z,0663,Bot_06_g3,-2.73
+2026-11-24T00:05:33Z,2026-11-24T00:09:37Z,0664,Bot_01,118.72
+2026-11-24T00:05:16Z,2026-11-24T00:09:37Z,0664,Bot_10_g4,143.68
+2026-11-24T00:05:01Z,2026-11-24T00:09:47Z,0665,Bot_06_g3,-3.78
+2026-11-24T00:11:53Z,2026-11-24T00:16:55Z,0662,Bot_02,-2.03
+2026-11-24T00:14:47Z,2026-11-24T00:17:46Z,0666,Bot_06_g3,88.63
+2026-11-24T00:14:51Z,2026-11-24T00:17:47Z,0666,Bot_01,82.97
+2026-11-24T00:20:08Z,2026-11-24T00:21:46Z,0667,Bot_06_g3,-7.32
+2026-11-24T00:22:32Z,2026-11-24T00:23:18Z,0668,Bot_06_g3,-52.29
+2026-11-24T00:20:41Z,2026-11-24T00:24:47Z,0669,Bot_02,-30.24
+2026-11-24T00:20:10Z,2026-11-24T00:25:10Z,0667,Bot_01,162.44
+2026-11-24T00:24:24Z,2026-11-24T00:26:48Z,0670,Bot_16_g5,-31.76
+2026-11-24T00:31:23Z,2026-11-24T00:33:49Z,0671,Bot_16_g5,112.38
+2026-11-24T00:31:20Z,2026-11-24T00:35:09Z,0672,Bot_16_g5,185.25
+2026-11-24T00:32:44Z,2026-11-24T00:35:10Z,0672,Bot_06_g3,98.73
+2026-11-24T00:34:28Z,2026-11-24T00:37:09Z,0673,Bot_06_g3,73.56
+2026-11-24T00:34:31Z,2026-11-24T00:37:09Z,0673,Bot_01,66.54
+2026-11-24T00:33:16Z,2026-11-24T00:38:01Z,0662,Bot_06_g3,-3.31
+2026-11-24T00:38:05Z,2026-11-24T00:40:12Z,0674,Bot_02,58.23
+2026-11-24T00:38:03Z,2026-11-24T00:40:12Z,0674,Bot_06_g3,56.52
+2026-11-24T00:08:23Z,2026-11-24T00:43:46Z,0675,Bot_15_g2,-8.32
+2026-11-24T00:41:05Z,2026-11-24T00:45:51Z,0675,Bot_06_g3,-10.24
+2026-11-24T00:47:25Z,2026-11-24T00:47:39Z,0676,Bot_06_g3,-87.64
+2026-11-24T00:47:27Z,2026-11-24T00:47:39Z,0676,Bot_01,-88.12
+2026-11-24T00:47:27Z,2026-11-24T00:47:40Z,0676,Bot_05,-88.05
+2026-11-24T00:37:58Z,2026-11-24T00:48:34Z,0662,Bot_03_g4,-1.24
+2026-11-24T00:41:06Z,2026-11-24T00:51:42Z,0675,Bot_03_g4,-15.33
+2026-11-24T00:50:01Z,2026-11-24T00:52:25Z,0678,Bot_02,-53.62
+2026-11-24T00:49:59Z,2026-11-24T00:52:26Z,0678,Bot_01,-49.55
+2026-11-24T00:49:32Z,2026-11-24T00:54:24Z,0662,Bot_10_g4,-3.14
+2026-11-24T00:53:31Z,2026-11-24T00:55:52Z,0679,Bot_03_g4,44.85
+2026-11-24T00:53:31Z,2026-11-24T00:55:52Z,0679,Bot_06_g3,50.64
+2026-11-24T00:51:22Z,2026-11-24T00:56:07Z,0663,Bot_06_g3,-3.21
+2026-11-24T00:51:23Z,2026-11-24T00:56:08Z,0663,Bot_10_g4,-3.21
+2026-11-24T00:55:58Z,2026-11-24T00:56:17Z,0680,Bot_05,-88.52
+2026-11-24T00:55:56Z,2026-11-24T00:56:17Z,0680,Bot_06_g3,-88.09
+2026-11-24T00:55:59Z,2026-11-24T00:56:17Z,0680,Bot_01,-88.63
+2026-11-24T00:28:02Z,2026-11-24T00:57:36Z,0665,Bot_08,-6.74
+2026-11-24T00:55:39Z,2026-11-24T00:58:01Z,0681,Bot_01,-55.56
+2026-11-24T00:55:39Z,2026-11-24T00:58:02Z,0681,Bot_06_g3,-55.5
+2026-11-24T00:55:39Z,2026-11-24T00:58:02Z,0681,Bot_15_g2,-51.62
+2026-11-24T00:59:19Z,2026-11-24T00:59:24Z,0682,Bot_01,-89.12
+2026-11-24T00:59:19Z,2026-11-24T00:59:24Z,0682,Bot_06_g3,-89.06
+2026-11-24T01:00:16Z,2026-11-24T01:03:02Z,0683,Bot_06_g3,82.5
+2026-11-24T01:00:19Z,2026-11-24T01:03:02Z,0683,Bot_01,76.05
+2026-11-24T01:05:16Z,2026-11-24T01:05:30Z,0685,Bot_06_g3,-50.7
+2026-11-24T01:05:14Z,2026-11-24T01:05:30Z,0685,Bot_03_g4,-52.07
+2026-11-24T01:03:17Z,2026-11-24T01:07:24Z,0684,Bot_01,73.27
+2026-11-24T01:04:11Z,2026-11-24T01:09:32Z,0662,Bot_06_g3,-2.19
+2026-11-24T01:00:29Z,2026-11-24T01:12:38Z,0678,Bot_16_g5,-17.34
+2026-11-24T01:10:54Z,2026-11-24T01:13:12Z,0686,Bot_02,212.58
+2026-11-24T01:11:01Z,2026-11-24T01:13:12Z,0686,Bot_01,105.83
+2026-11-24T01:13:22Z,2026-11-24T01:14:48Z,0687,Bot_06_g3,-59.63
+2026-11-24T01:13:22Z,2026-11-24T01:18:14Z,0675,Bot_10_g4,-3.35
+2026-11-24T01:13:44Z,2026-11-24T01:18:47Z,0675,Bot_02,-0.21
+2026-11-24T01:16:18Z,2026-11-24T01:19:10Z,0689,Bot_06_g3,59.96
+2026-11-24T01:16:23Z,2026-11-24T01:19:10Z,0689,Bot_01,81.14
+2026-11-24T01:20:04Z,2026-11-24T01:25:08Z,0678,Bot_02,-7.4
+2026-11-24T01:23:02Z,2026-11-24T01:25:56Z,0691,Bot_01,-0.63
+2026-11-24T01:22:38Z,2026-11-24T01:25:56Z,0691,Bot_02,6.86
+2026-11-24T01:20:05Z,2026-11-24T01:27:36Z,0678,Bot_01,-49.19
+2026-11-24T01:36:27Z,2026-11-24T01:36:38Z,0692,Bot_02,-87.95
+2026-11-24T01:35:07Z,2026-11-24T01:36:42Z,0693,Bot_06_g3,-17.55
+2026-11-24T01:35:07Z,2026-11-24T01:40:09Z,0693,Bot_02,-32.11
+2026-11-24T01:43:46Z,2026-11-24T01:47:01Z,0695,Bot_02,-58.78
+2026-11-24T01:45:32Z,2026-11-24T01:48:52Z,0696,Bot_06_g3,2.43
+2026-11-24T01:49:20Z,2026-11-24T01:49:37Z,0697,Bot_06_g3,-8.51
+2026-11-24T01:50:53Z,2026-11-24T01:51:07Z,0698,Bot_01,-45.58
+2026-11-24T01:49:24Z,2026-11-24T01:54:17Z,0697,Bot_03_g4,-66.74
+2026-11-24T01:45:33Z,2026-11-24T01:56:09Z,0696,Bot_03_g4,-36.68
+2026-11-24T01:43:49Z,2026-11-24T02:15:57Z,0695,Bot_15_g2,139.74
+2026-11-24T01:52:17Z,2026-11-24T02:21:51Z,0693,Bot_08,-58.91
+2026-11-24T02:27:42Z,2026-11-24T02:39:51Z,0699,Bot_16_g5,-5.72
+2026-11-24T02:41:10Z,2026-11-24T02:52:13Z,0700,Bot_15_g2,-67.81
+2026-11-24T02:51:23Z,2026-11-24T02:53:12Z,0700,Bot_16_g5,-68.9
+2026-11-24T02:41:28Z,2026-11-24T02:53:37Z,0701,Bot_16_g5,8.05
+2026-11-24T02:43:51Z,2026-11-24T02:58:04Z,0701,Bot_15_g2,43.67
+2026-11-24T03:00:45Z,2026-11-24T03:02:38Z,0702,Bot_02,-57.07
+2026-11-24T02:59:25Z,2026-11-24T03:02:47Z,0700,Bot_06_g3,46.61
+2026-11-24T02:59:55Z,2026-11-24T03:02:48Z,0700,Bot_01,29.02
+2026-11-24T03:00:49Z,2026-11-24T03:04:07Z,0702,Bot_15_g2,-67.45
+2026-11-24T03:12:30Z,2026-11-24T03:16:31Z,0703,Bot_15_g2,-75.79
+2026-11-24T03:11:58Z,2026-11-24T03:18:41Z,0696,Bot_08,78.69
+2026-11-24T03:08:24Z,2026-11-24T03:18:41Z,0696,Bot_15_g2,34.44
+2026-11-24T03:20:22Z,2026-11-24T03:43:03Z,0704,Bot_15_g2,-70.02
+2026-11-24T03:19:42Z,2026-11-24T03:43:35Z,0704,Bot_08,-74.91
+2026-11-24T03:52:59Z,2026-11-24T03:56:00Z,0705,Bot_01,-43.75
+2026-11-24T03:53:20Z,2026-11-24T03:56:04Z,0705,Bot_10_g4,-50.98
+2026-11-24T03:55:54Z,2026-11-24T03:57:35Z,0706,Bot_06_g3,-19.79
+2026-11-24T03:56:05Z,2026-11-24T03:57:56Z,0706,Bot_02,-56.01
+2026-11-24T04:07:56Z,2026-11-24T04:11:41Z,0707,Bot_15_g2,-66.98
+2026-11-24T03:57:39Z,2026-11-24T04:18:19Z,0708,Bot_06_g3,-2.08
+2026-11-24T04:08:02Z,2026-11-24T04:23:17Z,0709,Bot_15_g2,117.04
+2026-11-24T03:59:57Z,2026-11-24T04:29:30Z,0708,Bot_08,-11.34
+2026-11-24T04:20:47Z,2026-11-24T04:32:56Z,0704,Bot_16_g5,-42.32
+2026-11-24T04:28:42Z,2026-11-24T04:34:32Z,0710,Bot_15_g2,-16.44
+2026-11-24T04:32:20Z,2026-11-24T04:40:29Z,0711,Bot_15_g2,-77.35
+2026-11-24T04:34:45Z,2026-11-24T04:41:13Z,0712,Bot_08,-11.53
+2026-11-24T04:34:46Z,2026-11-24T04:41:13Z,0712,Bot_15_g2,-8.17
+2026-11-24T04:42:23Z,2026-11-24T04:54:32Z,0708,Bot_16_g5,-12.31
+2026-11-24T04:53:44Z,2026-11-24T04:58:30Z,0713,Bot_06_g3,-31.97
+2026-11-24T04:29:24Z,2026-11-24T04:58:59Z,0714,Bot_08,-33.64
+2026-11-24T04:47:12Z,2026-11-24T04:59:21Z,0713,Bot_16_g5,-37.72
+2026-11-24T04:54:19Z,2026-11-24T05:01:42Z,0715,Bot_06_g3,-6.22
+2026-11-24T04:54:34Z,2026-11-24T05:01:42Z,0715,Bot_10_g4,-6.3
+2026-11-24T05:02:33Z,2026-11-24T05:07:18Z,0716,Bot_06_g3,-12.63
+2026-11-24T05:02:57Z,2026-11-24T05:07:59Z,0716,Bot_02,-21.48
+2026-11-24T05:07:07Z,2026-11-24T05:11:54Z,0717,Bot_06_g3,-4.4
+2026-11-24T05:14:59Z,2026-11-24T05:20:55Z,0718,Bot_03_g4,90.84
+2026-11-24T05:14:59Z,2026-11-24T05:20:55Z,0718,Bot_06_g3,90.83
+2026-11-24T05:27:04Z,2026-11-24T05:29:58Z,0719,Bot_06_g3,-20.53
+2026-11-24T05:27:08Z,2026-11-24T05:34:06Z,0719,Bot_03_g4,55.74
+2026-11-24T05:31:43Z,2026-11-24T05:36:28Z,0720,Bot_10_g4,-24.26
+2026-11-24T05:32:34Z,2026-11-24T05:39:33Z,0720,Bot_01,-49.32
+2026-11-24T05:36:36Z,2026-11-24T05:41:38Z,0721,Bot_02,48.94
+2026-11-24T05:36:33Z,2026-11-24T05:44:04Z,0721,Bot_10_g4,3.05
+2026-11-24T05:42:28Z,2026-11-24T05:46:48Z,0722,Bot_02,-59.5
+2026-11-24T05:45:34Z,2026-11-24T05:47:55Z,0723,Bot_02,110.98
+2026-11-24T05:52:21Z,2026-11-24T05:54:10Z,0724,Bot_06_g3,-28.03
+2026-11-24T05:58:28Z,2026-11-24T06:01:09Z,0725,Bot_02,43.32
+2026-11-24T05:59:08Z,2026-11-24T06:04:53Z,0726,Bot_10_g4,-3.19
+2026-11-24T05:59:27Z,2026-11-24T06:07:15Z,0726,Bot_01,-44.75
+2026-11-24T06:10:07Z,2026-11-24T06:13:17Z,0728,Bot_06_g3,84.79
+2026-11-24T06:10:07Z,2026-11-24T06:13:17Z,0728,Bot_10_g4,84.03
+2026-11-24T06:14:44Z,2026-11-24T06:19:59Z,0729,Bot_02,51.99
+2026-11-24T06:14:45Z,2026-11-24T06:19:59Z,0729,Bot_16_g5,51.99
+2026-11-24T06:29:50Z,2026-11-24T06:34:55Z,0730,Bot_02,3.75
+2026-11-24T06:32:22Z,2026-11-24T06:36:22Z,0730,Bot_01,-54.7
+2026-11-24T06:36:41Z,2026-11-24T06:40:40Z,0731,Bot_01,-54.19
+2026-11-24T06:36:40Z,2026-11-24T06:40:41Z,0731,Bot_02,-53.93
+2026-11-24T06:45:17Z,2026-11-24T06:48:42Z,0732,Bot_06_g3,-2.23
+2026-11-24T06:45:18Z,2026-11-24T06:52:29Z,0732,Bot_03_g4,54.88
+2026-11-24T06:55:18Z,2026-11-24T07:02:58Z,0733,Bot_10_g4,52.66
+2026-11-24T06:55:18Z,2026-11-24T07:02:58Z,0733,Bot_01,53.05
+2026-11-24T07:04:12Z,2026-11-24T07:10:35Z,0734,Bot_06_g3,-2.97
+2026-11-24T07:04:43Z,2026-11-24T07:12:45Z,0734,Bot_01,-44.3
+2026-11-24T07:15:05Z,2026-11-24T07:20:36Z,0735,Bot_06_g3,-9.6
+2026-11-24T07:21:17Z,2026-11-24T07:26:33Z,0736,Bot_10_g4,-5.22
+2026-11-24T07:30:08Z,2026-11-24T07:31:04Z,0737,Bot_10_g4,-1.28
+2026-11-24T07:25:58Z,2026-11-24T07:36:22Z,0736,Bot_16_g5,-50.41
+2026-11-24T07:38:38Z,2026-11-24T07:43:23Z,0738,Bot_10_g4,-12.14
+2026-11-24T07:44:30Z,2026-11-24T07:47:53Z,0739,Bot_20,-25.18
+2026-11-24T07:51:22Z,2026-11-24T07:56:27Z,0739,Bot_01,-46.16
+2026-11-24T07:50:05Z,2026-11-24T08:02:15Z,0739,Bot_16_g5,15.94
+2026-11-24T06:40:42Z,2026-11-24T08:05:50Z,0713,Bot_10_g4,-29.06
+2026-11-24T08:26:32Z,2026-11-24T08:29:15Z,0741,Bot_01,27.91
+2026-11-24T08:26:32Z,2026-11-24T08:29:16Z,0741,Bot_06_g3,27.91
+2026-11-24T08:39:46Z,2026-11-24T08:42:22Z,0742,Bot_16_g5,55.56
+2026-11-24T08:43:13Z,2026-11-24T08:48:16Z,0743,Bot_01,-38.37
+2026-11-24T08:43:09Z,2026-11-24T08:48:22Z,0743,Bot_05_g6,-48.88
+2026-11-24T08:47:52Z,2026-11-24T08:52:54Z,0744,Bot_05_g6,22.94
+2026-11-24T08:47:57Z,2026-11-24T08:52:54Z,0744,Bot_01,20.56
+2026-11-24T08:52:41Z,2026-11-24T08:56:56Z,0745,Bot_10_g4,104.27
+2026-11-24T08:51:46Z,2026-11-24T08:56:56Z,0745,Bot_01,159.32
+2026-11-24T08:59:07Z,2026-11-24T09:02:09Z,0746,Bot_10_g4,449.98
+2026-11-24T09:11:15Z,2026-11-24T09:13:18Z,0748,Bot_06_g3,-13.37
+2026-11-24T09:10:30Z,2026-11-24T09:15:56Z,0747,Bot_10_g4,-46.31
+2026-11-24T09:11:17Z,2026-11-24T09:21:57Z,0748,Bot_01,-44.08
+2026-11-24T09:21:27Z,2026-11-24T09:24:21Z,0749,Bot_16_g5,55.7
+2026-11-24T09:21:47Z,2026-11-24T09:27:33Z,0750,Bot_10_g4,-5.2
+2026-11-24T09:21:49Z,2026-11-24T09:31:34Z,0750,Bot_01,94.07
+2026-11-24T09:32:23Z,2026-11-24T09:33:30Z,0751,Bot_06_g3,-11.63
+2026-11-24T09:31:49Z,2026-11-24T09:34:37Z,0751,Bot_16_g5,-39.56
+2026-11-24T09:34:08Z,2026-11-24T09:38:54Z,0752,Bot_10_g4,-18.36
+2026-11-24T09:34:08Z,2026-11-24T09:46:30Z,0752,Bot_01,-49.74
+2026-11-24T09:50:15Z,2026-11-24T09:50:17Z,0753,Bot_05_g6,-80.14
+2026-11-24T09:50:15Z,2026-11-24T09:50:17Z,0753,Bot_01,-80.44
+2026-11-24T09:47:51Z,2026-11-24T09:52:37Z,0747,Bot_10_g4,-28.96
+2026-11-24T09:47:52Z,2026-11-24T09:58:28Z,0747,Bot_03_g4,-51.44
+2026-11-24T09:55:38Z,2026-11-24T09:59:48Z,0754,Bot_06_g3,-15.58
+2026-11-24T10:03:20Z,2026-11-24T10:05:20Z,0755,Bot_06_g3,-55.22
+2026-11-24T10:07:36Z,2026-11-24T10:07:51Z,0756,Bot_06_g3,-52.11
+2026-11-24T09:55:55Z,2026-11-24T10:08:44Z,0754,Bot_01,-47.04
+2026-11-24T10:07:39Z,2026-11-24T10:10:11Z,0756,Bot_03_g4,-65.81
+2026-11-24T10:07:55Z,2026-11-24T10:12:38Z,0757,Bot_16_g5,52.47
+2026-11-24T10:11:45Z,2026-11-24T10:13:59Z,0758,Bot_05_g6,-41.45
+2026-11-24T10:11:44Z,2026-11-24T10:13:59Z,0758,Bot_10_g4,-43.32
+2026-11-24T10:04:23Z,2026-11-24T10:16:33Z,0754,Bot_16_g5,-50.88
+2026-11-24T10:13:29Z,2026-11-24T10:18:21Z,0759,Bot_10_g4,-6.04
+2026-11-24T10:13:30Z,2026-11-24T10:20:21Z,0759,Bot_01,-44.82
+2026-11-24T10:17:35Z,2026-11-24T10:22:21Z,0760,Bot_06_g3,-22.69
+2026-11-24T10:19:49Z,2026-11-24T10:22:43Z,0761,Bot_01,10.73
+2026-11-24T10:19:43Z,2026-11-24T10:22:43Z,0761,Bot_05_g6,19.41
+2026-11-24T10:24:17Z,2026-11-24T10:25:14Z,0760,Bot_01,-83.64
+2026-11-24T10:24:47Z,2026-11-24T10:25:14Z,0760,Bot_16_g5,-85.57
+2026-11-24T10:28:55Z,2026-11-24T10:29:17Z,0762,Bot_01,-37.24
+2026-11-24T10:35:39Z,2026-11-24T10:41:05Z,0763,Bot_20,0.98
+2026-11-24T10:39:01Z,2026-11-24T10:42:53Z,0764,Bot_10_g4,142.49
+2026-11-24T10:37:26Z,2026-11-24T10:42:53Z,0764,Bot_05_g6,161.16
+2026-11-24T11:01:22Z,2026-11-24T11:05:49Z,0765,Bot_20,34.86
+2026-11-24T11:04:37Z,2026-11-24T11:07:59Z,0766,Bot_16_g5,35.51
+2026-11-24T11:02:36Z,2026-11-24T11:14:46Z,0767,Bot_16_g5,-18.98
+2026-11-24T11:12:06Z,2026-11-24T11:15:45Z,0768,Bot_16_g5,-49.67
+2026-11-24T11:57:15Z,2026-11-24T11:58:08Z,0770,Bot_16_g5,-91.23
+2026-11-24T12:08:45Z,2026-11-24T12:10:04Z,0771,Bot_16_g5,-84.96
+2026-11-24T12:19:42Z,2026-11-24T12:22:20Z,0772,Bot_16_g5,48.85
+2026-11-24T12:43:16Z,2026-11-24T12:46:39Z,0773,Bot_20,-18.28
+2026-11-24T13:03:59Z,2026-11-24T13:06:17Z,0774,Bot_20,5.68
+2026-11-24T13:07:53Z,2026-11-24T13:20:03Z,0775,Bot_16_g5,15.78
+2026-11-24T13:12:15Z,2026-11-24T13:30:50Z,0776,Bot_16_g5,17.61
+2026-11-24T13:39:17Z,2026-11-24T13:51:27Z,0775,Bot_16_g5,-25.51
+2026-11-24T14:04:05Z,2026-11-24T14:05:03Z,0777,Bot_16_g5,-69.19
+2026-11-24T14:11:15Z,2026-11-24T14:14:27Z,0778,Bot_16_g5,74.94
+2026-11-24T13:42:21Z,2026-11-24T14:26:01Z,0776,Bot_16_g5,11.0
+2026-11-24T14:27:01Z,2026-11-24T14:31:00Z,0779,Bot_16_g5,68.39
+2026-11-24T14:47:45Z,2026-11-24T14:50:28Z,0780,Bot_16_g5,-81.01
+2026-11-24T14:48:41Z,2026-11-24T14:52:21Z,0781,Bot_16_g5,67.27
+2026-11-24T14:58:28Z,2026-11-24T15:01:19Z,0782,Bot_16_g5,59.64
+2026-11-24T15:02:02Z,2026-11-24T15:12:08Z,0783,Bot_16_g5,62.78
+2026-11-24T15:08:58Z,2026-11-24T15:12:09Z,0784,Bot_16_g5,-45.16
+2026-11-24T15:18:48Z,2026-11-24T15:19:48Z,0785,Bot_16_g5,4.32
+2026-11-24T15:20:42Z,2026-11-24T15:21:15Z,0786,Bot_16_g5,-88.2
+2026-11-24T15:23:32Z,2026-11-24T15:26:08Z,0787,Bot_16_g5,90.01
+2026-11-24T15:21:34Z,2026-11-24T15:33:44Z,0788,Bot_16_g5,-34.73
+2026-11-24T15:30:39Z,2026-11-24T15:42:49Z,0789,Bot_16_g5,-13.89
+2026-11-24T16:03:16Z,2026-11-24T16:15:26Z,0789,Bot_16_g5,-6.75
+2026-11-24T16:39:09Z,2026-11-24T16:51:18Z,0789,Bot_16_g5,16.76
+2026-11-25T00:02:52Z,2026-11-25T00:03:09Z,0790,Bot_01,-88.39
+2026-11-25T00:02:50Z,2026-11-25T00:03:09Z,0790,Bot_10_g4,-87.82
+2026-11-25T00:04:21Z,2026-11-25T00:05:21Z,0792,Bot_10_g4,-87.19
+2026-11-25T00:04:25Z,2026-11-25T00:05:21Z,0792,Bot_01,-88.01
+2026-11-25T00:06:17Z,2026-11-25T00:08:56Z,0793,Bot_03_g4,89.23
+2026-11-25T00:06:16Z,2026-11-25T00:08:56Z,0793,Bot_16_g5,96.63
+2026-11-25T00:08:01Z,2026-11-25T00:12:46Z,0794,Bot_10_g4,-18.14
+2026-11-25T00:08:00Z,2026-11-25T00:13:30Z,0794,Bot_05_g6,-14.82
+2026-11-25T00:05:34Z,2026-11-25T00:14:57Z,0795,Bot_06_g3,21.84
+2026-11-25T00:05:35Z,2026-11-25T00:14:58Z,0795,Bot_16_g5,3.58
+2026-11-25T00:07:57Z,2026-11-25T00:16:21Z,0796,Bot_16_g5,-54.81
+2026-11-25T00:31:57Z,2026-11-25T00:34:32Z,0799,Bot_16_g5,94.21
+2026-11-25T00:31:55Z,2026-11-25T00:34:32Z,0799,Bot_15_g2,93.07
+2026-11-25T00:27:32Z,2026-11-25T00:39:41Z,0800,Bot_16_g5,-27.04
+2026-11-25T00:40:34Z,2026-11-25T00:43:26Z,0801,Bot_15_g2,65.42
+2026-11-25T00:41:44Z,2026-11-25T00:43:52Z,0802,Bot_16_g5,-60.48
+2026-11-25T00:57:02Z,2026-11-25T00:57:36Z,0803,Bot_16_g5,-87.54
+2026-11-25T00:50:04Z,2026-11-25T00:57:50Z,0804,Bot_16_g5,86.48
+2026-11-25T00:50:05Z,2026-11-25T00:57:50Z,0804,Bot_15_g2,87.96
+2026-11-25T00:26:32Z,2026-11-25T01:01:55Z,0800,Bot_15_g2,-43.67
+2026-11-25T01:01:14Z,2026-11-25T01:03:55Z,0805,Bot_16_g5,74.94
+2026-11-25T01:01:03Z,2026-11-25T01:04:32Z,0806,Bot_16_g5,-69.66
+2026-11-25T01:06:04Z,2026-11-25T01:09:07Z,0807,Bot_20,-18.06
+2026-11-25T00:35:43Z,2026-11-25T01:11:06Z,0797,Bot_15_g2,6.34
+2026-11-25T01:02:08Z,2026-11-25T01:14:18Z,0797,Bot_16_g5,-11.29
+2026-11-25T01:16:39Z,2026-11-25T01:22:08Z,0808,Bot_05_g6,-29.46
+2026-11-25T01:20:55Z,2026-11-25T01:26:11Z,0809,Bot_10_g4,17.98
+2026-11-25T01:20:56Z,2026-11-25T01:26:11Z,0809,Bot_15_g2,16.36
+2026-11-25T01:17:11Z,2026-11-25T01:27:31Z,0808,Bot_15_g2,-62.61
+2026-11-25T01:19:02Z,2026-11-25T01:31:12Z,0810,Bot_16_g5,-16.38
+2026-11-25T01:31:15Z,2026-11-25T01:33:50Z,0808,Bot_16_g5,57.55
+2026-11-25T01:42:26Z,2026-11-25T01:44:39Z,0811,Bot_06_g3,-10.3
+2026-11-25T01:46:47Z,2026-11-25T01:47:17Z,0812,Bot_01,-48.21
+2026-11-25T01:42:27Z,2026-11-25T01:51:53Z,0811,Bot_15_g2,-61.39
+2026-11-25T01:46:45Z,2026-11-25T01:52:14Z,0812,Bot_05_g6,-17.87
+2026-11-25T01:49:11Z,2026-11-25T01:53:55Z,0810,Bot_04_g6,-5.89
+2026-11-25T01:50:13Z,2026-11-25T01:54:15Z,0813,Bot_08_g6,-51.87
+2026-11-25T01:50:13Z,2026-11-25T01:54:16Z,0813,Bot_01,-52.52
+2026-11-25T01:54:06Z,2026-11-25T01:58:53Z,0812,Bot_06_g3,-4.94
+2026-11-25T01:45:23Z,2026-11-25T01:59:57Z,0814,Bot_10_g4,62.79
+2026-11-25T01:55:01Z,2026-11-25T02:07:14Z,0812,Bot_16_g5,-1.51
+2026-11-25T01:41:32Z,2026-11-25T02:16:55Z,0810,Bot_15_g2,-6.5
+2026-11-25T02:20:27Z,2026-11-25T02:21:45Z,0815,Bot_01,-47.49
+2026-11-25T02:38:47Z,2026-11-25T02:42:57Z,0816,Bot_06_g3,-6.37
+2026-11-25T02:38:47Z,2026-11-25T02:43:08Z,0816,Bot_02_g6,-35.76
+2026-11-25T02:38:47Z,2026-11-25T02:43:43Z,0816,Bot_03_g4,-69.31
+2026-11-25T02:41:47Z,2026-11-25T02:47:54Z,0817,Bot_10_g4,-2.88
+2026-11-25T03:01:43Z,2026-11-25T03:03:15Z,0818,Bot_10_g4,-63.73
+2026-11-25T03:01:45Z,2026-11-25T03:03:20Z,0818,Bot_03_g4,-79.18
+2026-11-25T02:41:50Z,2026-11-25T03:11:25Z,0817,Bot_01,85.23
+2026-11-25T03:19:34Z,2026-11-25T03:28:57Z,0819,Bot_16_g5,71.55
+2026-11-25T03:26:08Z,2026-11-25T03:28:58Z,0820,Bot_16_g5,55.67
+2026-11-25T03:19:34Z,2026-11-25T03:28:58Z,0819,Bot_02_g6,71.92
+2026-11-25T03:26:28Z,2026-11-25T03:36:19Z,0821,Bot_15_g2,-61.79
+2026-11-25T03:37:12Z,2026-11-25T03:38:47Z,0822,Bot_01,-46.9
+2026-11-25T03:36:11Z,2026-11-25T03:39:55Z,0823,Bot_06_g3,-3.91
+2026-11-25T03:35:14Z,2026-11-25T03:40:44Z,0823,Bot_05_g6,-10.27
+2026-11-25T03:37:22Z,2026-11-25T03:43:06Z,0822,Bot_02_g6,-62.44
+2026-11-25T03:42:11Z,2026-11-25T03:43:23Z,0824,Bot_06_g3,-28.34
+2026-11-25T03:41:49Z,2026-11-25T03:46:59Z,0824,Bot_10_g4,-2.54
+2026-11-25T03:43:43Z,2026-11-25T03:48:18Z,0825,Bot_01,64.11
+2026-11-25T03:43:22Z,2026-11-25T03:48:18Z,0825,Bot_16_g5,65.39
+2026-11-25T03:46:27Z,2026-11-25T03:51:48Z,0824,Bot_16_g5,-77.31
+2026-11-25T03:51:32Z,2026-11-25T03:56:26Z,0826,Bot_15_g2,32.75
+2026-11-25T03:51:19Z,2026-11-25T03:56:27Z,0826,Bot_06_g3,26.01
+2026-11-25T04:00:39Z,2026-11-25T04:01:35Z,0827,Bot_16_g5,-91.18
+2026-11-25T04:11:24Z,2026-11-25T04:14:29Z,0828,Bot_08_g6,50.09
+2026-11-25T04:12:48Z,2026-11-25T04:17:29Z,0829,Bot_08_g6,-10.27
+2026-11-25T04:12:47Z,2026-11-25T04:17:34Z,0829,Bot_06_g3,-16.84
+2026-11-25T04:12:48Z,2026-11-25T04:19:38Z,0829,Bot_03_g4,-60.67
+2026-11-25T04:12:48Z,2026-11-25T04:19:40Z,0829,Bot_02_g6,-73.2
+2026-11-25T04:36:21Z,2026-11-25T04:40:56Z,0830,Bot_16_g5,101.4
+2026-11-25T04:36:05Z,2026-11-25T04:42:21Z,0831,Bot_08_g6,44.97
+2026-11-25T04:36:04Z,2026-11-25T04:42:21Z,0831,Bot_06_g3,44.97
+2026-11-25T05:07:55Z,2026-11-25T05:10:02Z,0832,Bot_06_g3,-14.61
+2026-11-25T05:07:56Z,2026-11-25T05:13:01Z,0832,Bot_01,-45.74
+2026-11-25T05:16:23Z,2026-11-25T05:20:49Z,0833,Bot_01,25.77
+2026-11-25T05:16:04Z,2026-11-25T05:20:49Z,0833,Bot_10_g4,31.1
+2026-11-25T05:21:49Z,2026-11-25T05:24:49Z,0834,Bot_08_g6,49.45
+2026-11-25T05:21:48Z,2026-11-25T05:24:51Z,0834,Bot_16_g5,49.55
+2026-11-25T05:37:04Z,2026-11-25T05:42:05Z,0835,Bot_06_g3,10.3
+2026-11-25T05:45:59Z,2026-11-25T05:46:10Z,0836,Bot_06_g3,-54.58
+2026-11-25T05:45:50Z,2026-11-25T05:46:10Z,0836,Bot_10_g4,-55.16
+2026-11-25T05:44:30Z,2026-11-25T05:47:27Z,0837,Bot_16_g5,51.84
+2026-11-25T05:50:20Z,2026-11-25T05:52:13Z,0836,Bot_15_g2,-68.12
+2026-11-25T05:56:06Z,2026-11-25T06:00:56Z,0838,Bot_01,126.19
+2026-11-25T05:56:06Z,2026-11-25T06:00:56Z,0838,Bot_10_g4,126.19
+2026-11-25T06:00:29Z,2026-11-25T06:05:14Z,0839,Bot_06_g3,-7.29
+2026-11-25T06:15:59Z,2026-11-25T06:18:06Z,0836,Bot_16_g5,-5.45
+2026-11-25T06:13:30Z,2026-11-25T06:25:39Z,0839,Bot_16_g5,-20.82
+2026-11-25T06:24:59Z,2026-11-25T06:38:13Z,0841,Bot_16_g5,-38.86
+2026-11-25T06:44:14Z,2026-11-25T06:49:14Z,0842,Bot_01,-44.17
+2026-11-25T06:44:48Z,2026-11-25T06:49:16Z,0842,Bot_05_g6,-59.0
+2026-11-25T07:01:08Z,2026-11-25T07:05:15Z,0843,Bot_08_g6,55.12
+2026-11-25T07:01:00Z,2026-11-25T07:05:16Z,0843,Bot_16_g5,53.93
+2026-11-25T06:59:30Z,2026-11-25T07:11:39Z,0842,Bot_16_g5,-21.91
+2026-11-25T07:25:43Z,2026-11-25T07:31:41Z,0844,Bot_16_g5,51.75
+2026-11-25T07:53:22Z,2026-11-25T07:55:36Z,0845,Bot_15_g2,-84.36
+2026-11-25T07:53:21Z,2026-11-25T07:55:36Z,0845,Bot_16_g5,-84.36
+2026-11-25T08:00:11Z,2026-11-25T08:04:54Z,0846,Bot_16_g5,-7.38
+2026-11-25T08:06:11Z,2026-11-25T08:17:28Z,0847,Bot_16_g5,48.99
+2026-11-25T08:18:27Z,2026-11-25T08:21:01Z,0848,Bot_20,-6.79
+2026-11-25T08:09:51Z,2026-11-25T08:22:01Z,0849,Bot_16_g5,-20.1
+2026-11-25T08:29:08Z,2026-11-25T08:33:40Z,0850,Bot_05_g6,72.83
+2026-11-25T08:31:15Z,2026-11-25T08:33:41Z,0850,Bot_07,37.7
+2026-11-25T08:36:39Z,2026-11-25T08:41:25Z,0848,Bot_06_g3,-10.38
+2026-11-25T08:10:10Z,2026-11-25T08:45:32Z,0849,Bot_15_g2,-28.81
+2026-11-25T08:36:16Z,2026-11-25T08:48:25Z,0848,Bot_16_g5,-26.01
+2026-11-25T08:54:39Z,2026-11-25T08:57:55Z,0851,Bot_01,-47.86
+2026-11-25T09:03:41Z,2026-11-25T09:08:27Z,0852,Bot_10_g4,-7.32
+2026-11-25T09:03:56Z,2026-11-25T09:08:53Z,0852,Bot_06_g3,-1.8
+2026-11-25T09:14:03Z,2026-11-25T09:17:56Z,0853,Bot_06_g3,-30.39
+2026-11-25T09:14:03Z,2026-11-25T09:18:50Z,0853,Bot_01,-48.93
+2026-11-25T09:16:17Z,2026-11-25T09:20:38Z,0854,Bot_08_g6,47.87
+2026-11-25T09:16:19Z,2026-11-25T09:20:44Z,0855,Bot_10_g4,47.94
+2026-11-25T09:16:22Z,2026-11-25T09:20:45Z,0855,Bot_15_g2,48.26
+2026-11-25T09:27:28Z,2026-11-25T09:28:52Z,0856,Bot_01,-46.89
+2026-11-25T09:28:36Z,2026-11-25T09:31:02Z,0856,Bot_15_g2,-64.19
+2026-11-25T09:28:02Z,2026-11-25T09:34:21Z,0858,Bot_20,-1.24
+2026-11-25T09:31:29Z,2026-11-25T09:34:48Z,0857,Bot_01,52.96
+2026-11-25T09:35:14Z,2026-11-25T09:39:20Z,0859,Bot_01,-53.6
+2026-11-25T09:35:05Z,2026-11-25T09:39:50Z,0859,Bot_10_g4,-42.98
+2026-11-25T09:38:07Z,2026-11-25T09:41:04Z,0860,Bot_16_g5,59.81
+2026-11-25T09:46:55Z,2026-11-25T09:49:41Z,0861,Bot_16_g5,67.14
+2026-11-25T09:46:47Z,2026-11-25T09:49:41Z,0861,Bot_10_g4,68.23
+2026-11-25T09:48:48Z,2026-11-25T09:52:22Z,0862,Bot_01,-63.73
+2026-11-25T09:57:49Z,2026-11-25T10:00:05Z,0863,Bot_01,118.8
+2026-11-25T09:57:48Z,2026-11-25T10:00:05Z,0863,Bot_05_g6,119.1
+2026-11-25T10:01:37Z,2026-11-25T10:04:32Z,0864,Bot_01,-44.06
+2026-11-25T10:07:17Z,2026-11-25T10:10:46Z,0865,Bot_05_g6,-45.37
+2026-11-25T10:07:20Z,2026-11-25T10:11:38Z,0865,Bot_01,-44.87
+2026-11-25T10:05:36Z,2026-11-25T10:12:27Z,0859,Bot_02_g6,40.27
+2026-11-25T10:05:29Z,2026-11-25T10:12:27Z,0859,Bot_04_g6,39.28
+2026-11-25T10:05:38Z,2026-11-25T10:17:47Z,0864,Bot_16_g5,1.3
+2026-11-25T10:22:11Z,2026-11-25T10:22:27Z,0864,Bot_20,-20.08
+2026-11-25T10:22:30Z,2026-11-25T10:25:01Z,0866,Bot_01,0.66
+2026-11-25T10:29:39Z,2026-11-25T10:32:03Z,0867,Bot_06_g3,19.58
+2026-11-25T10:28:40Z,2026-11-25T10:32:59Z,0868,Bot_06_g3,-29.55
+2026-11-25T10:10:30Z,2026-11-25T10:34:09Z,0869,Bot_15_g2,-53.93
+2026-11-25T10:32:13Z,2026-11-25T10:36:55Z,0864,Bot_08_g6,-2.54
+2026-11-25T10:32:13Z,2026-11-25T10:36:58Z,0864,Bot_06_g3,-2.54
+2026-11-25T10:43:04Z,2026-11-25T10:47:26Z,0870,Bot_06_g3,-14.16
+2026-11-25T10:42:56Z,2026-11-25T10:47:41Z,0870,Bot_10_g4,-20.06
+2026-11-25T10:27:20Z,2026-11-25T10:57:44Z,0868,Bot_01,-19.8
+2026-11-25T10:56:53Z,2026-11-25T11:00:21Z,0871,Bot_16_g5,45.67
+2026-11-25T11:04:19Z,2026-11-25T11:06:33Z,0872,Bot_01,-43.01
+2026-11-25T11:01:54Z,2026-11-25T11:08:54Z,0873,Bot_10_g4,-2.07
+2026-11-25T11:04:15Z,2026-11-25T11:09:00Z,0872,Bot_10_g4,-30.01
+2026-11-25T11:06:57Z,2026-11-25T11:11:43Z,0868,Bot_10_g4,-22.32
+2026-11-25T11:07:02Z,2026-11-25T11:11:47Z,0868,Bot_06_g3,-22.42
+2026-11-25T11:10:48Z,2026-11-25T11:14:37Z,0874,Bot_07,98.74
+2026-11-25T11:08:35Z,2026-11-25T11:14:38Z,0874,Bot_16_g5,114.07
+2026-11-25T11:16:10Z,2026-11-25T11:18:45Z,0875,Bot_10_g4,132.58
+2026-11-25T11:16:10Z,2026-11-25T11:18:45Z,0875,Bot_01,132.58
+2026-11-25T11:19:53Z,2026-11-25T11:21:10Z,0876,Bot_06_g3,-23.87
+2026-11-25T11:12:06Z,2026-11-25T11:23:10Z,0873,Bot_16_g5,-52.3
+2026-11-25T11:14:42Z,2026-11-25T11:24:48Z,0872,Bot_16_g5,-48.21
+2026-11-25T11:19:54Z,2026-11-25T11:27:45Z,0876,Bot_03_g4,-11.37
+2026-11-25T11:25:23Z,2026-11-25T11:28:26Z,0877,Bot_16_g5,46.32
+2026-11-25T11:31:46Z,2026-11-25T11:34:36Z,0878,Bot_10_g4,-7.5
+2026-11-25T11:31:46Z,2026-11-25T11:34:36Z,0878,Bot_01,-9.1
+2026-11-25T11:31:47Z,2026-11-25T11:34:36Z,0878,Bot_08_g6,-6.93
+2026-11-25T11:05:38Z,2026-11-25T11:36:02Z,0873,Bot_01,-15.0
+2026-11-25T11:35:33Z,2026-11-25T11:39:19Z,0879,Bot_06_g3,-9.51
+2026-11-25T11:37:05Z,2026-11-25T11:41:51Z,0873,Bot_06_g3,-15.62
+2026-11-25T11:41:07Z,2026-11-25T11:43:32Z,0880,Bot_01,-78.79
+2026-11-25T11:41:07Z,2026-11-25T11:43:32Z,0880,Bot_06_g3,-78.86
+2026-11-25T11:39:26Z,2026-11-25T11:44:08Z,0881,Bot_08_g6,-8.84
+2026-11-25T11:14:52Z,2026-11-25T11:45:16Z,0882,Bot_01,18.05
+2026-11-25T11:35:35Z,2026-11-25T11:46:23Z,0879,Bot_01,-17.68
+2026-11-25T11:45:58Z,2026-11-25T11:46:58Z,0882,Bot_06_g3,-91.68
+2026-11-25T11:10:03Z,2026-11-25T11:46:58Z,0882,Bot_16_g5,-87.85
+2026-11-25T11:48:40Z,2026-11-25T11:53:26Z,0883,Bot_06_g3,-3.54
+2026-11-25T11:48:56Z,2026-11-25T11:54:13Z,0884,Bot_01,-48.05
+2026-11-25T11:50:31Z,2026-11-25T11:58:01Z,0885,Bot_01,7.67
+2026-11-25T11:50:31Z,2026-11-25T11:58:01Z,0885,Bot_16_g5,7.78
+2026-11-25T11:48:55Z,2026-11-25T11:59:42Z,0883,Bot_01,10.42
+2026-11-25T12:06:40Z,2026-11-25T12:07:54Z,0886,Bot_16_g5,-91.19
+2026-11-25T12:09:29Z,2026-11-25T12:12:47Z,0887,Bot_01,-42.92
+2026-11-25T12:09:27Z,2026-11-25T12:14:12Z,0887,Bot_10_g4,-34.65
+2026-11-25T12:19:36Z,2026-11-25T12:22:35Z,0888,Bot_16_g5,44.88
+2026-11-25T12:31:25Z,2026-11-25T12:33:04Z,0889,Bot_06_g3,-28.84
+2026-11-25T12:31:04Z,2026-11-25T12:35:49Z,0890,Bot_06_g3,-15.33
+2026-11-25T12:31:26Z,2026-11-25T12:37:46Z,0889,Bot_02_g6,-62.53
+2026-11-25T12:33:37Z,2026-11-25T12:38:38Z,0887,Bot_20,-9.09
+2026-11-25T12:30:58Z,2026-11-25T12:43:08Z,0887,Bot_16_g5,-1.02
+2026-11-25T12:40:15Z,2026-11-25T12:44:56Z,0891,Bot_08_g6,16.33
+2026-11-25T12:39:50Z,2026-11-25T12:45:20Z,0892,Bot_05_g6,-16.3
+2026-11-25T12:38:03Z,2026-11-25T12:45:51Z,0892,Bot_16_g5,-51.67
+2026-11-25T12:51:02Z,2026-11-25T12:55:48Z,0891,Bot_16_g5,-52.79
+2026-11-25T12:31:04Z,2026-11-25T13:00:21Z,0890,Bot_02_g6,-49.46
+2026-11-25T13:13:10Z,2026-11-25T13:13:38Z,0893,Bot_16_g5,-91.29
+2026-11-25T13:02:32Z,2026-11-25T13:14:43Z,0894,Bot_16_g5,-51.95
+2026-11-25T13:16:29Z,2026-11-25T13:19:58Z,0895,Bot_16_g5,-91.45
+2026-11-25T13:23:00Z,2026-11-25T13:30:29Z,0896,Bot_16_g5,-69.42
+2026-11-25T13:22:06Z,2026-11-25T13:34:15Z,0897,Bot_16_g5,-10.35
+2026-11-25T13:34:28Z,2026-11-25T13:45:55Z,0898,Bot_16_g5,-34.52
+2026-11-25T13:42:21Z,2026-11-25T13:55:11Z,0899,Bot_16_g5,10.98
+2026-11-25T13:51:03Z,2026-11-25T14:03:12Z,0887,Bot_16_g5,-7.65
+2026-11-26T00:00:36Z,2026-11-26T00:00:52Z,0900,Bot_16_g5,-90.9
+2026-11-26T00:00:47Z,2026-11-26T00:00:52Z,0900,Bot_05_g6,-91.93
+2026-11-26T00:00:33Z,2026-11-26T00:00:57Z,0901,Bot_01,-92.12
+2026-11-26T00:00:34Z,2026-11-26T00:00:57Z,0901,Bot_05_g6,-92.12
+2026-11-26T00:00:48Z,2026-11-26T00:01:14Z,0902,Bot_10_g4,-87.93
+2026-11-26T00:00:48Z,2026-11-26T00:01:14Z,0902,Bot_15_g2,-87.9
+2026-11-26T00:01:28Z,2026-11-26T00:03:33Z,0903,Bot_04_g6,-3.79
+2026-11-26T00:03:33Z,2026-11-26T00:03:46Z,0904,Bot_01,-88.46
+2026-11-26T00:03:30Z,2026-11-26T00:03:46Z,0904,Bot_06_g3,-87.94
+2026-11-26T00:04:53Z,2026-11-26T00:07:48Z,0905,Bot_10_g4,-49.81
+2026-11-26T00:04:53Z,2026-11-26T00:07:48Z,0905,Bot_02_g6,-50.38
+2026-11-26T00:01:26Z,2026-11-26T00:11:50Z,0906,Bot_10_g4,-3.72
+2026-11-26T00:01:25Z,2026-11-26T00:13:35Z,0906,Bot_16_g5,2.44
+2026-11-26T00:13:37Z,2026-11-26T00:16:22Z,0907,Bot_16_g5,100.46
+2026-11-26T00:23:39Z,2026-11-26T00:24:16Z,0908,Bot_10_g4,-85.42
+2026-11-26T00:23:43Z,2026-11-26T00:24:16Z,0908,Bot_04_g6,-85.3
+2026-11-26T00:26:09Z,2026-11-26T00:28:48Z,0909,Bot_16_g5,116.19
+2026-11-26T00:27:38Z,2026-11-26T00:29:48Z,0910,Bot_16_g5,143.55
+2026-11-26T00:29:38Z,2026-11-26T00:32:16Z,0911,Bot_03_g4,-54.2
+2026-11-26T00:29:39Z,2026-11-26T00:32:18Z,0911,Bot_01,-58.02
+2026-11-26T00:36:58Z,2026-11-26T00:37:16Z,0912,Bot_06_g3,-24.98
+2026-11-26T00:37:57Z,2026-11-26T00:40:48Z,0913,Bot_06_g3,-16.79
+2026-11-26T00:46:46Z,2026-11-26T00:47:01Z,0914,Bot_08_g6,-50.5
+2026-11-26T00:46:45Z,2026-11-26T00:47:01Z,0914,Bot_01,-50.5
+2026-11-26T00:37:18Z,2026-11-26T00:48:03Z,0913,Bot_01,43.05
+2026-11-26T00:47:44Z,2026-11-26T00:50:00Z,0915,Bot_10_g4,-50.81
+2026-11-26T00:49:08Z,2026-11-26T00:50:02Z,0915,Bot_06_g3,-51.43
+2026-11-26T00:48:30Z,2026-11-26T00:50:55Z,0914,Bot_03_g4,14.69
+2026-11-26T00:51:32Z,2026-11-26T00:53:05Z,0916,Bot_06_g3,2.54
+2026-11-26T00:51:36Z,2026-11-26T00:54:50Z,0916,Bot_01,-46.28
+2026-11-26T01:15:09Z,2026-11-26T16:32:39Z,0906,Bot_16_g5,-91.12
+2026-11-26T16:35:00Z,2026-11-26T16:37:36Z,0917,Bot_16_g5,109.58
+2026-11-26T16:35:00Z,2026-11-26T16:37:36Z,0917,Bot_01,111.37
+2026-11-26T16:39:38Z,2026-11-26T16:41:55Z,0918,Bot_20,28.24
+2026-11-26T16:44:07Z,2026-11-26T16:46:43Z,0920,Bot_16_g5,113.56
+2026-11-26T16:44:17Z,2026-11-26T16:46:44Z,0920,Bot_02_g6,70.84
+2026-11-26T16:45:36Z,2026-11-26T16:47:42Z,0921,Bot_05_g6,30.4
+2026-11-26T16:45:36Z,2026-11-26T16:47:42Z,0921,Bot_01,27.8
+2026-11-26T16:44:42Z,2026-11-26T16:49:27Z,0919,Bot_10_g4,-40.45
+2026-11-26T16:46:55Z,2026-11-26T16:49:52Z,0922,Bot_10_g4,118.21
+2026-11-26T16:47:01Z,2026-11-26T16:49:52Z,0922,Bot_04_g6,101.44
+2026-11-26T16:45:10Z,2026-11-26T16:49:56Z,0918,Bot_06_g3,-16.61
+2026-11-26T16:45:24Z,2026-11-26T16:50:10Z,0923,Bot_10_g4,-22.38
+2026-11-26T16:50:27Z,2026-11-26T16:53:29Z,0924,Bot_05_g6,-35.68
+2026-11-26T16:52:30Z,2026-11-26T16:53:30Z,0924,Bot_04_g6,-49.32
+2026-11-26T16:54:28Z,2026-11-26T16:55:00Z,0925,Bot_06_g3,-88.57
+2026-11-26T16:54:28Z,2026-11-26T16:55:00Z,0925,Bot_01,-88.57
+2026-11-26T16:44:41Z,2026-11-26T16:55:17Z,0919,Bot_03_g4,-37.46
+2026-11-26T16:56:14Z,2026-11-26T16:56:42Z,0926,Bot_01,-88.65
+2026-11-26T16:56:13Z,2026-11-26T16:56:42Z,0926,Bot_06_g3,-87.88
+2026-11-26T16:58:17Z,2026-11-26T17:00:05Z,0927,Bot_16_g5,-87.61
+2026-11-26T17:01:02Z,2026-11-26T17:01:15Z,0928,Bot_16_g5,-88.9
+2026-11-26T16:57:17Z,2026-11-26T17:01:23Z,0929,Bot_10_g4,-53.89
+2026-11-26T17:04:47Z,2026-11-26T17:07:21Z,0931,Bot_16_g5,-49.81
+2026-11-26T17:10:03Z,2026-11-26T17:10:29Z,0932,Bot_10_g4,-88.04
+2026-11-26T17:11:51Z,2026-11-26T17:14:11Z,0933,Bot_10_g4,91.37
+2026-11-26T17:12:06Z,2026-11-26T17:14:11Z,0933,Bot_02_g6,35.24
+2026-11-26T16:43:49Z,2026-11-26T17:14:14Z,0918,Bot_01,-23.29
+2026-11-26T17:15:34Z,2026-11-26T17:15:41Z,0934,Bot_16_g5,-87.97
+2026-11-26T17:18:03Z,2026-11-26T17:20:37Z,0935,Bot_16_g5,93.66
+2026-11-26T17:11:10Z,2026-11-26T17:23:19Z,0923,Bot_16_g5,-23.45
+2026-11-26T17:22:38Z,2026-11-26T17:25:50Z,0937,Bot_04_g6,-42.05
+2026-11-26T17:22:38Z,2026-11-26T17:25:54Z,0937,Bot_10_g4,-66.69
+2026-11-26T17:28:49Z,2026-11-26T17:31:52Z,0938,Bot_16_g5,103.69
+2026-11-26T17:28:46Z,2026-11-26T17:31:53Z,0938,Bot_06_g3,87.63
+2026-11-26T17:33:05Z,2026-11-26T17:33:35Z,0939,Bot_01,-88.59
+2026-11-26T17:33:04Z,2026-11-26T17:33:35Z,0939,Bot_06_g3,-88.11
+2026-11-26T17:36:25Z,2026-11-26T17:37:31Z,0940,Bot_16_g5,-88.47
+2026-11-26T17:38:40Z,2026-11-26T17:38:51Z,0941,Bot_16_g5,-87.96
+2026-11-26T17:28:44Z,2026-11-26T17:39:20Z,0923,Bot_03_g4,-15.48
+2026-11-26T17:36:31Z,2026-11-26T17:39:30Z,0942,Bot_16_g5,-46.55
+2026-11-26T17:39:58Z,2026-11-26T17:40:15Z,0944,Bot_05_g6,-49.73
+2026-11-26T17:40:25Z,2026-11-26T17:40:28Z,0945,Bot_03_g4,-90.42
+2026-11-26T17:40:13Z,2026-11-26T17:40:28Z,0945,Bot_16_g5,-88.05
+2026-11-26T17:40:42Z,2026-11-26T17:42:19Z,0946,Bot_16_g5,-48.88
+2026-11-26T17:40:42Z,2026-11-26T17:42:21Z,0946,Bot_08_g6,-62.33
+2026-11-26T17:40:35Z,2026-11-26T17:42:29Z,0946,Bot_04_g6,-72.67
+2026-11-26T17:39:55Z,2026-11-26T17:43:25Z,0947,Bot_05_g6,105.53
+2026-11-26T17:45:46Z,2026-11-26T17:45:54Z,0948,Bot_16_g5,-87.91
+2026-11-26T18:49:15Z,2026-11-26T18:50:01Z,0949,Bot_20,-23.25
+2026-11-27T02:52:55Z,2026-11-27T02:57:56Z,0950,Bot_20,-3.76
+2026-11-27T04:04:17Z,2026-11-27T04:13:34Z,0951,Bot_20,-13.08
+2026-11-27T05:12:39Z,2026-11-27T05:17:39Z,0952,Bot_20,-4.46
+2026-11-27T05:20:15Z,2026-11-27T05:25:08Z,0953,Bot_20,85.96
+2026-11-27T08:33:21Z,2026-11-27T08:35:42Z,0954,Bot_20,-28.55
+2026-11-27T17:51:50Z,2026-11-27T18:03:15Z,0955,Bot_20,1.06
+2026-11-27T18:06:34Z,2026-11-27T18:07:36Z,0956,Bot_20,-9.01
+2026-11-27T18:10:43Z,2026-11-27T18:10:58Z,0957,Bot_15_g7,-88.7
+2026-11-27T18:19:06Z,2026-11-27T18:23:26Z,0956,Bot_10_g4,80.26
+2026-11-27T18:21:30Z,2026-11-27T18:33:40Z,0958,Bot_15_g7,-42.28
+2026-11-27T18:41:18Z,2026-11-27T18:43:27Z,0959,Bot_10_g4,-85.51
+2026-11-27T19:02:09Z,2026-11-27T19:04:05Z,0960,Bot_20,-19.09
+2026-11-27T19:09:18Z,2026-11-27T19:09:33Z,0962,Bot_10_g4,-88.39
+2026-11-27T19:12:48Z,2026-11-27T19:13:08Z,0963,Bot_15_g7,-88.42
+2026-11-27T19:31:30Z,2026-11-27T19:33:53Z,0964,Bot_08_g6,119.68
+2026-11-27T19:33:40Z,2026-11-27T19:36:47Z,0965,Bot_08_g6,-47.95
+2026-11-27T19:39:40Z,2026-11-27T19:39:45Z,0966,Bot_10_g4,12.86
+2026-11-27T19:48:13Z,2026-11-27T19:48:28Z,0968,Bot_10_g4,-89.91
+2026-11-27T19:50:56Z,2026-11-27T19:51:10Z,0970,Bot_08_g6,-89.18
+2026-11-27T20:24:37Z,2026-11-27T20:25:47Z,0972,Bot_08_g6,-50.16
+2026-11-27T20:23:04Z,2026-11-27T20:27:46Z,0973,Bot_08_g6,-27.76
+2026-11-27T20:28:08Z,2026-11-27T20:30:41Z,0974,Bot_05_g6,-49.7
+2026-11-27T20:50:51Z,2026-11-27T20:57:27Z,0975,Bot_05_g6,1.94
+2026-11-27T21:03:18Z,2026-11-27T21:03:43Z,0976,Bot_05_g6,-87.98
+2026-11-27T21:02:51Z,2026-11-27T21:05:03Z,0977,Bot_08_g6,47.8
+2026-11-27T21:26:03Z,2026-11-27T21:28:45Z,0978,Bot_02_g6,15.23
+2026-11-27T21:28:20Z,2026-11-27T21:28:49Z,0979,Bot_06_g3,-88.37
+2026-11-27T21:29:03Z,2026-11-27T21:32:17Z,0980,Bot_08_g6,-52.39
+2026-11-27T21:27:50Z,2026-11-27T21:32:17Z,0980,Bot_04_g6,-41.48
+2026-11-27T21:30:49Z,2026-11-27T21:32:24Z,0981,Bot_04_g6,-88.32
+2026-11-27T21:30:22Z,2026-11-27T21:33:45Z,0982,Bot_02_g6,70.53
+2026-11-27T21:32:19Z,2026-11-27T21:34:44Z,0983,Bot_16_g5,59.19
+2026-11-27T21:32:21Z,2026-11-27T21:34:44Z,0983,Bot_01,45.7
+2026-11-27T21:36:12Z,2026-11-27T21:36:57Z,0984,Bot_02_g6,-90.91
+2026-11-27T21:30:28Z,2026-11-27T21:37:20Z,0985,Bot_01,-55.45
+2026-11-27T21:30:38Z,2026-11-27T21:37:20Z,0985,Bot_05_g6,-50.89
+2026-11-27T21:38:36Z,2026-11-27T21:38:42Z,0986,Bot_16_g5,-88.1
+2026-11-27T21:35:32Z,2026-11-27T21:40:12Z,0987,Bot_07,-0.52
+2026-11-27T21:39:17Z,2026-11-27T21:41:45Z,0988,Bot_03_g4,105.79
+2026-11-27T21:39:41Z,2026-11-27T21:48:22Z,0990,Bot_06_g3,63.11
+2026-11-27T21:42:54Z,2026-11-27T21:48:22Z,0990,Bot_07,37.87
+2026-11-27T21:44:39Z,2026-11-27T21:50:20Z,0987,Bot_06_g3,-21.86
+2026-11-27T21:49:23Z,2026-11-27T21:50:38Z,0991,Bot_06_g3,-41.8
+2026-11-27T21:49:23Z,2026-11-27T21:50:38Z,0991,Bot_08_g6,-41.8
+2026-11-27T21:49:00Z,2026-11-27T21:51:55Z,0991,Bot_03_g4,-48.28
+2026-11-27T21:43:04Z,2026-11-27T21:53:40Z,0987,Bot_03_g4,-26.68
+2026-11-27T21:57:38Z,2026-11-27T21:57:52Z,0993,Bot_11,0.74
+2026-11-27T21:56:44Z,2026-11-27T21:58:41Z,0993,Bot_04_g6,-46.4
+2026-11-27T21:58:43Z,2026-11-27T22:02:04Z,0994,Bot_06_g3,53.71
+2026-11-27T22:03:07Z,2026-11-27T22:05:13Z,0995,Bot_06_g3,-38.64
+2026-11-27T22:07:27Z,2026-11-27T22:07:59Z,0996,Bot_01,-89.03
+2026-11-27T22:07:25Z,2026-11-27T22:07:59Z,0996,Bot_02_g6,-88.39
+2026-11-27T22:09:09Z,2026-11-27T22:11:37Z,0998,Bot_02_g6,63.33
+2026-11-27T22:12:12Z,2026-11-27T22:12:25Z,0999,Bot_02_g6,-88.37
+2026-11-27T22:13:05Z,2026-11-27T22:13:26Z,1000,Bot_02_g6,-88.17
+2026-11-27T22:44:28Z,2026-11-27T22:49:09Z,1001,Bot_07,-8.09
+2026-11-27T22:44:50Z,2026-11-27T22:55:27Z,1001,Bot_03_g4,-24.38
+2026-11-27T22:51:26Z,2026-11-27T22:56:07Z,1002,Bot_08_g6,-8.32
+2026-11-27T22:51:41Z,2026-11-27T23:22:05Z,1002,Bot_01,-17.99
+2026-11-28T00:00:29Z,2026-11-28T00:02:31Z,1003,Bot_05_g6,29.57
+2026-11-28T00:04:17Z,2026-11-28T00:11:07Z,1004,Bot_03_g4,-52.14
+2026-11-28T00:04:33Z,2026-11-28T00:11:09Z,1004,Bot_05_g6,-52.89
+2026-11-28T00:11:15Z,2026-11-28T00:13:24Z,1005,Bot_01,86.23
+2026-11-28T00:12:00Z,2026-11-28T00:15:41Z,1006,Bot_04_g6,95.93
+2026-11-28T00:12:54Z,2026-11-28T00:16:42Z,1007,Bot_08_g6,60.25
+2026-11-28T00:12:53Z,2026-11-28T00:16:42Z,1007,Bot_04_g6,72.81
+2026-11-28T00:15:51Z,2026-11-28T00:21:04Z,1008,Bot_06_g3,-26.8
+2026-11-28T00:16:20Z,2026-11-28T00:21:04Z,1008,Bot_16_g5,-33.48
+2026-11-28T00:19:52Z,2026-11-28T00:24:36Z,1010,Bot_04_g6,-6.39
+2026-11-28T00:22:46Z,2026-11-28T00:24:55Z,1009,Bot_01,58.73
+2026-11-28T00:24:00Z,2026-11-28T00:25:03Z,1011,Bot_04_g6,-46.98
+2026-11-28T00:24:26Z,2026-11-28T00:25:04Z,1011,Bot_01,-54.14
+2026-11-28T00:19:52Z,2026-11-28T00:26:40Z,1010,Bot_16_g5,-61.27
+2026-11-28T00:26:00Z,2026-11-28T00:28:21Z,1012,Bot_06_g3,-56.07
+2026-11-28T00:31:17Z,2026-11-28T00:35:46Z,1013,Bot_05_g6,-55.3
+2026-11-28T00:34:56Z,2026-11-28T00:42:55Z,1014,Bot_05_g6,60.88
+2026-11-28T00:42:04Z,2026-11-28T00:44:12Z,1015,Bot_02_g6,14.41
+2026-11-28T00:39:37Z,2026-11-28T00:44:43Z,1016,Bot_04_g6,16.78
+2026-11-28T00:42:53Z,2026-11-28T00:47:27Z,1017,Bot_03_g4,107.43
+2026-11-28T00:45:31Z,2026-11-28T00:47:44Z,1018,Bot_01,62.07
+2026-11-28T00:45:30Z,2026-11-28T00:47:44Z,1018,Bot_08_g6,67.27
+2026-11-28T00:51:44Z,2026-11-28T00:52:21Z,1019,Bot_01,-55.59
+2026-11-28T00:51:43Z,2026-11-28T00:52:26Z,1019,Bot_03_g4,-63.91
+2026-11-28T00:48:22Z,2026-11-28T00:53:02Z,1020,Bot_07,-5.21
+2026-11-28T00:52:33Z,2026-11-28T00:53:29Z,1021,Bot_01,-90.58
+2026-11-28T00:52:20Z,2026-11-28T00:53:29Z,1021,Bot_15_g7,-89.29
+2026-11-28T00:49:25Z,2026-11-28T01:00:02Z,1020,Bot_03_g4,-23.27
+2026-11-28T00:54:02Z,2026-11-28T01:00:59Z,1024,Bot_04_g6,40.84
+2026-11-28T00:54:03Z,2026-11-28T01:01:00Z,1024,Bot_02_g6,40.78
+2026-11-28T01:09:31Z,2026-11-28T01:14:14Z,1026,Bot_04_g6,-41.25
+2026-11-28T01:11:50Z,2026-11-28T01:17:41Z,1025,Bot_02_g6,-15.01
+2026-11-28T01:16:09Z,2026-11-28T01:18:17Z,1027,Bot_10_g4,-51.01
+2026-11-28T01:16:10Z,2026-11-28T01:18:17Z,1027,Bot_08_g6,-45.15
+2026-11-28T01:19:28Z,2026-11-28T01:25:24Z,1020,Bot_15_g7,78.16
+2026-11-28T01:19:23Z,2026-11-28T01:25:24Z,1020,Bot_16_g5,78.63
+2026-11-28T01:29:59Z,2026-11-28T01:33:42Z,1029,Bot_02_g6,-44.73
+2026-11-28T01:30:09Z,2026-11-28T01:33:42Z,1029,Bot_01,-45.79
+2026-11-28T02:04:46Z,2026-11-28T02:06:57Z,1031,Bot_05_g6,-12.26
+2026-11-28T02:04:48Z,2026-11-28T02:06:58Z,1031,Bot_08_g6,-20.14
+2026-11-28T02:05:01Z,2026-11-28T02:07:17Z,1030,Bot_15_g7,31.37
+2026-11-28T02:05:01Z,2026-11-28T02:07:19Z,1030,Bot_16_g5,34.37
+2026-11-28T02:06:58Z,2026-11-28T02:08:19Z,1032,Bot_04_g6,-48.48
+2026-11-28T02:09:27Z,2026-11-28T02:12:11Z,1032,Bot_16_g5,14.47
+2026-11-28T02:07:02Z,2026-11-28T02:12:11Z,1032,Bot_03_g4,-0.18
+2026-11-28T02:19:49Z,2026-11-28T02:20:11Z,1033,Bot_04_g6,-68.96
+2026-11-28T02:20:37Z,2026-11-28T02:22:47Z,1034,Bot_10_g4,-53.69
+2026-11-28T02:20:58Z,2026-11-28T02:22:49Z,1034,Bot_01,-59.43
+2026-11-28T02:47:17Z,2026-11-28T02:52:57Z,1035,Bot_05_g6,-68.58
+2026-11-28T02:49:10Z,2026-11-28T02:52:57Z,1035,Bot_16_g5,-70.7
+2026-11-28T03:00:30Z,2026-11-28T03:03:04Z,1036,Bot_04_g6,-58.5
+2026-11-28T02:52:40Z,2026-11-28T03:03:17Z,1037,Bot_03_g4,-34.58
+2026-11-28T03:20:20Z,2026-11-28T03:20:59Z,1038,Bot_01,-41.89
+2026-11-28T03:19:56Z,2026-11-28T03:22:22Z,1038,Bot_16_g5,-46.65
+2026-11-28T03:38:24Z,2026-11-28T03:43:08Z,1039,Bot_04_g6,-14.89
+2026-11-28T03:40:08Z,2026-11-28T03:44:37Z,1039,Bot_05_g6,-24.26
+2026-11-28T03:45:47Z,2026-11-28T03:48:41Z,1040,Bot_02_g6,42.11
+2026-11-28T03:45:48Z,2026-11-28T03:48:41Z,1040,Bot_01,32.77
+2026-11-28T03:51:03Z,2026-11-28T03:55:42Z,1039,Bot_07,-16.67
+2026-11-28T04:05:39Z,2026-11-28T04:09:03Z,1041,Bot_02_g6,184.28
+2026-11-28T04:05:38Z,2026-11-28T04:09:03Z,1041,Bot_01,183.67
+2026-11-28T04:09:49Z,2026-11-28T18:28:30Z,1039,Bot_04_g6,-90.26
+2026-11-28T04:11:12Z,2026-11-28T18:28:31Z,1039,Bot_05_g6,-88.29
+2026-11-28T18:26:38Z,2026-11-28T18:31:24Z,1042,Bot_10_g4,-23.62
+2026-11-28T18:28:31Z,2026-11-28T18:34:13Z,1042,Bot_03_g8,-21.36
+2026-11-28T18:34:47Z,2026-11-28T18:37:32Z,1043,Bot_01,145.23
+2026-11-28T18:34:46Z,2026-11-28T18:37:32Z,1043,Bot_16_g5,152.39
+2026-11-28T18:36:32Z,2026-11-28T18:41:00Z,1042,Bot_07,-7.86
+2026-11-28T18:37:49Z,2026-11-28T18:41:11Z,1045,Bot_02_g6,-2.35
+2026-11-28T18:27:49Z,2026-11-28T18:43:38Z,1046,Bot_15_g7,-1.82
+2026-11-28T18:38:39Z,2026-11-28T18:44:20Z,1047,Bot_03_g8,-30.62
+2026-11-28T18:45:39Z,2026-11-28T18:46:53Z,1048,Bot_05_g6,-55.97
+2026-11-28T18:42:50Z,2026-11-28T18:47:19Z,1049,Bot_05_g6,-44.8
+2026-11-28T18:44:03Z,2026-11-28T18:48:59Z,1049,Bot_01,-51.82
+2026-11-28T18:38:46Z,2026-11-28T18:50:42Z,1047,Bot_16_g5,-25.29
+2026-11-28T18:50:12Z,2026-11-28T18:52:48Z,1051,Bot_03_g8,-48.9
+2026-11-28T18:49:13Z,2026-11-28T18:53:54Z,1052,Bot_08_g6,-2.59
+2026-11-28T18:49:13Z,2026-11-28T18:53:56Z,1052,Bot_04_g6,-2.59
+2026-11-28T18:55:46Z,2026-11-28T18:56:19Z,1053,Bot_16_g5,-47.81
+2026-11-28T18:54:30Z,2026-11-28T18:57:27Z,1054,Bot_08_g6,23.78
+2026-11-28T18:58:10Z,2026-11-28T18:59:08Z,1055,Bot_08_g6,-51.16
+2026-11-28T18:56:27Z,2026-11-28T19:01:10Z,1056,Bot_04_g6,-5.29
+2026-11-28T18:57:30Z,2026-11-28T19:02:15Z,1056,Bot_10_g4,-14.21
+2026-11-28T18:57:56Z,2026-11-28T19:03:37Z,1046,Bot_06_g3,-6.32
+2026-11-28T19:01:32Z,2026-11-28T19:04:05Z,1057,Bot_02_g6,123.6
+2026-11-28T19:04:15Z,2026-11-28T19:06:03Z,1058,Bot_06_g3,-46.04
+2026-11-28T19:06:07Z,2026-11-28T19:08:29Z,1059,Bot_10_g4,75.91
+2026-11-28T19:13:22Z,2026-11-28T19:15:32Z,1061,Bot_01,57.7
+2026-11-28T19:13:09Z,2026-11-28T19:15:32Z,1061,Bot_10_g4,99.83
+2026-11-28T19:10:59Z,2026-11-28T19:15:51Z,1060,Bot_01,-36.98
+2026-11-28T19:09:26Z,2026-11-28T19:21:35Z,1047,Bot_15_g7,-33.71
+2026-11-28T19:25:37Z,2026-11-28T19:30:18Z,1052,Bot_08_g6,-16.82
+2026-11-28T19:25:39Z,2026-11-28T19:30:25Z,1052,Bot_10_g4,-16.82
+2026-11-28T19:28:36Z,2026-11-28T19:30:48Z,1062,Bot_01,139.02
+2026-11-28T19:36:56Z,2026-11-28T19:41:37Z,1063,Bot_08_g6,-11.21
+2026-11-28T19:37:21Z,2026-11-28T19:42:04Z,1064,Bot_04_g6,-6.68
+2026-11-28T19:37:41Z,2026-11-28T19:42:23Z,1064,Bot_08_g6,-8.5
+2026-11-28T19:30:16Z,2026-11-28T19:42:25Z,1056,Bot_15_g7,-12.06
+2026-11-28T19:41:32Z,2026-11-28T19:42:27Z,1065,Bot_16_g5,-88.34
+2026-11-28T19:37:01Z,2026-11-28T19:48:58Z,1066,Bot_16_g5,-3.57
+2026-11-28T19:43:57Z,2026-11-28T19:49:39Z,1049,Bot_06_g3,-27.06
+2026-11-28T19:47:56Z,2026-11-28T19:50:14Z,1067,Bot_10_g4,27.44
+2026-11-28T19:47:47Z,2026-11-28T19:50:15Z,1068,Bot_06_g3,-59.44
+2026-11-28T19:50:53Z,2026-11-28T19:53:15Z,1069,Bot_01,82.63
+2026-11-28T19:53:39Z,2026-11-30T06:11:37Z,1070,Bot_10_g4,-49.81
+2026-11-23T06:53:07Z,2026-11-30T06:14:08Z,0624,Bot_16_g2,-90.47</script>
+<script>
+{
+const $ = (id) => document.getElementById(id), pct = (v, d = 1) => `${v < 0 ? "\u2212" : "+"}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}%`;
+const plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
+let text = null, shown = null;
+
+function look() {
+  if (text === null) return;
+  const tried = Math.max(1, Math.floor(Number($("tried").value) || 1)), stake = Number($("stake").value) || null, most = Number($("most").value) || 100;
+  try {
+    const trades = read(text, stake);
+    show(judge(trades, tried, most), trades);
+  } catch (e) {
+    if (!(e instanceof CantRead)) throw e;
+    if (e.message.startsWith("I found the profit")) $("stakerow").hidden = false;
+    $("what").textContent = "I can't read that";
+    $("why").textContent = e.message;
+    $("plot").hidden = $("scale").hidden = $("facts").hidden = $("details").hidden = true;
+  }
+}
+
+function rows(id, list) {
+  $(id).tBodies[0].replaceChildren(...list.map((cells) => { const tr = document.createElement("tr"); cells.forEach((c, i) => { const cell = document.createElement(i ? "td" : "th"); cell.textContent = c; tr.append(cell); }); return tr; }));
+}
+
+function points(id, list) {
+  $(id).replaceChildren(...list.map((x) => { const li = document.createElement("li"); li.textContent = x; return li; }));
+}
+
+function show(j, t) {
+  const [what, why] = words(j), only = j.few === 1 ? "one trade" : `${j.few} trades`;
+  $("what").textContent = what;
+  $("why").textContent = why + (j.few ? ` All of the profit comes from ${only}.` : "");
+  $("plot").hidden = $("scale").hidden = $("facts").hidden = $("details").hidden = false;
+  rows("facts", [
+    [`Average of ${plural(j.trades, "trade")}`, pct(j.average)], ["Where the true average probably is", `${pct(j.low)} to ${pct(j.high)}`], ["A typical trade", pct(j.typical)], ["Average without the best trade", pct(j.without_best)],
+    ["Trades that won", `${Math.round(100 * j.won)}%`], ["First half, second half", `${pct(j.first_half)}, ${pct(j.second_half)}`], ["What the gambler has", `${j.money < 1000 ? j.money.toFixed(2) : Math.round(Math.min(j.money, 1e9)).toLocaleString("en-US")} of ${j.goal.toLocaleString("en-US")}`]]);
+  $("oddbox").hidden = !j.odd.length;
+  points("odd", j.odd);
+  points("notes", j.notes);
+  $("next").textContent = `The next ${Math.min(j.trades, 1000).toLocaleString("en-US")} trades, drawn from yours 1,000 times. The first column is the share of the account that goes into every trade.`;
+  rows("futures", j.futures.map((f) => [`${100 * f.share}%`, pct(f.typical, 0), `${Math.round(100 * f.halved)}% of the time`]));
+  $("whobox").hidden = j.who.length < 2;
+  const need = j.goal * j.who.length;
+  $("whotext").textContent = `There are ${j.who.length} in your list, and with that many one always looks good. So each of them needs ${need.toLocaleString("en-US")} for a proof.${j.who.length > 10 ? " These are the ten that got the furthest." : ""}`;
+  rows("who", j.who.slice(0, 10).map((e) => [e.name, e.trades.toLocaleString("en-US"), pct(e.average), e.money < 1000 ? e.money.toFixed(2) : Math.round(Math.min(e.money, 1e9)).toLocaleString("en-US")]));
+  draw(t.result);
+}
+
+// What all trades together made, counted in stakes, and the same without the best three
+function draw(r) {
+  const top = new Set(r.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1])), all = [0], less = [0];
+  r.forEach((x, i) => { all.push(all[i] + x / 100); less.push(less[i] + (top.has(i) ? 0 : x / 100)); });
+  const low = Math.min(...[all, less].map((a) => a.reduce((x, y) => Math.min(x, y)))), high = Math.max(...[all, less].map((a) => a.reduce((x, y) => Math.max(x, y)))), y = (v) => 184 - (178 * (v - low)) / (high - low || 1), x = (i) => (1000 * i) / r.length;
+  const step = Math.max(1, Math.floor(r.length / 500)), line = (a) => a.flatMap((v, i) => (i % step && i < r.length ? [] : [`${x(i).toFixed(1)},${y(v).toFixed(1)}`])).join(" ");
+  $("chart").innerHTML = `<line x1="0" x2="1000" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" opacity=".35" vector-effect="non-scaling-stroke"/><polyline points="${line(less)}" fill="none" stroke="var(--red)" stroke-width="2" vector-effect="non-scaling-stroke"/><polyline points="${line(all)}" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+  $("chart").setAttribute("aria-label", `All trades together made ${all.at(-1).toFixed(1)} stakes, without the best three ${less.at(-1).toFixed(1)}`);
+  let a = y(all.at(-1)) - 9, b = y(less.at(-1)) - 9;
+  if (Math.abs(a - b) < 20) { const middle = (a + b) / 2, sign = a <= b ? 1 : -1; a = middle - 10 * sign; b = middle + 10 * sign; }
+  const shift = Math.max(0, -Math.min(a, b)) - Math.max(0, Math.max(a, b) - 172);
+  $("lall").style.top = `${a + shift}px`;
+  $("lbest").style.top = `${b + shift}px`;
+  $("lall").textContent = "all trades";
+  $("lbest").textContent = "without top 3";
+  $("lbest").style.color = "var(--red)";
+  $("scale").textContent = "Everything added up, if every trade gets the same stake. The thin line is zero.";
+  shown = { all, less, n: r.length };
+}
+
+$("plot").onpointermove = (e) => {
+  if (!shown) return;
+  const box = $("chart").getBoundingClientRect(), i = Math.round(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * shown.n), tip = $("tip");
+  tip.hidden = false;
+  tip.textContent = `after ${plural(i, "trade")}: ${shown.all[i].toFixed(1)} stakes, without the best three ${shown.less[i].toFixed(1)}`;
+  tip.style.left = `${Math.min(Math.max(0, e.clientX - box.left - tip.offsetWidth / 2), box.width - tip.offsetWidth)}px`;
+};
+$("plot").onpointerleave = () => { $("tip").hidden = true; };
+
+function use(content, about, tried = 1) {
+  text = content;
+  $("about").textContent = about;
+  $("tried").value = tried;
+  $("most").value = 100;
+  $("stakerow").hidden = true;
+  $("stake").value = "";
+  look();
+}
+
+async function open(file) {
+  if (file) use(await file.text(), file.name);
+}
+
+// 50 bots that flip a coin for 200 trades: +50% or -50%, minus nothing. Here is the luckiest one
+function flippers() {
+  const luck = noise(50 * 200, 2), bots = Array.from({ length: 50 }, (_, b) => Array.from({ length: 200 }, (_, k) => (luck[200 * b + k] < 0.5 ? -50 : 50)));
+  const best = bots.reduce((a, b) => (b.reduce((x, y) => x + y) > a.reduce((x, y) => x + y) ? b : a));
+  return `roi_pct\n${best.join("\n")}`;
+}
+
+$("choose").onclick = () => $("file").click();
+$("file").onchange = () => { open($("file").files[0]); $("file").value = ""; };
+$("mine").onclick = () => use($("example").textContent, "1,847 paper trades of my own bots over two weeks in November 2026.");
+$("flip").onclick = () => use(flippers(), "Made up: 50 bots flip a coin 200 times, and this is the luckiest one. The usual 95% range is above zero, so many would say it has an edge. It doesn't.", 50);
+$("tried").oninput = $("most").oninput = $("stake").oninput = look;
+for (const kind of ["dragover", "dragenter"]) addEventListener(kind, (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+for (const kind of ["dragleave", "drop"]) addEventListener(kind, () => $("drop").classList.remove("over"));
+addEventListener("drop", (e) => { e.preventDefault(); open(e.dataTransfer.files[0]); });
+$("mine").click();
+}
+</script>
+</body>
+</html>
