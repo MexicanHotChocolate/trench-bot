@@ -4,9 +4,9 @@ The rules are in paper/predictions_history.md: random graduates of December 12 t
 30 MB and goes on where it was when it is started again. SIGNATURE is any transaction from after those days, so that it does not have to page back from
 today. Nothing here trades, and no key is needed.
 
-How it gets to a moment in the past without reading everything in between: "the last transaction of this pool before that signature" is one tiny request,
-and the signature can belong to anybody. So the graduations of other coins, and launches where those are too far apart, serve as the clock. A transaction
-says how much was in the pool after it.
+A transaction says how much was in the pool after it, so all it needs is the last one before each moment. One request lists the last
+1,000 of a pool. For the busy ones there is a trick for the rest: "the last transaction of this pool before that signature" is one tiny request, and the
+signature can belong to anybody. So the graduations of other coins, and launches where those are too far apart, serve as the clock.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import json
 import sys
 import threading
 import time
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -42,6 +42,8 @@ EVERY_S = 30
 FAR_S = 45  # graduations further apart than this need launches in between
 NEAR_S = 15  # a moment is looked at if there is a signature this close to it
 A_SECOND, AT_ONCE = 0.85, 5  # questions of one kind: the free server answers 10 in 10 seconds, and refused ones count too
+PAGE, PAGES = 1000, 1  # signatures of the pool itself
+TOGETHER = 10  # coins at the same time: for old days the server needs 4 to 19 seconds per answer, but it answers many at once
 HEADERS = 900  # bytes around every answer
 HOME = Path("data/history")
 SHARED = Path("paper/graduates_history.json")
@@ -66,7 +68,7 @@ class Server:
         for attempt in range(6):
             try:
                 if getattr(self.own, "line", None) is None:
-                    self.own.line = http.client.HTTPSConnection(HOST, timeout=40)
+                    self.own.line = http.client.HTTPSConnection(HOST, timeout=90)
                 self.own.line.request("POST", "/", body, {"Content-Type": "application/json", "Accept-Encoding": "gzip"})
                 answer = self.own.line.getresponse()
                 raw = answer.read()
@@ -162,6 +164,29 @@ def moments(ask: Ask, clock: list[Mark], start: Mark) -> list[tuple[int, str]]:
     return out
 
 
+def listed(ask: Ask, clock: list[Mark], start: Mark, pool: str) -> tuple[list[tuple[int, str]], int]:
+    """(second, last transaction of the pool before it) for every 30 seconds, and from which second on this is known. Newest first is how the server
+    answers, so with a very busy pool the beginning is missing."""
+    end = next((m for m in clock[bisect_left(clock, (start[0] + 60 * MINUTES, "")):]), None)
+    if end is None:
+        return [], 60 * MINUTES + 1
+    found, before, whole = [], end[1].lstrip("!"), False
+    for _ in range(PAGES):
+        page = ask("getSignaturesForAddress", [[pool, {"limit": PAGE, "before": before, "until": start[1]}]])[0] or []
+        found += [(s["blockTime"], s["signature"]) for s in page if s["err"] is None]
+        if whole := len(page) < PAGE:
+            break
+        before = page[-1]["signature"]
+    found.reverse()  # now in the order of the chain
+    since = 0 if whole else found[0][0] - start[0] if found else 60 * MINUTES + 1
+    times, out = [t for t, _ in found], []
+    for at in range(EVERY_S, 60 * MINUTES + 1, EVERY_S):
+        if at >= since:
+            k = bisect_right(times, start[0] + at) - 1
+            out.append((at, found[k][1] if k >= 0 else start[1]))
+    return out, since
+
+
 def follow(ask: Ask, clock: list[Mark], start: Mark, tx: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """One graduate: [seconds, tokens, SOL] for every look. Only the first look when it has no normal pool, None when the transaction was no graduation."""
     tx = tx or ask("getTransaction", [read(start[1])])[0]
@@ -173,12 +198,16 @@ def follow(ask: Ask, clock: list[Mark], start: Mark, tx: dict[str, Any] | None =
     looks = [[0, *now]]
     if now[1] < NORMAL_SOL:
         return {"mint": mint, "start": start[0], "looks": looks}
-    seen, todo, emptied = {start[1]: now}, moments(ask, clock, start), False
+    seen, emptied = {start[1]: now}, False
+    ready, since = listed(ask, clock, start, pool)
+    todo = [(at, s, False) for at, s in (moments(ask, clock, start) if since else []) if at < since] + [(at, s, True) for at, s in ready]
     for part in (todo[k:k + 10] for k in range(0, len(todo), 10)):
         if emptied:  # what is left to know is only the price at minute 9
             part = [m for m in part if m[0] <= 540][-1:]
-        said = ask("getSignaturesForAddress", [[pool, {"limit": 1, "before": s}] for _, s in part])
-        last = [a[0]["signature"] if a else start[1] for a in said]
+        last = [s for _, s, _ in part]  # known already, or still to be asked for
+        asking = [k for k, (*_, known) in enumerate(part) if not known]
+        for k, a in zip(asking, ask("getSignaturesForAddress", [[pool, {"limit": 1, "before": last[k]}] for k in asking]), strict=True):
+            last[k] = a[0]["signature"] if a else start[1]
         for _ in range(3):
             fresh = [s for s in dict.fromkeys(last) if s not in seen]
             for s, t in zip(fresh, ask("getTransaction", [read(s) for s in fresh]), strict=True):
@@ -190,7 +219,7 @@ def follow(ask: Ask, clock: list[Mark], start: Mark, tx: dict[str, Any] | None =
             said = ask("getSignaturesForAddress", [[pool, {"limit": 1, "before": last[k]}] for k in mute])
             for k, a in zip(mute, said, strict=True):
                 last[k] = a[0]["signature"] if a else start[1]
-        for (at, _), s in zip(part, last, strict=True):
+        for (at, *_), s in zip(part, last, strict=True):
             if seen.get(s) is not None:
                 emptied |= at - looks[-1][0] <= GONE_WITHIN_S and seen[s][1] < (1 - GONE) * looks[-1][2]
                 looks.append([at, *seen[s]])
@@ -213,9 +242,9 @@ def collect(server: Server, clock: list[Mark], order: list[Mark], store: Path, w
         return row
 
     coins, met = [], set()
-    with ThreadPoolExecutor(3) as pool:
-        for k in range(0, len(order), 6):  # small parts, so not much more is read than needed
-            for row in pool.map(one, order[k:k + 6]):
+    with ThreadPoolExecutor(TOGETHER) as pool:
+        for k in range(0, len(order), TOGETHER):  # small parts, so not much more is read than needed
+            for row in pool.map(one, order[k:k + TOGETHER]):
                 if "stopped" in row:
                     print("stopped:", row["stopped"])
                     return coins
@@ -223,6 +252,7 @@ def collect(server: Server, clock: list[Mark], order: list[Mark], store: Path, w
                     met.add(row["mint"])
                     coins.append(row)
             print(f"{len(coins)} of {wanted} coins, {server.used / 1e6:.1f} MB", flush=True)
+            store.with_name("bytes.txt").write_text(str(server.used))  # it can be stopped at any time
             if len(coins) >= wanted:
                 break
     print()
