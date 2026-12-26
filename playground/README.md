@@ -2,6 +2,8 @@
 
 Write a rule in a few lines and play it on 1,483 real pump.fun launches from December 2026. It takes a second or two, and you need no keys and no money.
 
+The quickest way is [`index.html`](index.html) in this folder: download it, open it, type your rule and press Run. It's the same thing in JavaScript.
+
 ```python
 # my_rule.py
 def rule(coin):

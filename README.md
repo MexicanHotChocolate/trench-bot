@@ -11,13 +11,13 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 | I want to... | Do this | You need |
 |---|---|---|
 | **guess if a crowd is real**, against the AI | download [`radar/index.html`](radar/index.html) and open it | a browser |
-| **test my trading strategy** on 1,483 real launches | `python -m playground playground/rules/take_profit.py` | NumPy |
+| **test my trading strategy** on 1,483 real launches | download [`playground/index.html`](playground/index.html) and open it, or in Python: `python -m playground playground/rules/take_profit.py` | a browser, or NumPy |
 | **use the crash radar** in my own code | `pip install git+https://github.com/MexicanHotChocolate/trench-bot`, then `crash-radar --example` | NumPy |
 | **look up any coin** | `python -m radar.check COIN` or `python -m tools.graduate COIN` | the requirements |
 | **see the whole app** with recorded coins | `python -m tools.demo` | the requirements |
 | **run small scripts** like a live list of new coins | [the cookbook](cookbook/README.md) | the requirements |
 
-For everything but the first one:
+For everything that needs Python:
 
 ```
 git clone https://github.com/MexicanHotChocolate/trench-bot
@@ -38,7 +38,7 @@ def rule(coin):
         return "sell"
 ```
 
-`python -m playground my_rule.py` plays it on real launches in a second or two, with all fees and with orders that arrive late. It also counts how many rules you've tried, because with enough tries one always looks good. **So far every rule in there loses money, mine too.** If you beat it, [show me](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose). [How it works](playground/README.md)
+`python -m playground my_rule.py` plays it on real launches in a second or two, with all fees and with orders that arrive late. The [browser version](playground/index.html) does the same in JavaScript, and a test checks that both make exactly the same trades. It also counts how many rules you've tried, because with enough tries one always looks good. **So far every rule in there loses money, mine too.** If you beat it, [show me](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose). [How it works](playground/README.md)
 
 ## The crash radar
 
@@ -121,7 +121,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 390 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 392 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
