@@ -497,8 +497,19 @@ CREATE TABLE IF NOT EXISTS launch_rides (          -- what riding each launch wo
 CREATE INDEX IF NOT EXISTS ix_launch_rides_ts ON launch_rides (ts);
 """
 
+# What a coin looked like when it graduated. Its pool path is in grad_samples; together they answer who gets emptied (tools/after_report.py).
+SCHEMA_V15 = """
+CREATE TABLE IF NOT EXISTS grad_facts (
+    mint      TEXT PRIMARY KEY,
+    ts        REAL NOT NULL,
+    facts     TEXT NOT NULL                      -- JSON: wallets, holders, average purchase, what the crash radar thought
+);
+CREATE INDEX IF NOT EXISTS ix_grad_facts_ts ON grad_facts (ts);
+CREATE INDEX IF NOT EXISTS ix_grad_samples_ts ON grad_samples (ts);
+"""
+
 MIGRATIONS: dict[int, str] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4, 5: SCHEMA_V5, 6: SCHEMA_V6, 7: SCHEMA_V7, 8: SCHEMA_V8, 9: SCHEMA_V9,
-                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12, 13: SCHEMA_V13, 14: SCHEMA_V14}
+                              10: SCHEMA_V10, 11: SCHEMA_V11, 12: SCHEMA_V12, 13: SCHEMA_V13, 14: SCHEMA_V14, 15: SCHEMA_V15}
 LATEST_VERSION = max(MIGRATIONS)
 
 
