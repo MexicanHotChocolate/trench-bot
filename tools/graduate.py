@@ -12,7 +12,7 @@ from typing import Any
 
 from solders.pubkey import Pubkey
 
-from chain.constants import bonding_curve_pda
+from chain.pump_amm import canonical_pool, pool_shares
 from tools.after_report import MINUTES, NORMAL_SOL, pools
 from tools.chain_history import (
     GRADUATIONS,
@@ -30,14 +30,12 @@ MB = 3.0
 
 
 def graduation(ask: Ask, mint: str) -> tuple[Mark, dict[str, Any]] | None:
-    """The transaction that opened the coin's pool. It is one of the last ones of its curve."""
-    page = ask("getSignaturesForAddress", [[str(bonding_curve_pda(Pubkey.from_string(mint))), {"limit": 40}]])[0] or []
-    for s in page:
-        if s["err"] is None:
-            tx = ask("getTransaction", [read(s["signature"])])[0]
-            found = new_coin(tx)
-            if found and found[0] == mint and not any(b.get("owner") == found[1] for b in tx["meta"].get("preTokenBalances") or []):
-                return (s["blockTime"], s["signature"]), tx
+    """The transaction that opened the coin's pool. Its curve is no help: some coins are still used there in hundreds of transactions after that."""
+    page = ask("getSignaturesForAddress", [[str(pool_shares(canonical_pool(Pubkey.from_string(mint)))), {"limit": 1000}]])[0] or []
+    for s in [s for s in reversed(page) if s["err"] is None][:3]:
+        tx = ask("getTransaction", [read(s["signature"])])[0]
+        if (new_coin(tx) or ("",))[0] == mint:
+            return (s["blockTime"], s["signature"]), tx
     return None
 
 
@@ -66,10 +64,9 @@ def words(coin: dict[str, Any]) -> str:
     if looks[0][2] < NORMAL_SOL:
         return "\n".join([*lines, "", "That is no normal pool (those begin with 67 SOL or more), so there is nothing to compare it with."])
     path = pools([("x", t, base * 1e6, sol * 1e9) for t, base, sol in looks])
-    gone = path[0]["gone"] if path else None
-    price = lambda k: looks[k][2] / looks[k][1]  # noqa: E731
+    gone = path[0]["gone"] if path else None  # the price below comes from the tokens that are left (streams/graduates.py says why)
     return "\n".join([*lines, "", f"It was emptied at minute {gone:.1f}: most of the SOL was gone between two looks." if gone is not None else "It was not emptied in its first 15 minutes.",
-                      f"The price went {100 * (price(-1) / price(0) - 1):+.0f}% in {looks[-1][0] / 60:.0f} minutes."])
+                      f"The price went {100 * ((looks[0][1] / looks[-1][1]) ** 2 - 1):+.0f}% in {looks[-1][0] / 60:.0f} minutes."])
 
 
 def main() -> int:

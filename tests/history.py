@@ -13,8 +13,8 @@ from solders.pubkey import Pubkey
 
 import tools.chain_history as history
 import tools.graduate as graduate
-from chain.constants import WSOL_MINT, bonding_curve_pda
-from chain.pump_amm import canonical_pool
+from chain.constants import WSOL_MINT
+from chain.pump_amm import canonical_pool, pool_shares
 from tools.after_report import pools
 
 
@@ -83,14 +83,14 @@ def check_history(check: Callable[[str, bool], None]) -> None:
     tiny = history.follow(chain.ask, clock, (t0, f"{small}@{t0}"))
     check("history: a pool that is not normal costs one request, and other transactions are no graduations", len(tiny["looks"]) == 1 and len(chain.asked) == before + 1 and history.follow(chain.ask, clock, (t0, f"other@{t0}")) is None)
 
-    curve = str(bonding_curve_pda(Pubkey.from_string(dies)))
+    shares = str(pool_shares(canonical_pool(Pubkey.from_string(dies))))
 
     def alone(method: str, questions: list[list[Any]]) -> list[Any]:
-        """What one coin needs on top: the last transactions of its curve, and a block from later (the first two slots have none)."""
+        """What one coin needs on top: the transaction that opened its pool, and a block from later (the first two slots have none)."""
         if not questions:
             return []
         q = questions[0]
-        if q[0] == curve:
+        if q[0] == shares:
             return [[{"signature": f"other@{t0 + 9}", "blockTime": t0 + 9, "err": None}, {"signature": f"{dies}@{t0 + 5}", "blockTime": t0 + 5, "err": None}, {"signature": f"bad@{t0}", "blockTime": t0, "err": {"x": 1}}]]
         if method == "getBlock":
             return [{"signatures": [f"block@{t0 + 1025}"]} if q[0] % 3 == 0 else None]
