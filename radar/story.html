@@ -79,13 +79,13 @@
   <div class="two">
     <div>
       <h2>Graduating doesn't save it</h2>
-      <p>A coin that fills its curve moves to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, 15 of them in a single block. 14 of the 16 were hit between minute 4 and 9.</p>
-      <p>Nobody ever told the radar that this exists. Still, it had rung for 8 of 12 coins that were emptied later, and only for 2 of 13 others (the ones I know from their first trade).</p>
-      <p>Almost all of these coins are from one morning, so this isn't proven yet. I wrote down <a href="https://github.com/MexicanHotChocolate/trench-bot/blob/opus/whole-market/paper/predictions_second_crash.md">what has to happen on new coins</a> before there were any, and my bot checks it.</p>
+      <p>A coin that fills its curve moves to a normal pool, and that's when people think it made it. I checked 136 of them from 13 days. 48 lost most of their pool within 15 minutes. It goes fast: where I have every single trade, 15 of 16 were emptied in one block.</p>
+      <p>For about five minutes pump.fun itself buys every fresh graduate and burns what it gets. So the price holds up and it looks like people want the coin. Then that money is used up.</p>
+      <p>I had predicted an exact time window and that failed, it's spread out more than I thought. <a href="https://github.com/MexicanHotChocolate/trench-bot/blob/main/paper/results.md">What came out</a> has everything, also what I got wrong.</p>
     </div>
     <div>
       <!--AFTER-->
-      <p class="note">Every red dot is a pool that was emptied, at the minute it happened. The shaded part is the window I predict for new coins, minute 4.5 to 8.</p>
+      <p class="note">Every red dot is a pool that was emptied, at the minute it happened.</p>
     </div>
   </div>
 </section>
@@ -111,18 +111,18 @@
   <div class="two">
     <div>
       <h2>Use it in your own code</h2>
-      <p>Give it one coin's trades since the launch. You get the chance of a crash and a score for every wallet. It runs on your computer and nothing is sent anywhere.</p>
+      <p>Give it one coin's trades since the launch. You get the chance of a crash and the wallets that are probably one person. It only needs NumPy. It runs on your computer and nothing is sent anywhere.</p>
       <p>The weights, the 2,560 recorded coins and the training code are in the same folder. The version in this page is the same model in plain JavaScript, and a test checks that both give the same answers.</p>
       <p><a href="https://github.com/MexicanHotChocolate/trench-bot">Get it on GitHub</a>, in the folder radar.</p>
     </div>
     <div class="code">
-<pre id="snippet" tabindex="0" aria-label="Python example">from radar.events import raw_trades
-from radar.predict import Radar
+<pre id="snippet" tabindex="0" aria-label="Python example"><span># pip install git+https://github.com/MexicanHotChocolate/trench-bot</span>
+from radar.simple import crash_chance
 
-radar = Radar.load()
-raw = raw_trades(wallet, sol, gap, part, progress, app)
-radar.chance(raw)           <span># 0.77</span>
-radar.wallets(raw, wallet)  <span># {0: -1.2, 1: 0.9, ...}</span></pre>
+<span># (wallet, SOL, tokens, slot), the creator first</span>
+said = crash_chance(trades)
+said.chance    <span># 0.80</span>
+said.suspects  <span># ["creator", "wallet 7", ...]</span></pre>
       <button data-copy="snippet">Copy the code</button>
     </div>
   </div>

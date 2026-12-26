@@ -1,0 +1,486 @@
+{
+ "graduates": 60,
+ "with": 59,
+ "middle": {
+  "every": 11.0,
+  "heard": 25.0,
+  "buys": 29.0,
+  "sol_heard": 14.92,
+  "sol": 17.3,
+  "last_minute": 5.2
+ },
+ "coins": [
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 29,
+   "sol_heard": 15.94,
+   "sol": 19.26,
+   "last_minute": 5.3
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 30,
+   "sol_heard": 16.14,
+   "sol": 17.3,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 29,
+   "sol_heard": 15.71,
+   "sol": 17.53,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 29,
+   "sol_heard": 16.42,
+   "sol": 17.01,
+   "last_minute": 5.37
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 30,
+   "sol_heard": 16.5,
+   "sol": 17.68,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 30,
+   "sol_heard": 16.43,
+   "sol": 17.6,
+   "last_minute": 5.37
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 29,
+   "sol_heard": 17.02,
+   "sol": 17.63,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 30,
+   "sol_heard": 16.7,
+   "sol": 17.89,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 29,
+   "sol_heard": 16.62,
+   "sol": 17.22,
+   "last_minute": 5.35
+  },
+  {
+   "every": 11.0,
+   "heard": 29,
+   "buys": 30,
+   "sol_heard": 17.1,
+   "sol": 17.69,
+   "last_minute": 5.37
+  },
+  {
+   "every": 11.0,
+   "heard": 27,
+   "buys": 28,
+   "sol_heard": 16.17,
+   "sol": 16.77,
+   "last_minute": 5.1
+  },
+  {
+   "every": 11.0,
+   "heard": 27,
+   "buys": 28,
+   "sol_heard": 16.37,
+   "sol": 16.98,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 27,
+   "buys": 28,
+   "sol_heard": 15.65,
+   "sol": 16.23,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 28,
+   "sol_heard": 15.95,
+   "sol": 17.18,
+   "last_minute": 5.02
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 28,
+   "sol_heard": 15.64,
+   "sol": 16.84,
+   "last_minute": 5.13
+  },
+  {
+   "every": 11.0,
+   "heard": 30,
+   "buys": 30,
+   "sol_heard": 17.58,
+   "sol": 17.58,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 28,
+   "buys": 28,
+   "sol_heard": 16.78,
+   "sol": 16.78,
+   "last_minute": 5.05
+  },
+  {
+   "every": 11.0,
+   "heard": 29,
+   "buys": 29,
+   "sol_heard": 17.58,
+   "sol": 17.58,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 29,
+   "buys": 30,
+   "sol_heard": 16.88,
+   "sol": 17.46,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 25,
+   "buys": 28,
+   "sol_heard": 14.92,
+   "sol": 16.71,
+   "last_minute": 5.0
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 29,
+   "sol_heard": 15.83,
+   "sol": 17.66,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 27,
+   "buys": 30,
+   "sol_heard": 15.85,
+   "sol": 17.61,
+   "last_minute": 5.45
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 28,
+   "sol_heard": 14.38,
+   "sol": 16.78,
+   "last_minute": 5.12
+  },
+  {
+   "every": 11.0,
+   "heard": 21,
+   "buys": 29,
+   "sol_heard": 13.38,
+   "sol": 18.48,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 21,
+   "buys": 28,
+   "sol_heard": 13.02,
+   "sol": 17.36,
+   "last_minute": 5.4
+  },
+  {
+   "every": 11.0,
+   "heard": 22,
+   "buys": 28,
+   "sol_heard": 14.01,
+   "sol": 17.84,
+   "last_minute": 5.1
+  },
+  {
+   "every": 11.0,
+   "heard": 23,
+   "buys": 27,
+   "sol_heard": 15.03,
+   "sol": 17.64,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 22,
+   "buys": 28,
+   "sol_heard": 12.81,
+   "sol": 16.3,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 23,
+   "buys": 27,
+   "sol_heard": 13.99,
+   "sol": 16.42,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 23,
+   "buys": 29,
+   "sol_heard": 14.26,
+   "sol": 17.98,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 28,
+   "sol_heard": 15.61,
+   "sol": 16.81,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 25,
+   "buys": 29,
+   "sol_heard": 14.88,
+   "sol": 17.27,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 29,
+   "sol_heard": 13.89,
+   "sol": 16.78,
+   "last_minute": 5.35
+  },
+  {
+   "every": 11.0,
+   "heard": 25,
+   "buys": 29,
+   "sol_heard": 14.7,
+   "sol": 17.05,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 29,
+   "sol_heard": 13.93,
+   "sol": 16.83,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 27,
+   "buys": 29,
+   "sol_heard": 16.15,
+   "sol": 17.35,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 29,
+   "sol_heard": 15.68,
+   "sol": 17.49,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 25,
+   "buys": 29,
+   "sol_heard": 14.39,
+   "sol": 16.69,
+   "last_minute": 5.37
+  },
+  {
+   "every": 11.0,
+   "heard": 21,
+   "buys": 27,
+   "sol_heard": 12.11,
+   "sol": 15.56,
+   "last_minute": 4.83
+  },
+  {
+   "every": 11.0,
+   "heard": 20,
+   "buys": 27,
+   "sol_heard": 11.62,
+   "sol": 15.69,
+   "last_minute": 5.12
+  },
+  {
+   "every": 11.0,
+   "heard": 21,
+   "buys": 28,
+   "sol_heard": 13.0,
+   "sol": 17.33,
+   "last_minute": 5.13
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 28,
+   "sol_heard": 14.87,
+   "sol": 17.35,
+   "last_minute": 5.0
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 29,
+   "sol_heard": 14.34,
+   "sol": 17.32,
+   "last_minute": 5.22
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 29,
+   "sol_heard": 14.06,
+   "sol": 16.99,
+   "last_minute": 5.33
+  },
+  {
+   "every": 11.0,
+   "heard": 23,
+   "buys": 27,
+   "sol_heard": 13.03,
+   "sol": 15.3,
+   "last_minute": 5.22
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 28,
+   "sol_heard": 14.43,
+   "sol": 16.84,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 26,
+   "buys": 29,
+   "sol_heard": 14.9,
+   "sol": 16.62,
+   "last_minute": 5.27
+  },
+  {
+   "every": 11.0,
+   "heard": 25,
+   "buys": 29,
+   "sol_heard": 15.29,
+   "sol": 17.74,
+   "last_minute": 5.37
+  },
+  {
+   "every": 11.0,
+   "heard": 25,
+   "buys": 28,
+   "sol_heard": 15.28,
+   "sol": 17.11,
+   "last_minute": 5.18
+  },
+  {
+   "every": 11.0,
+   "heard": 23,
+   "buys": 28,
+   "sol_heard": 14.58,
+   "sol": 17.75,
+   "last_minute": 5.23
+  },
+  {
+   "every": 11.0,
+   "heard": 24,
+   "buys": 30,
+   "sol_heard": 13.5,
+   "sol": 16.88,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 20,
+   "buys": 29,
+   "sol_heard": 12.3,
+   "sol": 17.83,
+   "last_minute": 5.22
+  },
+  {
+   "every": 11.0,
+   "heard": 21,
+   "buys": 29,
+   "sol_heard": 12.43,
+   "sol": 17.17,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 15,
+   "buys": 27,
+   "sol_heard": 8.44,
+   "sol": 15.2,
+   "last_minute": 5.07
+  },
+  {
+   "every": 11.0,
+   "heard": 19,
+   "buys": 27,
+   "sol_heard": 11.29,
+   "sol": 16.04,
+   "last_minute": 4.93
+  },
+  {
+   "every": 11.0,
+   "heard": 22,
+   "buys": 28,
+   "sol_heard": 13.63,
+   "sol": 17.35,
+   "last_minute": 5.17
+  },
+  {
+   "every": 11.0,
+   "heard": 29,
+   "buys": 30,
+   "sol_heard": 16.77,
+   "sol": 17.35,
+   "last_minute": 5.38
+  },
+  {
+   "every": 11.0,
+   "heard": 27,
+   "buys": 29,
+   "sol_heard": 16.6,
+   "sol": 17.83,
+   "last_minute": 5.2
+  },
+  {
+   "every": 11.0,
+   "heard": 22,
+   "buys": 29,
+   "sol_heard": 14.46,
+   "sol": 19.06,
+   "last_minute": 5.28
+  }
+ ]
+}

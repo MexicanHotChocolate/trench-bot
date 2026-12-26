@@ -1,0 +1,27 @@
+# Only the crash radar is a package, and it needs nothing but NumPy:  pip install git+https://github.com/MexicanHotChocolate/trench-bot
+# The bot itself is started from this folder, see README.md.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crash-radar"
+version = "0.1.0"
+description = "Tells if the crowd in a new pump.fun coin is one person with hundreds of wallets, before they sell"
+readme = "radar/README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["numpy>=2"]
+
+[project.scripts]
+crash-radar = "radar.simple:main"
+
+[project.urls]
+Repository = "https://github.com/MexicanHotChocolate/trench-bot"
+
+[tool.setuptools]
+packages = ["radar"]
+
+[tool.setuptools.package-data]
+radar = ["weights.npz", "example.csv"]

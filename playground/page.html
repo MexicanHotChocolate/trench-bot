@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Does your memecoin strategy really work?</title>
+<meta name="description" content="Write a trading rule in a few lines and play it on 1,483 real pump.fun launches, with all fees and late orders. Runs in your browser, no account and no money.">
+<meta property="og:title" content="Does your memecoin strategy really work?">
+<meta property="og:description" content="Write a rule, press Run, and it trades 1,483 real launches with all fees. So far every rule loses.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23b8f5d0'/%3E%3Ccircle cx='16' cy='16' r='7.5' fill='%23e0230f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--field:light-dark(#b8f5d0,#10281b);--on:light-dark(#0b0b0b,#d9ffe8);--red:light-dark(#e0230f,#ff5a45);--line:light-dark(#0b0b0b2e,#ffffff33);--edge:max(5vw,16px);--type:"Space Grotesk",Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+a{color:inherit;text-underline-offset:.2em}h1,h2,.big{font-family:var(--type);font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,56px);letter-spacing:-.02em}h2{font-size:clamp(22px,2.4vw,30px);margin-bottom:10px}p{max-width:62ch;margin:0 0 12px}
+.field{background:var(--field);color:var(--on);padding:18px var(--edge) clamp(28px,4vw,52px)}.wrap{max-width:1240px;margin-inline:auto}
+nav{display:flex;gap:22px;justify-content:flex-end;font-size:15px;margin-bottom:clamp(14px,3vw,34px)}nav a:first-child{margin-right:auto;font:700 18px/1.4 var(--type);text-decoration:none}
+.intro{font-size:17px;margin:14px 0 26px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,56px);align-items:start}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row+*{margin-top:10px}label{font-weight:600}
+select,button{font:600 16px/1.1 Inter,system-ui,sans-serif;min-height:44px;padding:0 14px;border:2px solid currentColor;background:none;color:inherit;border-radius:0}select option{color:#0b0b0b;background:#fff}
+button{cursor:pointer;padding:0 26px}#run{background:var(--on);color:var(--field);border-color:var(--on)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+textarea{display:block;width:100%;height:250px;resize:vertical;padding:14px;border:2px solid currentColor;border-radius:0;background:var(--bg);color:var(--ink);font:14px/1.6 ui-monospace,Consolas,monospace;tab-size:2;white-space:pre-wrap;overflow:auto}
+.hint{font-size:14px}.big{font-size:clamp(34px,4vw,52px)}#why{margin-top:8px;min-height:3.1em}
+canvas{display:block;width:100%;height:150px;margin:6px 0 2px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums;margin-top:14px}th,td{text-align:right;padding:7px 0 7px 10px;border-top:1px solid var(--line)}thead th{border:0;font-weight:400;font-size:14px}th:first-child{text-align:left;padding-left:0;font-weight:600}
+.band{padding:clamp(28px,4vw,56px) var(--edge)}dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;margin:0;font-size:15px}dt{font:14px/1.7 ui-monospace,Consolas,monospace}dd{margin:0}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:9px}nav{gap:16px;font-size:14px}}
+</style>
+</head>
+<body>
+<div class="field"><div class="wrap">
+  <nav><a href="https://github.com/MexicanHotChocolate/trench-bot">Trench Bot</a><a href="../radar/index.html">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/playground">Python version</a></nav>
+  <h1>Does your strategy really work?</h1>
+  <p class="intro">Write a rule and press Run. It trades 1,483 real memecoin launches with fake money, all fees, and orders that arrive late. So far every rule loses, mine too.</p>
+  <div class="two">
+    <div>
+      <div class="row"><label for="pick">Start with</label><select id="pick"></select></div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your rule in JavaScript"></textarea>
+      <div class="row" style="margin-top:12px"><button id="run" disabled>Loading</button><span class="hint">or Ctrl + Enter</span></div>
+    </div>
+    <div aria-live="polite">
+      <div class="big" id="what">One moment</div>
+      <p id="why">Loading the coins.</p>
+      <canvas id="dots" aria-hidden="true"></canvas>
+      <div class="hint" id="scale" hidden>Every dot is one trade on the newer coins. The line is the average.</div>
+      <table id="table" hidden><thead><tr><th></th><th>Trades</th><th>Won</th><th>Average</th><th>Typical</th></tr></thead><tbody></tbody></table>
+      <p class="hint" id="tried" style="margin-top:12px"></p>
+    </div>
+  </div>
+</div></div>
+<div class="band"><div class="wrap two">
+  <div>
+    <h2>Why this is harder than it looks</h2>
+    <p>Your rule only sees the past. Its orders arrive 0.4 seconds late, like everybody else's. Every trade costs 1.25%, and the network a bit more. If the price doesn't move at all, you're down 3.5%.</p>
+    <p>Try things on the 612 older coins. The 871 newer ones are the test. The page counts how many different rules you've shown them, because if you try 100 useless ones, one will look great. The more you try, the more proof it wants.</p>
+    <p>These are only a few hours on two days in December 2026. Rules start at trade 8, because coins with fewer trades weren't recorded.</p>
+    <p>If yours says it's proven, <a href="https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose">please show me</a>.</p>
+  </div>
+  <div>
+    <h2>What your rule can see</h2>
+    <dl>
+      <dt>trades, age</dt><dd>trades so far, seconds since the launch</dd>
+      <dt>price</dt><dd>1 is the price right after the creator's own purchase</dd>
+      <dt>progress</dt><dd>how full the curve is in %. At 100 the coin graduates</dd>
+      <dt>wallets, sellers</dt><dd>how many traded it, how many of them ever sold</dd>
+      <dt>cameBack</dt><dd>wallets that bought a second time</dd>
+      <dt>creatorSol, creatorSold</dt><dd>what the creator put in, and if they sold yet</dd>
+      <dt>recent(10)</dt><dd>the last 10 seconds: .buys, .sells and .sol</dd>
+      <dt>chance, highest</dt><dd>what the <a href="../radar/index.html">crash radar</a> thinks now (0 to 1), and the most it ever thought</dd>
+      <dt>holding, held, profit</dt><dd>if you're in, for how many seconds, and what you'd make in %</dd>
+      <dt>memory</dt><dd>an object that's yours, to remember things</dd>
+    </dl>
+  </div>
+</div></div>
+<script id="engine">/*ENGINE*/</script>
+<script>/*RULES*/</script>
+<script id="data" type="application/octet-stream">/*DATA*/</script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id), pct = (v, d = 1) => `${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(d)}%`;
+let coins = null, worker = null, last = null;
+const store = { get: () => { try { return JSON.parse(localStorage.getItem("tried-rules") || "[]"); } catch { return []; } }, set: (v) => { try { localStorage.setItem("tried-rules", JSON.stringify(v)); } catch { /* private window */ } } };
+
+for (const name of Object.keys(RULES)) $("pick").add(new Option(name));
+$("pick").onchange = () => { $("code").value = RULES[$("pick").value]; run(); };
+$("code").value = RULES[$("pick").value];
+
+// A rule runs in its own worker, so one that never ends can be stopped
+function run() {
+  if (!coins || worker) return;
+  $("run").disabled = true;
+  $("run").textContent = "Running";
+  const code = $("code").value;
+  const source = `${$("engine").textContent}\nonmessage = ({ data: { code, coins } }) => { try { const rule = new Function('"use strict";' + code + "\\n; return rule;")(); postMessage({ ok: test(rule, unpack(coins)) }); } catch (e) { postMessage({ error: String(e.message || e) }); } };`;
+  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+  worker = new Worker(url);
+  const over = (show) => { clearTimeout(clock); worker.terminate(); worker = null; URL.revokeObjectURL(url); $("run").disabled = false; $("run").textContent = "Run"; show(); };
+  const clock = setTimeout(() => over(() => failed("it was still running after 10 seconds")), 10000);
+  worker.onmessage = ({ data }) => over(() => (data.error ? failed(data.error) : done(data.ok, code)));
+  worker.onerror = (e) => over(() => failed(e.message));
+  worker.postMessage({ code, coins });
+}
+
+function failed(text) {
+  $("what").textContent = "That didn't work";
+  $("why").textContent = `Your rule stopped: ${text}`;
+  $("table").hidden = $("scale").hidden = true;
+  last = null;
+  draw();
+}
+
+function done(r, code) {
+  let tried = store.get();
+  const mark = code.replace(/\s+/g, " ").trim();
+  let hash = 0;
+  for (const c of mark) hash = (Math.imul(hash, 31) + c.codePointAt(0)) | 0;
+  const example = Object.values(RULES).some((rule) => rule.replace(/\s+/g, " ").trim() === mark); // those are mine, not yours
+  if (r.fresh.trades && !example && !tried.includes(hash)) store.set((tried = [...tried, hash]));
+  const [what, why] = verdict(r.fresh, Math.max(1, tried.length));
+  $("what").textContent = r.fresh.trades >= 20 ? `${pct(r.fresh.average)} per trade` : what;
+  $("why").textContent = r.fresh.trades >= 20 ? `${what}. ${why}` : why;
+  const row = (name, s) => `<tr><th scope="row">${name}</th>${s.trades ? `<td>${s.trades}</td><td>${Math.round(100 * s.won)}%</td><td>${pct(s.average)}</td><td>${pct(s.typical)}</td>` : "<td>0</td><td></td><td></td><td></td>"}</tr>`;
+  $("table").tBodies[0].innerHTML = row(`${r.fresh.coins} newer coins (the test)`, r.fresh) + row(`${r.old.coins} older coins`, r.old);
+  $("table").hidden = $("scale").hidden = !r.fresh.trades && !r.old.trades;
+  $("tried").textContent = tried.length > 1 ? `You've tried ${tried.length} different rules. With enough tries one always looks good, so the proof gets harder every time.` : "";
+  last = r;
+  draw();
+}
+
+// Every trade as a dot: how it ended, from losing everything to +150%
+function draw() {
+  const c = $("dots"), scale = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, g = c.getContext("2d"), css = getComputedStyle(document.querySelector(".field"));
+  c.width = w * scale; c.height = h * scale; g.scale(scale, scale);
+  if (!last || !last.trades.length) return;
+  const x = (v) => 4 + ((Math.max(-100, Math.min(150, v)) + 100) / 250) * (w - 8), high = {}, size = last.trades.length > 400 ? 2 : 3, ink = css.color;
+  g.font = "13px Inter,system-ui,sans-serif"; g.fillStyle = ink;
+  for (const v of [-100, -50, 0, 50, 100, 150]) { g.textAlign = v === -100 ? "left" : v === 150 ? "right" : "center"; g.fillText(v === 150 ? "more" : v ? pct(v, 0) : "0", x(v), h - 2); }
+  g.fillRect(0, h - 20, w, 1);
+  const probe = document.createElement("span"); probe.style.color = "var(--red)"; document.body.append(probe); const redNow = getComputedStyle(probe).color; probe.remove();
+  const column = (t) => Math.round(x(t.result) / (2 * size + 1));
+  for (const t of last.trades) high[column(t)] = (high[column(t)] || 0) + 1;
+  const step = Math.min(2 * size + 1, (h - 26 - 2 * size) / Math.max(1, Math.max(...Object.values(high)) - 1)), put = {}; // tall columns move closer together
+  for (const t of last.trades) {
+    const k = column(t), n = (put[k] = (put[k] || 0) + 1);
+    g.fillStyle = t.result < 0 ? redNow : ink;
+    g.beginPath(); g.arc(k * (2 * size + 1), h - 24 - size - (n - 1) * step, size, 0, 7); g.fill();
+  }
+  g.fillStyle = ink; g.fillRect(x(last.fresh.average) - 1, 0, 2, h - 20);
+}
+
+if (location.protocol === "file:") for (const a of document.querySelectorAll('a[href^="../"]')) a.href = "https://github.com/MexicanHotChocolate/trench-bot/blob/main/" + a.getAttribute("href").slice(3); // downloaded alone, the other page is not there
+$("run").onclick = run;
+$("code").onkeydown = (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+};
+addEventListener("resize", draw);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+
+(async () => {
+  const text = atob($("data").textContent), bytes = Uint8Array.from(text, (c) => c.charCodeAt(0));
+  coins = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+  run(); // so there is something to see right away
+})().catch(() => { $("run").textContent = "Your browser is too old for this"; });
+</script>
+</body>
+</html>

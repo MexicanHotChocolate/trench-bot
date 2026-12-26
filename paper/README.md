@@ -31,6 +31,6 @@ The experiments, run from the main folder:
 | `python -m paper.experiments.scaling`, `growing` | 11, size against data, and one round of retraining |
 | `python -m paper.experiments.future` | 12, did the [predictions](predictions.md) come true |
 
-What has to happen after coins graduate is in [another list](predictions_second_crash.md). `python -m tools.after_report` checks it on what the bot collects, and with `paper/graduates.json` it shows the coins it came from.
+What has to happen after coins graduate is in [another list](predictions_second_crash.md). `python -m tools.after_report` checks it on what the bot collects, and with `paper/graduates.json` it shows the coins it came from. I also checked it on random coins from eleven other days ([rules](predictions_history.md), [what came out](results.md)). What pump.fun's own buying has to do with it is the [next test](predictions_boost.md), and `python -m paper.experiments.boost FOLDER` measures that buying.
 
 FOLDER are the original recordings. They have wallet addresses in them, so they are not in here.

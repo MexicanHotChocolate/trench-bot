@@ -40,20 +40,19 @@ def scene(z: dict[str, np.ndarray], i: int) -> dict[str, Any]:
 
 
 def after() -> str:
-    """The graduates of the recordings: a dot for every pool that was emptied, at its minute."""
-    from streams.graduates import WINDOW
+    """The graduates of the recordings and of the random days: a dot for every pool that was emptied, at its minute."""
     from tools.after_report import MINUTES, from_file
 
-    coins = from_file(HERE.parent / "paper" / "graduates.json")
+    coins = [p for name in ("graduates.json", "graduates_history.json") for p in from_file(HERE.parent / "paper" / name)]
     x = lambda minute: 20 + 36 * minute  # noqa: E731
     dots, stacked = [], [0] * MINUTES
     for gone in sorted(p["gone"] for p in coins if p["gone"] is not None and p["gone"] <= MINUTES):
         column = math.ceil(gone) - 1  # from minute 7 to 8 is the eighth column
-        dots.append(f'<circle cx="{x(column + 0.5):.0f}" cy="{222 - 32 * stacked[column]}" r="14" fill="var(--red)"/>')
+        dots.append(f'<circle cx="{x(column + 0.5):.0f}" cy="{228 - 24 * stacked[column]}" r="11" fill="var(--red)"/>')
         stacked[column] += 1
     ticks = "".join(f'<text x="{x(m)}" y="268" text-anchor="middle">{m}</text>' for m in range(0, MINUTES + 1, 3))
-    return (f'<svg viewBox="0 0 580 300" role="img" aria-label="{len(dots)} of {len(coins)} pools were emptied, most of them between minute 4 and 9" style="width:100%;height:auto;display:block" fill="currentColor" '
-            f'font-family="Inter,system-ui,sans-serif" font-size="15"><rect x="{x(WINDOW[0]):.0f}" y="10" width="{x(WINDOW[1]) - x(WINDOW[0]):.0f}" height="230" opacity=".12"/>'
+    return (f'<svg viewBox="0 0 580 300" role="img" aria-label="{len(dots)} of {len(coins)} pools were emptied, most of them after minute 4" style="width:100%;height:auto;display:block" fill="currentColor" '
+            f'font-family="Inter,system-ui,sans-serif" font-size="15"><rect x="{x(0)}" y="10" width="{x(5) - x(0)}" height="230" opacity=".12"/><text x="{x(2.5):.0f}" y="32" text-anchor="middle">pump.fun buys it</text>'
             f'<path d="M{x(0)} 242H{x(MINUTES)}" stroke="currentColor" stroke-width="2"/>{"".join(dots)}{ticks}<text x="{x(MINUTES / 2):.0f}" y="292" text-anchor="middle">minutes after graduation</text></svg>')
 
 

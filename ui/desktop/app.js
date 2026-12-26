@@ -1310,9 +1310,9 @@ function renderRadar() {
       : emptyNote("Listening", "No new coin yet. pump.fun launches one every few seconds."));
 }
 
-/* ---- after graduation: in the recordings a quarter of the pools was emptied, mostly in the shaded minutes */
+/* ---- after graduation: 48 of 136 pools were emptied, 40 of them in the shaded minutes (paper/results.md) */
 const CLOCK_MIN = 20;
-const DANGER_MIN = [4.5, 8];
+const DANGER_MIN = [4, 13];
 
 function graduateClock(c) {
   const at = (min) => `${Math.min(100, (100 * min) / CLOCK_MIN).toFixed(1)}%`;
@@ -1323,7 +1323,7 @@ function graduateClock(c) {
 
 function graduatesTable(coins) {
   if (!coins.length) return emptyNote("No new graduates", "Coins that fill their curve show up here for 20 minutes.");
-  return `<p class="grad-note">In my recordings a quarter of the graduates was emptied, mostly in the shaded minutes.</p>${table("graduates", [
+  return `<p class="grad-note">48 of 136 graduates I checked were emptied, most of them in the shaded minutes. Before that pump.fun itself buys the coin.</p>${table("graduates", [
     { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol || "Unnamed")}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
     { key: "age_s", label: "Since graduation", render: graduateClock },
     { key: "sol", label: "SOL in the pool", num: true, render: (c) => num(c.sol) },

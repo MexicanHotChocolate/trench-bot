@@ -6,26 +6,26 @@ A small transformer that reads the trades of a brand new coin and says how likel
 
 Open `index.html` in your browser. It has ten real coins the model never learned from, one it gets wrong each way. You guess first, then it shows its guess, the wallets it suspects and what it looked at. Everything runs in the page.
 
-## Use it
+## Use it in your own code
 
-```python
-from radar.events import raw_trades
-from radar.predict import Radar
+You don't need the bot for this, and nothing but NumPy:
 
-radar = Radar.load()
-raw = raw_trades(wallet, sol, gap, part, progress, app)  # one value per trade since the launch, see below
-radar.chance(raw)           # 0.77
-radar.wallets(raw, wallet)  # {0: -1.2, 1: 0.9, ...} above 0.32 = probably one of the same person's
+```
+pip install git+https://github.com/MexicanHotChocolate/trench-bot
+crash-radar --example
 ```
 
-| | One value per trade |
-|---|---|
-| `wallet` | A number for each wallet. The creator is 0 |
-| `sol` | SOL paid, below zero for a sale |
-| `gap` | Slots since the trade before (a slot is about 0.2 seconds) |
-| `part` | For a sale: the share of its coins the wallet sold, 0 to 1 |
-| `progress` | How far the coin is on its curve after the trade, in % |
-| `app` | The program it was traded through, see `events.py`. 0 if you don't know |
+```python
+from radar.simple import crash_chance
+
+trades = [("creator", 18.0, 402_000_000, 1000), ("wallet 2", 0.2, 3_100_000, 1003)]  # and so on: (wallet, SOL, tokens, slot)
+said = crash_chance(trades)
+said.chance    # 0.80
+said.alarm     # True
+said.suspects  # ["creator", "wallet 7", ...] probably one person
+```
+
+Give it the trades of a coin in the order of the chain, beginning with the creator's own purchase. SOL is what went into the curve, below zero for a sale. With fewer than 8 trades it has no opinion. `crash-radar trades.csv` does the same for a file with the columns wallet, sol, tokens, slot.
 
 ## Train it
 
@@ -92,6 +92,7 @@ watch.py       the radar inside the bot
 collect.py     new examples from the running bot
 grow.py        learning from them
 check.py       the radar for any coin address
+simple.py      the radar for your own code, only needs NumPy
 board.py       the live screen in the app
 disguise.py    crashes that try to hide, for experiments
 radar.js       the same model for the browser, checked against Python

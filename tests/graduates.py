@@ -17,6 +17,7 @@ from solders.pubkey import Pubkey
 import streams.graduates as graduates
 from chain.pump_amm import canonical_pool
 from db.schema import init_db
+from paper.experiments.boost import on_the_clock
 from tools.after_report import (
     LEAST,
     LEAST_RIDES,
@@ -24,6 +25,7 @@ from tools.after_report import (
     WATCH_S,
     average,
     from_database,
+    from_file,
     hold,
     judge,
     pools,
@@ -145,7 +147,69 @@ def _market(rng: np.random.Generator, coins: int, share: float, when: Callable[[
     return rows
 
 
+def _price(check: Callable[[str, bool], None]) -> None:
+    """A pool like pump.fun opens it: 67.4 real and 17.6 virtual SOL. Buys, sells, BOOST and waiting fees, and then the price from the tokens alone."""
+    rng, real, virtual, tokens = np.random.default_rng(5), 67.4, 17.6, 206.9e6
+    looks, exact = [(0.0, tokens, real)], [(real + virtual) / tokens]
+    for t in range(30, 900, 30):
+        for _ in range(20):
+            sol = float(rng.exponential(0.5)) if rng.random() < 0.5 else -min(float(rng.exponential(0.5)), real / 3)
+            k = (real + virtual) * tokens
+            real += sol
+            tokens = k / (real + virtual)
+            waits = 0.01 * abs(sol)  # fees of traders stay in the pool, but are not priced
+            real, virtual = real + waits, virtual - waits
+        looks.append((t, tokens, real))
+        exact.append((real + virtual) / tokens)
+    p = pools([("x", t, b * 1e6, q * 1e9) for t, b, q in looks])[0]
+    guess = [graduates.effective(p["quote"][0], p["base"][0], b) / b for b in p["base"]]
+    start, end = (int(np.searchsorted(p["t"], 60 * m, "right")) - 1 for m in (3, 9))
+    truth = 100 * ((0.1 * 0.988 * exact[end] / exact[start] * 0.988 - 0.0005) / 0.1005 - 1)
+    check("graduates: the price counts the virtual SOL of a pool, and fees that wait in it do not disturb it",
+          np.allclose(np.array(guess) * 1.0, np.array(exact) * 1.0, rtol=2e-3) and abs(hold(p, 3, 9) - truth) < 1.0 and exact[0] > 1.25 * p["quote"][0] / p["base"][0])
+
+
+def _written(check: Callable[[str, bool], None]) -> None:
+    """paper/results.md and the texts that quote it say what the published coins say."""
+    home = Path(__file__).resolve().parents[1]
+    text = " ".join((home / "paper" / "results.md").read_text(encoding="utf-8").split())
+    mine, random = (from_file(home / "paper" / name) for name in ("graduates.json", "graduates_history.json"))
+    r = judge(random)
+    cost = average([x for p in random if (x := hold(p, 3, 9)) is not None])
+    gone = [np.array([p["gone"] for p in coins if p["gone"] is not None]) for coins in (mine, random)]
+    both = np.concatenate(gone)
+    check("results: the clock, the cost and the share of emptied coins are the ones in paper/graduates_history.json",
+          f"{r['in']} of {r['in'] + r['out']}, p = {100 * r['luck']:.1f}% | **failed**" in text and r["luck"] > 0.01 and f"| {cost['mean']:.1f}% (95% range {cost['low']:.0f} to {cost['high']:.0f}) | **passed**" in text
+          and f"{len(gone[1]) / len(random):.0%} ({len(gone[1])} of {len(random)})" in text)
+    early = [int(((g > 1) & (g <= 4)).sum()) for g in gone]
+    check("results: when the crashes came, before and after pump.fun stops buying",
+          f"{early[1]} of {len(random)} coins here and {early[0]} of {len(mine)} in my recordings" in text and f"{int(((both > 4) & (both <= 13)).sum())} of all {len(both)} crashes came between minute 4 and 13" in text
+          and f"Of the {len(both)} crashes in both groups, {int((both > 5.4).sum())} came after minute 5.4" in text and f"But {int(((both > 1) & (both <= 5.4)).sum())} came between minute 1 and 5.4 and {int((both <= 1).sum())} even" in text)
+    boost = json.loads((home / "paper" / "results" / "boost.json").read_text(encoding="utf-8"))
+    last = [c["last_minute"] for c in boost["coins"]]
+    check("results: pump.fun's own buying is the one that was measured", f"{boost['with']} of {boost['graduates']} graduates have one new wallet" in text and f"every {boost['middle']['every']:.0f} seconds" in text
+          and f"about {boost['middle']['buys']:.0f} times" in text and f"around {boost['middle']['sol']:g} SOL together" in text and min(last) > 4.8 and max(last) < 5.5)
+    page, readme = ((home / name).read_text(encoding="utf-8") for name in ("radar/index.html", "README.md"))
+    check("results: the page, the README and the app say the same numbers", f"I checked {len(mine) + len(random)} of them from 13 days. {len(both)} lost most" in page and page.count('r="11" fill="var(--red)"') == len(both)
+          and f"{len(gone[1])} of those {len(random)} coins got emptied" in readme and f"lost {-cost['mean']:.1f}% on average" in readme
+          and f"{len(both)} of {len(mine) + len(random)} graduates I checked" in (home / "ui/desktop/app.js").read_text(encoding="utf-8"))
+
+
+def _boost(check: Callable[[str, bool], None]) -> None:
+    rng = np.random.default_rng(9)
+    crowd = [(float(t), f"w{rng.integers(60)}", bool(rng.random() < 0.6), float(rng.exponential(0.6))) for t in np.sort(rng.uniform(0, 600, 900))]
+    clock = [(11.0 * k + float(rng.uniform(-0.6, 0.6)), "agent", True, float(rng.uniform(0.35, 0.9))) for k in range(30) if k not in (4, 5, 17)]
+    bot = [(11.0 * k, "bot", k % 2 == 0, 0.6) for k in range(30)]  # the same clock, but it also sells
+    whale = [(11.0 * k, "whale", True, 8.0) for k in range(30)]
+    found = on_the_clock(sorted(crowd + clock + bot + whale))
+    check("boost: pump.fun's wallet is found by its clock, also with missed buys, and nobody else is mistaken for it",
+          found is not None and len(found) == 27 and [t for t, _ in found] == [t for t, *_ in clock] and on_the_clock(sorted(crowd + bot + whale)) is None and on_the_clock([]) is None)
+
+
 def _report(check: Callable[[str, bool], None]) -> None:
+    _price(check)
+    _written(check)
+    _boost(check)
     rng = np.random.default_rng(3)
     clock, anytime = (judge(pools(_market(rng, 300, 0.25, lambda span=span: rng.uniform(*span)))) for span in ((4.6, 7.9), (0.5, 14.5)))
     check("after graduation: a real window is found, and crashes at any time are not mistaken for one",

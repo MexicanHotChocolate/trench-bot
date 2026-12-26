@@ -85,14 +85,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 .done .crowd{order:4;margin-top:26px}.done .title p{display:none}.done .panel{padding-top:22px}#ten{padding:18px 0 4px}.two{grid-template-columns:minmax(0,1fr)}}
 @media(pointer:coarse){.tools button{min-height:46px}.speed span{height:42px}}
 @media(max-width:350px){.top nav .last{display:none}}
-@media(max-width:480px){.top nav .less{display:none}.pick button,#next{font-size:17px;padding:0 8px}.pick button{gap:8px}#ten{gap:14px 8px;font-size:12px}#ten b{font-size:14px}#ten .wide{display:none}.bars:not(.tall) li{grid-template-columns:6.4em minmax(0,1fr) 3.4em}#clock{margin-left:0;width:100%}#talk{min-height:5.3em}.key .more{display:none}.key{gap:4px 16px}.panel{padding-top:12px}}
+@media(max-width:700px){.top nav .less{display:none}}
+@media(max-width:480px){.pick button,#next{font-size:17px;padding:0 8px}.pick button{gap:8px}#ten{gap:14px 8px;font-size:12px}#ten b{font-size:14px}#ten .wide{display:none}.bars:not(.tall) li{grid-template-columns:6.4em minmax(0,1fr) 3.4em}#clock{margin-left:0;width:100%}#talk{min-height:5.3em}.key .more{display:none}.key{gap:4px 16px}.panel{padding-top:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 </style>
 </head>
 <body>
 <header class="field top" id="game">
   <a class="mark" href="#game"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="var(--red)"/><g fill="currentColor"><circle cx="3.5" cy="6" r="2"/><circle cx="20" cy="4" r="2"/><circle cx="21" cy="17" r="2"/><circle cx="6" cy="20.5" r="2"/></g></svg>Crash radar</a>
-  <nav aria-label="On this page"><a href="#how">How it works</a><a href="#limits" class="less">What it can't do</a><a href="#code" class="last">Developers</a><a href="https://github.com/MexicanHotChocolate/trench-bot" class="less">GitHub</a></nav>
+  <nav aria-label="On this page"><a href="../playground/index.html">Test a strategy</a><a href="#how" class="less">How it works</a><a href="#limits" class="less">What it can't do</a><a href="#code" class="less last">Developers</a><a href="https://github.com/MexicanHotChocolate/trench-bot" class="less">GitHub</a></nav>
 </header>
 <main>
 <section class="field game" aria-label="The game">
@@ -425,6 +426,7 @@ if (strict) {
 }
 colours(); begin(0);
 }
+if (location.protocol === "file:") for (const a of document.querySelectorAll('a[href^="../"]')) a.href = "https://github.com/MexicanHotChocolate/trench-bot/blob/main/" + a.getAttribute("href").slice(3); // downloaded alone, the other page is not there
 </script>
 </body>
 </html>

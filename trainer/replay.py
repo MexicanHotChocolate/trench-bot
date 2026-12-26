@@ -47,6 +47,7 @@ from strategies.overrides import MAX_P_DUMP as OVERRIDE_MAX_P_DUMP
 from strategies.overrides import near as override_near
 from strategies.params import clamp_params, specs
 from streams.crowd import CREW_MEMORY_S, CrewHistory, Crowd, unpack
+from streams.graduates import effective
 
 logger = logging.getLogger("trench.replay")
 
@@ -195,9 +196,11 @@ def add_creator_history(tapes: Sequence[Tape], db_path: Path) -> None:
 
 
 def pool_prices(conn: sqlite3.Connection, mint: str) -> tuple[tuple[float, float], ...]:
-    """(seconds after graduation, lamports per base unit) from the coin's own PumpSwap pool, as the market process read it."""
-    return tuple((float(t), float(quote) / float(base)) for t, base, quote in conn.execute(
-        "SELECT t_rel, base_reserve, quote_reserve FROM grad_samples WHERE mint = ? AND base_reserve > 0 ORDER BY t_rel", (mint,)))
+    """(seconds after graduation, lamports per base unit) from the coin's own PumpSwap pool, as the market process read it. Until 2026-12-26 this ignored the
+    17.6 virtual SOL of a pool, so the bots learned that graduated coins are worth 21% less than they are."""
+    looks = [(float(t), float(base), float(quote)) for t, base, quote in conn.execute(
+        "SELECT t_rel, base_reserve, quote_reserve FROM grad_samples WHERE mint = ? AND base_reserve > 0 AND quote_reserve > 0 ORDER BY t_rel", (mint,))]
+    return tuple((t, 1e9 * effective(looks[0][2] / 1e9, looks[0][1], base) / base) for t, base, _ in looks)
 
 
 BIRTH_TRADES = 60  # the creator's own first buy, when it was recorded, is among the first trades
