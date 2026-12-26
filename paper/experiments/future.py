@@ -2,6 +2,8 @@
 
 paper/predictions.md was written before any of the coins it is about existed. This script checks it on what the bot has collected since then (data/radar and
 the bot's own database), with the model frozen on that day (paper/frozen.npz). The verdict is about the first 100 crashes, and there is none before that.
+
+Don't touch frozen.npz or predictions.md or all hell breaks loose. They only prove something because they are older than the coins.
 """
 
 from __future__ import annotations
