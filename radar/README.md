@@ -48,11 +48,11 @@ Every trade becomes ten small numbers: who did what, how much, how soon, how far
 
 There are only 43 crashes to learn from, so it's easy to fool yourself. The older coins are cut into four blocks of time, and each of the four nets learns on three and gets tested on the fourth. How the nets and the simple formula are mixed comes from those tests.
 
-**The alarm level is a promise.** Take normal coins the model never learned from, write down the highest chance each one ever reached, and put the level above all but 5% of them. Then on average at most 5% of coins like these ever set it off, no matter how often the radar looks and how good the model is (split conformal prediction, `guarantee.py`).
+The alarm level is a promise. I take normal coins the model never learned from, write down the highest chance each one ever reached, and put the level above all but 5% of them. Then on average at most 5% of coins like these ever set it off, no matter how often the radar looks and how good the model is (split conformal prediction, `guarantee.py`).
 
-**In the bot the level moves.** "Coins like these" is the catch, so the bot sets it again after every normal coin that ends: from the highest of the last 150, and a bit stricter after each alarm that isn't followed by a crash. In the long run that keeps the promise whatever the market does (adaptive conformal inference, proof in the paper).
+The catch is "coins like these". That's why the level moves in the bot. It's set again after every normal coin that ends: from the highest of the last 150, and a bit stricter after each alarm that isn't followed by a crash. In the long run that keeps the promise whatever the market does (adaptive conformal inference, proof in the paper).
 
-**The bot trains it by itself.** It saves every coin it watched to `data/radar` (on your PC, no addresses). After 40 new crashes it trains a new model and lets both judge the newest coins, which neither has seen. Both alarms are set again on those coins, with the same promise. The new one only takes over if it sorts the coins clearly better and also warns of at least as many crashes.
+The bot also trains it by itself. It saves every coin it watched to `data/radar` (on your PC, no addresses). After 40 new crashes it trains a new model and lets both judge the newest coins, which neither has seen. Both alarms are set again on those coins, with the same promise. The new one only takes over if it sorts the coins clearly better and also warns of at least as many crashes.
 
 ## How good it is
 
@@ -73,9 +73,10 @@ Of the wallets it marks right before a crash, 86% really sell in it (72% would b
 ## What it can't do
 
 - Make money, or tell when the crash comes. See the [paper](../paper/a_crowd_of_one.pdf)
+- See the second crash after a coin graduates. It may have an idea though: in the recordings it had rung for 8 of 12 coins that were emptied later ([predictions](../paper/predictions_second_crash.md))
 - Know a new recipe right away. Most test crashes follow one it had learned. Of the 7 that don't, the alarm caught 2
 - Keep its promise for free when the market changes. Set on a quiet evening and used on a busy morning, a fixed level gave 16% false alarms and caught 95% of the crashes. The moving one gave 7% and caught 74%
-- Resist somebody who really hides. With half of their own trades disguised, it catches about half of the crashes. There's a vaccination for that (`VACCINATED` in `train.py`), switched off until somebody does it
+- Catch someone who really hides. With half of their own trades disguised, it catches about half of the crashes. There's a vaccination for that (`VACCINATED` in `train.py`), switched off until someone does it
 - Say anything when the launch itself is missing. The creator's first buy matters most
 
 ## The files
