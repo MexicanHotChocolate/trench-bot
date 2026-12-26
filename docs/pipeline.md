@@ -40,7 +40,7 @@ The stages run as separate processes and talk through shared memory (`ipc/bus.py
 
 ## After a coin graduates
 
-The bot reads the pools of all fresh graduates in one request every 30 seconds, for 20 minutes each (`streams/graduates.py`). That's for the [second crash](../paper/predictions_second_crash.md): in my recordings a quarter of them got emptied, mostly between minute 4 and 9.
+The bot reads the pools of all fresh graduates in one request every 30 seconds, for 20 minutes each (`streams/graduates.py`). That's for the [second crash](../paper/predictions_second_crash.md): 48 of 136 graduates I checked got emptied within 15 minutes, most of them after minute 4. For the first five minutes pump.fun itself buys every graduate, so the price looks better than it is ([what came out](../paper/results.md)).
 
 ## Where to start reading
 

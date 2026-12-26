@@ -17,7 +17,7 @@ The bigger tools work the same way:
 | `python -m playground playground/rules/take_profit.py` | your trading rule on 1,483 real launches ([playground](../playground/README.md)) |
 | `python -m radar.check COIN` | what the radar says about any coin |
 | `python -m tools.graduate COIN` | the first 15 minutes after any coin graduated, also weeks later |
-| `python -m tools.after_report paper/graduates.json` | when graduates get emptied |
+| `python -m tools.after_report paper/graduates_history.json` | when graduates get emptied, 75 random ones from eleven days |
 | `python -m tools.demo` | the whole app with recorded coins |
 
 Nothing in this repo can send a real transaction, and a test makes sure it stays that way.
