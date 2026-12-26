@@ -1,10 +1,10 @@
 # Two papers
 
-[First in line](first_in_line.pdf): what a place in the queue behind a famous trader is worth. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
+[First in Line](first_in_line.pdf): what a place in the queue behind a famous trader is worth. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
 
 ## A crowd of one
 
-[The paper](a_crowd_of_one.pdf): early warning for crashes in which hundreds of wallets are one person.
+[A Crowd of One](a_crowd_of_one.pdf): early warning for crashes in which hundreds of wallets are one person.
 
 `python -m paper.build` draws the figures from `results/` and prints both PDFs (needs Edge or Chrome).
 
@@ -30,5 +30,7 @@ The experiments, run from the main folder:
 | `python -m paper.experiments.leaving` | 10, what leaving at the alarm is worth |
 | `python -m paper.experiments.scaling`, `growing` | 11, size against data, and one round of retraining |
 | `python -m paper.experiments.future` | 12, did the [predictions](predictions.md) come true |
+
+What has to happen after coins graduate is in [another list](predictions_second_crash.md). `python -m tools.after_report` checks it on what the bot collects, and with `paper/graduates.json` it shows the coins it came from.
 
 FOLDER are the original recordings. They have wallet addresses in them, so they are not in here.
