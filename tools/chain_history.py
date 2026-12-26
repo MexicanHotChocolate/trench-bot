@@ -41,9 +41,9 @@ LIMIT_MB = 30.0
 EVERY_S = 30
 FAR_S = 45  # graduations further apart than this need launches in between
 NEAR_S = 15  # a moment is looked at if there is a signature this close to it
-A_SECOND, AT_ONCE = 0.85, 5  # questions of one kind: the free server answers 10 in 10 seconds, and refused ones count too
+A_SECOND, AT_ONCE = 0.9, 1  # questions of one kind. The free server takes 10 in 10 seconds, counts refused ones too, and refuses half of them in groups
 PAGE, PAGES = 1000, 1  # signatures of the pool itself
-TOGETHER = 10  # coins at the same time: for old days the server needs 4 to 19 seconds per answer, but it answers many at once
+TOGETHER = 8  # coins at the same time: for old days the server needs 4 to 19 seconds per answer, but it answers many at once
 HEADERS = 900  # bytes around every answer
 HOME = Path("data/history")
 SHARED = Path("paper/graduates_history.json")
@@ -61,6 +61,7 @@ class Server:
     def __init__(self, limit_mb: float, used: int = 0) -> None:
         self.limit, self.used = limit_mb * 1e6, used
         self.lock, self.free_at, self.own = threading.Lock(), {}, threading.local()
+        self.asked, self.refused, self.slow = 0, 0, 0.0  # to see how it goes
 
     def _post(self, body: bytes) -> list[dict[str, Any]]:
         if self.used >= self.limit:
@@ -69,11 +70,13 @@ class Server:
             try:
                 if getattr(self.own, "line", None) is None:
                     self.own.line = http.client.HTTPSConnection(HOST, timeout=90)
+                began = time.monotonic()
                 self.own.line.request("POST", "/", body, {"Content-Type": "application/json", "Accept-Encoding": "gzip"})
                 answer = self.own.line.getresponse()
                 raw = answer.read()
                 with self.lock:
                     self.used += len(raw) + len(body) + HEADERS
+                    self.slow = max(self.slow, time.monotonic() - began)
                 if answer.status == 200:
                     found = json.loads(gzip.decompress(raw) if answer.headers.get("Content-Encoding") == "gzip" else raw)
                     return found if isinstance(found, list) else [found]
@@ -97,6 +100,8 @@ class Server:
                 if (a.get("error") or {}).get("code") != 429 and a.get("id") in again:
                     out[a["id"]] = a.get("result")
                     again.discard(a["id"])
+            with self.lock:
+                self.asked, self.refused = self.asked + len(now), self.refused + len(again)
             refused = refused + 1 if len(again) == len(now) else 0
             if refused > 8:
                 raise OSError("the server refuses everything")
@@ -251,7 +256,7 @@ def collect(server: Server, clock: list[Mark], order: list[Mark], store: Path, w
                 if row["mint"] and row["mint"] not in met and row["looks"] and row["looks"][0][2] >= NORMAL_SOL:
                     met.add(row["mint"])
                     coins.append(row)
-            print(f"{len(coins)} of {wanted} coins, {server.used / 1e6:.1f} MB", flush=True)
+            print(f"{time.strftime('%H:%M')}  {len(coins)} of {wanted} coins, {server.used / 1e6:.1f} MB, {server.refused} of {server.asked} questions refused, longest answer {server.slow:.0f} s", flush=True)
             store.with_name("bytes.txt").write_text(str(server.used))  # it can be stopped at any time
             if len(coins) >= wanted:
                 break

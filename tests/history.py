@@ -144,9 +144,9 @@ def _server(check: Callable[[str, bool], None]) -> None:
             coins = [(k, f"s{k}") for k in range(20)]
             follow, history.follow = history.follow, lambda _ask, _clock, start: {"mint": f"m{start[0] // 2}", "start": start[0], "looks": [[0, 1.0, 80.0 if start[0] % 4 < 2 else 0.5]]}
             try:
-                first = history.collect(SimpleNamespace(ask=None, lock=__import__("threading").Lock(), used=0), [], coins, store, 3)  # type: ignore[arg-type]
+                first = history.collect(SimpleNamespace(ask=None, lock=__import__("threading").Lock(), used=0, asked=0, refused=0, slow=0.0), [], coins, store, 3)  # type: ignore[arg-type]
                 history.follow = lambda *_a: (_ for _ in ()).throw(history.Enough())  # nothing new may be asked for now
-                again = history.collect(SimpleNamespace(ask=None, lock=__import__("threading").Lock(), used=0), [], coins, store, 3)  # type: ignore[arg-type]
+                again = history.collect(SimpleNamespace(ask=None, lock=__import__("threading").Lock(), used=0, asked=0, refused=0, slow=0.0), [], coins, store, 3)  # type: ignore[arg-type]
             finally:
                 history.follow = follow
         check("history: it stops at the data limit, counts every coin once in the order it was drawn, and goes on where it was",
