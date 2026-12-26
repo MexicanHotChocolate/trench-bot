@@ -2,7 +2,8 @@
 
 In the recordings of December 23, 2026, 16 of 61 graduates lost most of their pool, 15 of them within one block, mostly 5 to 8 minutes after graduation.
 I found that window by looking at those coins, nearly all from one morning, so it only counts once new coins show it too. This reads the pools that the bot
-has kept since then (streams/graduates.py). With paper/graduates.json it shows the 61 coins from the recordings. Nothing here trades.
+has kept since then (streams/graduates.py). With paper/graduates.json it shows the 61 coins from the recordings, with
+paper/graduates_history.json 75 random ones from eleven other days (what came out: paper/results.md). Nothing here trades.
 
 The bot also stores what every coin looked like when it graduated. That tests two things I wrote down before there was new data
 (paper/predictions_second_crash.md): the crash radar rings on the curve for coins that get emptied later, and they look healthier than the others.
@@ -19,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from streams.graduates import GONE, GONE_WITHIN_S, RANG, WATCH_S, WINDOW
+from streams.graduates import GONE, GONE_WITHIN_S, RANG, WATCH_S, WINDOW, effective
 
 NORMAL_SOL = 40.0  # a pool that starts with less is no normal graduation (those start with 67 SOL or more)
 FEE, TX, BET = 0.012, 0.0005, 0.1
@@ -104,9 +105,9 @@ def hold(p: Pool, start: float, end: float) -> float | None:
     i, j = (int(np.searchsorted(p["t"], 60 * m, "right")) - 1 for m in (start, end))
     if i < 0:
         return None
-    net = BET * (1 - FEE)
-    tokens = net * p["base"][i] / (p["quote"][i] + net)
-    back = tokens * (p["quote"][j] + net) / p["base"][j]  # our own SOL is still in the pool, so an unchanged price gives it back
+    net, (then, now) = BET * (1 - FEE), (effective(p["quote"][0], p["base"][0], p["base"][k]) for k in (i, j))
+    tokens = net * p["base"][i] / (then + net)
+    back = min(tokens * (now + net) / p["base"][j], p["quote"][j])  # our own SOL is still in the pool, so an unchanged price gives it back
     return float(100 * ((back * (1 - FEE) - TX) / (BET + TX) - 1))
 
 
@@ -186,7 +187,7 @@ def words(r: dict[str, Any] | None, coins: int = 0) -> str:
     for m in r["minutes"]:
         if m["watched"]:
             lines.append(f"  {m['minute']:>10} to {m['minute'] + 1:<13}{m['watched']:>13}{m['emptied']:>10}  {'#' * m['emptied']}")
-    lines += ["", f"The window from the recordings, minute {WINDOW[0]:g} to {WINDOW[1]:g}: {r['in']} of {r['in'] + r['out']} crashes. If every minute was equally dangerous it would be {r['expected']:.0%} of them."]
+    lines += ["", f"The window from the recordings, minute {WINDOW[0]:g} to {WINDOW[1]:g}: {r['in']} of {r['in'] + r['out']} crashes. If every minute was equally dangerous it would be {r['expected']:.0%} of them. Luck puts that many there in {r['luck']:.1%} of all cases."]
     for name, text in (("before", "Buying after 30 seconds and leaving at minute 4"), ("through", "Holding from minute 3 to minute 9")):
         if name in r:
             lines.append(f"{text}: {r[name]['mean']:+.1f}% on average (95% range {r[name]['low']:+.0f} to {r[name]['high']:+.0f}, {r[name]['n']} coins, all fees), {r[name]['without_best']:+.1f}% without the best coin.")
