@@ -1102,7 +1102,7 @@ class MarketService:
             wait = RADAR_SCREEN_S
             try:
                 await self.board.think()
-                await asyncio.to_thread(write_status, "radar", self.board.status())
+                await asyncio.to_thread(write_status, "radar", {**self.board.status(), "graduates": self.graduates.screen()})
             except Exception:
                 logger.exception("crash radar: its screen could not be updated")
                 wait = 60.0
