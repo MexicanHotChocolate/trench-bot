@@ -1135,9 +1135,9 @@ class TrainerService:
                 "INSERT OR IGNORE INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES (?,?,?,?,?,?,?)",
                 (b["mint"], b.get("grad_ts"), int(b.get("t_rel") or 0), b.get("ts"), b.get("slot"), int(b.get("base") or 0), int(b.get("quote") or 0)),
             )
-        elif kind == MsgKind.TESTED_SALE:
         elif kind == MsgKind.GRAD_FACTS:
             await self.conn.execute("INSERT OR IGNORE INTO grad_facts (mint, ts, facts) VALUES (?,?,?)", (b["mint"], b["ts"], orjson.dumps({k: v for k, v in b.items() if k not in ("mint", "ts")}).decode()))
+        elif kind == MsgKind.TESTED_SALE:
             await self.conn.execute("INSERT OR IGNORE INTO tested_sales (mint, user_address, slot, ts, pct, progress) VALUES (?,?,?,?,?,?)",
                                     (b["mint"], b["wallet"], b["slot"], b["ts"], b["pct"], b.get("progress")))
         elif kind == MsgKind.MASS_DUMP:
