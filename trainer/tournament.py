@@ -1460,7 +1460,7 @@ class TrainerService:
                 try:
                     summary = await self.evolve_now()
                     self.status["last_evolution"] = summary
-                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9), ("launch_rides", 30)):
+                    for table, days in (("trades", 7), ("tested_sales", 7), ("mass_dumps", 9), ("launch_rides", 30), ("grad_samples", 60), ("grad_facts", 60)):
                         await self._throw_away(table, int(time.time()) - days * 86_400)
                     await self.refit_rug_model()
                     await self.backup_db()
