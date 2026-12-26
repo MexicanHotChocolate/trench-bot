@@ -9,6 +9,7 @@ You can try it yourself:
 - Download [`radar/index.html`](radar/index.html) and open it in your browser. You get ten real coins and guess if the crowd is real, then the model guesses. It runs right in the page
 - `python -m tools.demo` opens the app without any keys and plays recorded coins through the radar
 - `python -m radar.check COIN_ADDRESS` asks it about any coin
+- `pip install git+https://github.com/MexicanHotChocolate/trench-bot` installs only the radar for your own code. It's 1 MB and needs nothing but NumPy ([how to use it](radar/README.md#use-it-in-your-own-code))
 
 I also wrote two papers about it: [A Crowd of One](paper/a_crowd_of_one.pdf) is about these crashes (with the proofs, and everything that didn't work), and [First in Line](paper/first_in_line.pdf) is about what speed is worth when you copy famous traders. Before I had any new data I wrote down [five predictions](paper/predictions.md) about the radar and [four more](paper/predictions_second_crash.md) about what happens after a coin graduates. If one of them turns out wrong, it stays there as wrong.
 
