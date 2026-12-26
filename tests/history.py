@@ -46,6 +46,11 @@ class _Chain:
             elif q[0] == history.LAUNCHES:
                 a, b = self.time(q[1]["until"]), self.time(q[1]["before"])
                 out.append([{"signature": f"launch@{t}", "blockTime": t, "err": None} for t in range(b - 1, a, -self.every)])
+            elif "until" in q[1]:  # a pool, everything in between
+                mint = self.pool[q[0]]
+                start, _, step = self.coins[mint]
+                times = [t for t in range(start + step, self.time(q[1]["before"]), step) if t > self.time(q[1]["until"])][::-1]
+                out.append([{"signature": f"{'odd-' if t % 7 == 0 else ''}{mint}@{t}", "blockTime": t, "err": {"x": 1} if t % 11 == 0 else None} for t in times[:q[1]["limit"]]])
             else:  # a pool: it trades every so many seconds
                 mint = self.pool[q[0]]
                 start, _, step = self.coins[mint]
@@ -59,6 +64,12 @@ def check_history(check: Callable[[str, bool], None]) -> None:
     t0 = 1_797_000_000
     chain = _Chain({fine: (t0, lambda s: 80.0 + s / 100, 1), dies: (t0 + 5, lambda s: 90.0 if s < 400 else 2.0, 3), small: (t0, lambda s: 0.7, 9)})
     clock = sorted([(t0, f"{fine}@{t0}"), (t0 + 5, f"{dies}@{t0 + 5}")] + [(t0 + s, f"!other@{t0 + s}") for s in (31, 58, 200, 330, 700, 880, 1010)])
+    quiet = history.follow(chain.ask, clock, clock[0])
+    asked, chain.asked = chain.asked, []
+    exact = [abs(sol - (80 + (t - 1) / 100)) < 0.05 or t == 0 for t, _, sol in quiet["looks"]]
+    check("history: a normal pool needs one list, and then every look is the last transaction before that moment",
+          len(quiet["looks"]) == 31 and all(exact) and [n for m, n in asked if m == "getSignaturesForAddress"][0] == 1 and [t for t, *_ in quiet["looks"]] == list(range(0, 901, 30)))
+    history.PAGE, history.PAGES = 100, 2  # now it is far too busy for that: only the last minutes fit into the lists
     good = history.follow(chain.ask, clock, clock[0])
     looks = good["looks"]
     check("history: every look is what was in the pool at that moment, and the clock has no large holes although graduations are rare",
@@ -67,6 +78,7 @@ def check_history(check: Callable[[str, bool], None]) -> None:
     seen = pools([("x", t, base * 1e6, sol * 1e9) for t, base, sol in bad["looks"]])[0]
     check("history: a pool that is emptied is found at its minute, and after that only the price at minute 9 is asked for",
           seen["gone"] is not None and 6.5 <= seen["gone"] <= 7.3 and len(bad["looks"]) < len(looks) and any(500 < t <= 540 for t, *_ in bad["looks"]))
+    history.PAGE, history.PAGES = 1000, 2
     before = len(chain.asked)
     tiny = history.follow(chain.ask, clock, (t0, f"{small}@{t0}"))
     check("history: a pool that is not normal costs one request, and other transactions are no graduations", len(tiny["looks"]) == 1 and len(chain.asked) == before + 1 and history.follow(chain.ask, clock, (t0, f"other@{t0}")) is None)
