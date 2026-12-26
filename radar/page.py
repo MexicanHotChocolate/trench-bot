@@ -1,4 +1,4 @@
-"""Builds radar/index.html (the crash game) and radar/crash.svg (the picture in the README) from the data and the trained model.  python -m radar.page"""
+"""Builds radar/index.html (the crash game) and the pictures in the README (radar/crash.svg, radar/after.svg) from the data and the trained model.  python -m radar.page"""
 
 from __future__ import annotations
 
@@ -39,13 +39,31 @@ def scene(z: dict[str, np.ndarray], i: int) -> dict[str, Any]:
     return out
 
 
+def after() -> str:
+    """The graduates of the recordings: a dot for every pool that was emptied, at its minute."""
+    from streams.graduates import WINDOW
+    from tools.after_report import MINUTES, from_file
+
+    coins = from_file(HERE.parent / "paper" / "graduates.json")
+    x = lambda minute: 20 + 36 * minute  # noqa: E731
+    dots, stacked = [], [0] * MINUTES
+    for gone in sorted(p["gone"] for p in coins if p["gone"] is not None and p["gone"] <= MINUTES):
+        column = math.ceil(gone) - 1  # from minute 7 to 8 is the eighth column
+        dots.append(f'<circle cx="{x(column + 0.5):.0f}" cy="{222 - 32 * stacked[column]}" r="14" fill="var(--red)"/>')
+        stacked[column] += 1
+    ticks = "".join(f'<text x="{x(m)}" y="268" text-anchor="middle">{m}</text>' for m in range(0, MINUTES + 1, 3))
+    return (f'<svg viewBox="0 0 580 300" role="img" aria-label="{len(dots)} of {len(coins)} pools were emptied, most of them between minute 4 and 9" style="width:100%;height:auto;display:block" fill="currentColor" '
+            f'font-family="Inter,system-ui,sans-serif" font-size="15"><rect x="{x(WINDOW[0]):.0f}" y="10" width="{x(WINDOW[1]) - x(WINDOW[0]):.0f}" height="230" opacity=".12"/>'
+            f'<path d="M{x(0)} 242H{x(MINUTES)}" stroke="currentColor" stroke-width="2"/>{"".join(dots)}{ticks}<text x="{x(MINUTES / 2):.0f}" y="292" text-anchor="middle">minutes after graduation</text></svg>')
+
+
 def build(scenes: list[int], story: str) -> str:
     with np.load(HERE / "coins.npz") as f:
         z = {k: f[k] for k in f.files}
     model = model_file()
     data = {"model": model, "alarm": model.pop("alarm"), "suspect": model.pop("suspect"), "scenes": [scene(z, i) for i in scenes]}
     page = (HERE / "page.html").read_text(encoding="utf-8")
-    for mark, text in (("<!--STORY-->", story), ("/*DATA*/", json.dumps(data, separators=(",", ":"))), ("/*RADAR*/", (HERE / "radar.js").read_text(encoding="utf-8"))):
+    for mark, text in (("<!--STORY-->", story), ("<!--AFTER-->", after()), ("/*DATA*/", json.dumps(data, separators=(",", ":"))), ("/*RADAR*/", (HERE / "radar.js").read_text(encoding="utf-8"))):
         assert page.count(mark) == 1, mark
         page = page.replace(mark, text)
     return page
@@ -99,6 +117,9 @@ def main() -> None:
     with np.load(HERE / "coins.npz") as f:
         svg = picture(scene({k: f[k] for k in f.files}, SCENES[0]))
     (HERE / "crash.svg").write_text(svg, encoding="utf-8", newline="\n")
+    # GitHub shows it on white and on black, so the grey has to work on both
+    dots = after().replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1).replace("currentColor", "#7d8590").replace("var(--red)", "#e0230f")
+    (HERE / "after.svg").write_text(dots + "\n", encoding="utf-8", newline="\n")
     print(f"radar/index.html, {len(page) / 1000:.0f} KB, and radar/crash.svg, {len(svg) / 1000:.0f} KB")
 
 
