@@ -17,11 +17,14 @@ from radar.board import Board
 from radar.events import SLOT_S
 from radar.train import HERE, SPLIT
 from radar.watch import Watch
+from streams.graduates import GraduateWatch, _Graduate
+from tools.after_report import from_file
 
 SPEED = 3.0  # recorded seconds per real second
 AHEAD_S = 600.0  # this much is played at once at the start, so there is something to see
 QUIET_S = 90.0  # a coin nobody trades for this long is over
 STEP_S = 2.0
+EVERY_GRADUATE_S = 80.0  # when they graduated was not stored, so one follows the other
 K, X0 = 32_190.0, 30.0  # the curve, in SOL and millions of tokens
 
 
@@ -32,6 +35,7 @@ class Player:
         self.stops = np.cumsum(self.d["trades"])
         morning = self.d["from_birth"] & (self.d["start"] >= SPLIT) & (self.d["start"] < SPLIT + 4000)
         self.coins = sorted(np.flatnonzero(morning).tolist(), key=lambda i: self.d["start"][i])
+        self.graduated = from_file(HERE.parent / "paper" / "graduates.json")
         self.now = 0.0
         self.lock = threading.Lock()
         self.screen: dict[str, Any] = {}
@@ -42,6 +46,8 @@ class Player:
         self.end = float(self.d["start"][self.coins[-1]]) + 300
         self.board = Board(lambda: self.now)
         self.waiting, self.live = list(self.coins), {}
+        self.graduates = GraduateWatch(None, lambda _body: None, lambda: self.now)
+        self.shown = [0] * len(self.graduated)
 
     def _launch(self, i: int) -> None:
         a, n = int(self.stops[i] - self.d["trades"][i]), int(self.d["trades"][i])
@@ -70,6 +76,17 @@ class Player:
             c["sellers"].add(wallet)
         c["at"] += 1
 
+    def _pools(self) -> None:
+        begin = float(self.d["start"][self.coins[0]])
+        for k, p in enumerate(self.graduated):
+            since, name = begin + k * EVERY_GRADUATE_S, f"graduate-{k}"
+            if self.shown[k] == len(p["t"]):
+                self.graduates.open.pop(name, None)
+            while self.shown[k] < len(p["t"]) and since + p["t"][self.shown[k]] <= self.now:
+                g = self.graduates.open.setdefault(name, _Graduate(since, None, f"GRAD {k}", "recorded coin", p["facts"].get("radar_highest")))
+                g.saw(int(p["base"][self.shown[k]] * 1e6), int(p["quote"][self.shown[k]] * 1e9), since + p["t"][self.shown[k]])
+                self.shown[k] += 1
+
     async def _step(self) -> None:
         self.now += STEP_S
         while self.waiting and self.d["start"][self.waiting[0]] <= self.now:
@@ -84,11 +101,12 @@ class Player:
             elif c["at"] == c["n"] and self.now - c["times"][-1] > QUIET_S:
                 (self.board.graduated if c["rec"].progress >= 99 else self.board.gone)(c["rec"])
                 del self.live[i]
+        self._pools()
         await self.board.think()
 
     def _show(self) -> None:
         with self.lock:
-            self.screen = {**self.board.status(), "ts": time.time(), "age_s": 0}
+            self.screen = {**self.board.status(), "graduates": self.graduates.screen(), "ts": time.time(), "age_s": 0}
 
     async def _run(self) -> None:
         started = self.now
