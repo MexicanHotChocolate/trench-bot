@@ -579,10 +579,10 @@ def main() -> int:
                 crowd_conn.executemany("INSERT INTO trades (mint, slot, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok) "
                                        "VALUES (?,?,?,?,1,1,1,?,?,?,?)", [(mint, k, 1_800_000_000 + k, f"w{k}", 30_000_000_000 + k * 10**9, 32_190_000 * 10**18 // (30_000_000_000 + k * 10**9),
                                                                            k * 10**9, 32_190_000 * 10**18 // (30_000_000_000 + k * 10**9) - 279_900_000 * 10**6) for k in range(1, 80)])
-            crowd_conn.execute("INSERT INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES ('SEEN', 0, 30, 0, 0, 200, 100)")
+            crowd_conn.execute("INSERT INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES ('SEEN', 0, 30, 0, 0, 206900000000000, 67400000000)")
             crowd_conn.commit()
         from_db = _crowd_tool.from_birth(crowd_db)
-    check("crowd report: it reads the bot's own recordings, with the price each pool paid", [t.mint for t in from_db] == ["SEEN"] and from_db[0].pool == ((30.0, 0.5),)
+    check("crowd report: it reads the bot's own recordings, with the price each pool paid", [t.mint for t in from_db] == ["SEEN"] and from_db[0].pool[0][0] == 30.0 and abs(from_db[0].pool[0][1] / (85e9 / 206.9e12) - 1) < 1e-9
           and from_db[0].rows[-1, sellers_col] == 0.0)
 
     section("when bots train")

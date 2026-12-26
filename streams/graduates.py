@@ -1,8 +1,12 @@
 """What happens to a coin after it graduates: every pool for 20 minutes, all of them in one request.
 
 One read of up to 100 accounts costs as much as a read of one. So instead of asking for every coin on its own, all open pools are read together every 30
-seconds: 40 moments per coin for less than half of the requests that 5 moments used to cost. In the recordings of December 2026 a quarter of the graduates
-was emptied within one block, mostly 5 to 8 minutes after graduation (tools/after_report.py checks that on what this collects).
+seconds: 40 moments per coin for less than half of the requests that 5 moments used to cost. Of 136 graduates in December 2026,
+48 were emptied within 15 minutes, most of them after minute 4 (paper/results.md, and tools/after_report.py checks it on what this collects).
+
+The price is not SOL divided by tokens. Since July 2026 pump.fun keeps 17.6 of the 85 SOL back when a coin graduates ("BOOST") and counts them as virtual
+SOL in the pool, so 67.4 real ones are priced like 85. With them it buys the coin every 11 seconds for about five minutes and burns what it gets. All of
+that happens on the same curve, effective SOL times tokens, so the tokens that are left in a pool say what the price is.
 """
 
 from __future__ import annotations
@@ -26,9 +30,16 @@ MOST_OPEN = 50  # two accounts each: that is one full request
 NO_POOL_S = 180.0  # still no pool after this long: the coin trades against something else than SOL
 HEADROOM = 1200.0  # poll credits always left for the curve poller
 GONE, GONE_WITHIN_S = 0.6, 65.0  # emptied: this share of the pool's SOL is gone between two looks that are at most this far apart
-WINDOW = (4.5, 8.0)  # minutes after graduation: when most of the pools in the recordings were emptied
+WINDOW = (4.5, 8.0)  # minutes after graduation: the window I predicted. Don't change it, a test hangs on it (it's too narrow, see paper/results.md)
+VIRTUAL_SOL = 17.6  # what a fresh pool is priced with on top of its real SOL. With it the price is within 2% of what people paid in the recordings
 RANG = 0.276  # the radar's alarm level when the predictions about this were written (paper/predictions_second_crash.md)
 NEW_S = 45.0  # while a coin is this young, the reads come twice as often: most bots sell 30 seconds after graduation
+
+
+def effective(sol: float, tokens: float, later: float) -> float:
+    """The SOL that a pool is priced with when ``later`` tokens are left in it, from its SOL and tokens right after graduation. The price is that divided by
+    ``later``. Fees that wait in the pool make its real balance useless for this."""
+    return (sol + VIRTUAL_SOL) * tokens / later
 
 
 def token_amount(account: object | None) -> int | None:
@@ -68,7 +79,7 @@ class _Graduate:
     emptied: float | None = None  # when it was found emptied
 
     def saw(self, base: int, quote: int, now: float) -> None:
-        sol, self.price = quote / 1e9, quote / base
+        sol, self.price = quote / 1e9, base**-2.0  # up to a factor that cancels out
         self.first = self.first or self.price
         if self.emptied is None and sol < (1 - GONE) * self.sol and now - self.looked <= GONE_WITHIN_S:
             self.emptied = now
