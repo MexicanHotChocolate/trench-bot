@@ -10,7 +10,7 @@ You can try it yourself:
 - `python -m tools.demo` opens the app without any keys and plays recorded coins through the radar
 - `python -m radar.check COIN_ADDRESS` asks it about any coin
 
-I also wrote two papers about it: [A Crowd of One](paper/a_crowd_of_one.pdf) is about these crashes (with the proofs, and everything that didn't work), and [First in Line](paper/first_in_line.pdf) is about what speed is worth when you copy famous traders. Before I had any new data I wrote down [five predictions](paper/predictions.md) about the radar. If one of them turns out wrong, it stays there as wrong.
+I also wrote two papers about it: [A Crowd of One](paper/a_crowd_of_one.pdf) is about these crashes (with the proofs, and everything that didn't work), and [First in Line](paper/first_in_line.pdf) is about what speed is worth when you copy famous traders. Before I had any new data I wrote down [five predictions](paper/predictions.md) about the radar and [four more](paper/predictions_second_crash.md) about what happens after a coin graduates. If one of them turns out wrong, it stays there as wrong.
 
 ## The crash radar
 
@@ -46,6 +46,16 @@ You can even check a crowd by hand, because in a real one people come back. Afte
 And I found no sign that the order of the trades matters. If it doesn't, just counting them is enough (the proof is in the paper), and 113 numbers get almost as far as the big model.
 
 How it works, the data and how to train it yourself: [`radar/`](radar/README.md)
+
+## The second crash
+
+When a coin fills its curve it "graduates" to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, 15 of them in a single block. 14 of the 16 were hit between minute 4 and 9. Someone who bought at minute 3 and sold at minute 9 lost 22% on average.
+
+What surprised me is that the crash radar had rung for 8 of 12 coins that were emptied later, and only for 2 of 13 others (the ones I know from their first trade). It never learned that a second crash exists.
+
+![Every red dot is a pool that was emptied, at the minute after graduation when it happened](radar/after.svg)
+
+But almost all of these coins are from one morning, and I found the time window by looking at them. So this isn't proven. The bot now reads the pool of every new graduate for 20 minutes and shows them with a danger clock in the app. `python -m tools.after_report` checks my predictions on them once there are 200, and `python -m tools.after_report paper/graduates.json` shows the 61 I have.
 
 ## The bot
 
@@ -86,6 +96,7 @@ Here is what the bot does differently now:
 - The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
 - Sales used to fail because the bot compared them to an old price. That's fixed
 - When the internet is too slow it stops buying, so it doesn't trade on prices from half a minute ago
+- It sells at most 4 minutes after graduation, because of the second crash
 
 ### Things I tested that didn't work
 
