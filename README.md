@@ -96,6 +96,7 @@ What the bot does now:
 - **It hears about every new coin.** The free feed I used before only told it about 40% of them. Now it listens to all of pump.fun at once
 - **It knows who is behind a coin.** It counts every wallet from a coin's first second, remembers the ones that crashed coins together, and skips coins they're in. That catches about half of them early on, the rest use fresh wallets. After a fresh start it watches for up to 15 minutes before it buys, so it knows who's at work
 - **It bets small until it has proof.** A bot bets a fifth of the normal size until its profit can't be luck. My first rule for that (50 trades and a good average) was fooled: of 20 bots without any edge, at least one passed within 300 trades in two of three cases. Now a bot without an edge passes at most once in 100 times, however often one looks. On my 1,847 trades betting small would have meant -1.27 SOL instead of -6.33, because no bot ever got there
+- **It keeps a book of every trader.** Who makes money, whether they keep making it, how they trade and what copying them would bring. On my recordings 34% of 35,933 traders were in profit, and the good ones stayed good. But a copy 0.4 seconds behind them lost 5.5% per coin. Behind famous traders the price jumps 16% in those 0.4 seconds, because so many bots follow them. Only the very first place in that line pays (+8% before the tip for the place), the third already loses. `python -m tools.trader_report` shows it for your own data, and how late your connection is
 - **It says how long proof takes.** If a bot really made 10% per trade, it would take about 300 to 1,000 trades to know. At 20% it's 100 to 300, at 5% up to 3,000. `python -m tools.proof_report` shows the numbers, and for each of your bots how many trades and days are still missing
 - **Its practice runs are as hard as real life.** The replay the bots train on was up to 3 points per trade too kind. Now it's within 1 point of an exact simulation
 - **Selling works.** Sales used to fail because the bot compared them to an old price
@@ -160,7 +161,7 @@ Each part runs as its own process, and they talk through shared memory so it sta
 python -m tests.offline_checks
 ```
 
-339 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
+344 checks, no internet needed. They also run on GitHub after every push, and one of them makes sure nothing in the code can send a real transaction.
 
 ## Known problems
 

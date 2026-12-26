@@ -62,6 +62,19 @@ def radar() -> list[str]:
     return lines
 
 
+def traders() -> list[str]:
+    path = DATA_DIR / "traders.sqlite3"
+    if not path.exists():
+        return ["The trader book is still empty."]
+    db = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    try:
+        many, days = db.execute("SELECT count(DISTINCT wallet), count(DISTINCT day) FROM traders").fetchone()
+        good = db.execute("SELECT count(*) FROM (SELECT 1 FROM traders GROUP BY wallet HAVING sum(got) > sum(paid))").fetchone()[0]
+    finally:
+        db.close()
+    return [f"{many:,} traders on {days} day{'s' if days != 1 else ''}, {good:,} of them in profit. Who they are and if copying pays: python -m tools.trader_report"]
+
+
 def predictions() -> list[str]:
     from paper.experiments.future import ENOUGH, SINCE
     from radar.collect import read
@@ -92,7 +105,7 @@ def report(database: Path) -> str:
         parts.append(part("Is any bot close to proof?", [head, *bots(database)] if bots(database) else ["No trades with the current rules yet."]))
     else:
         parts.append("There is no database yet. Start the bot first.")
-    parts += [part("Trouble", trouble()), part("Radar", radar()), part("Predictions", predictions()), part("Disk", disk())]
+    parts += [part("Trouble", trouble()), part("Radar", radar()), part("Traders", traders()), part("Predictions", predictions()), part("Disk", disk())]
     return "\n\n".join(parts) + "\n"
 
 

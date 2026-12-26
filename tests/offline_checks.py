@@ -2540,11 +2540,13 @@ def main() -> int:
 
     from tests.backup import check_backup, check_long_runs
     from tests.feeds import check_feeds
+    from tests.traders import check_traders
     from tests.radar_steady import check_steady
 
     check_backup(check)
     check_long_runs(check)
     check_feeds(check, LAUNCH_LOGS)
+    check_traders(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")

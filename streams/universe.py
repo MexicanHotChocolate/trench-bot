@@ -35,7 +35,7 @@ from background import Jobs
 from chain.constants import DEFAULT_PUBKEY, bonding_curve_pda
 from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
-from config import Settings
+from config import DATA_DIR, Settings
 from db.schema import open_reader
 from filters.token_audit import AUDIT_RPC_POLICY, AuditResult, TokenAuditor
 from ipc import quick_settings as quick
@@ -62,6 +62,7 @@ from radar.board import Board
 from radar.collect import Collector
 from radar.watch import HOME as RADAR_HOME
 from radar.watch import Watch
+from streams.traders import TraderBook
 from streams.crowd import CREW_MEMORY_S, MISSED_MAX_PCT, Crews, Crowd
 from streams.curve_poller import CurvePoller
 from streams.dexscreener_scan import DexScreenerScanner, DexSnapshot
@@ -230,6 +231,7 @@ class TokenRecord:
 
 class MarketService:
     board = Board()  # the crash radar's screen in the app (there is one market process, so one board)
+    traders: TraderBook | None = None  # what every trader made in every coin (tools/trader_report.py)
 
     def __init__(self, settings: Settings, bus: Bus, rpc: SolanaRpc, *, config: UniverseConfig | None = None) -> None:
         self.jobs = Jobs(logger)
@@ -268,6 +270,7 @@ class MarketService:
         self.crews = Crews()
         self.operators = Operators()
         self.collector = Collector(RADAR_HOME)  # examples for the crash radar
+        self.traders = TraderBook(DATA_DIR / "traders.sqlite3")
         self.lag = FeedLag()
         self._hung_up = 0.0  # when we last looked for a faster server
         self._dump_times: deque[float] = deque(maxlen=200)
@@ -476,6 +479,8 @@ class MarketService:
         if rec.born_sig and heard:
             self._last_look(rec)
             self.collector.over(rec.radar)
+            if self.traders is not None:
+                self.traders.over(rec.radar)
         rec.following, rec.backlog, rec.crowd, rec.radar = False, None, None, None
         self._followed.discard(rec.mint)
         if rec.tier not in (Tier.HOT, Tier.FOCUS):
@@ -705,6 +710,8 @@ class MarketService:
                 self._seen_sigs.popitem(last=False)
         if ticks:
             self.lag.heard(ticks[0].timestamp, time.time())
+            if self.traders is not None:
+                self.traders.heard(self.slot, slot)
         for tick in ticks:
             if not tick.is_sol_paired:
                 continue
@@ -963,6 +970,8 @@ class MarketService:
                         self._event(MsgKind.TIER, {**rec.identity(), "tier": rec.tier.name, "from": rec.tier.name, "progress": round(rec.best_progress(now), 3), "refresh": True})
             if self.collector.due():
                 self.jobs.start(asyncio.to_thread(self.collector.write, self.collector.take()))
+            if self.traders is not None and self.traders.due():
+                self.jobs.start(asyncio.to_thread(self.traders.write, self.traders.take()))
             if now - last_prune >= 600:
                 last_prune = now
                 self._forget_dead_coins(now)
