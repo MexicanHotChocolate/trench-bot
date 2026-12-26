@@ -44,6 +44,7 @@ class MsgKind(IntEnum):
     MASS_DUMP = 12  # many wallets sold one coin in one block: a crash crew's wallets, in pieces (streams/crowd.py)
     CROWD = 11  # who is behind a coin: how many of its wallets ever sold, its biggest holder (streams/crowd.py)
     LAUNCH_RIDE = 13  # what riding a launch would have made, by the amount its creator put in (streams/operators.py)
+    GRAD_FACTS = 14  # what a coin looked like at the moment it graduated (streams/graduates.py)
     # math -> *
     SIGNAL = 10
     # commands
