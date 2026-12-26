@@ -34,7 +34,6 @@ from solders.pubkey import Pubkey
 
 from background import Jobs
 from chain.constants import DEFAULT_PUBKEY, bonding_curve_pda
-from chain.pump_amm import PUMP_AMM_PROGRAM_ID, AmmPool, canonical_pool
 from chain.pump_state import BondingCurveAccount, TradeTick, pump_codec
 from config import DATA_DIR, Settings
 from db.schema import open_reader
@@ -63,6 +62,7 @@ from radar.board import Board
 from radar.collect import Collector
 from radar.watch import HOME as RADAR_HOME
 from radar.watch import Watch
+from streams.graduates import GraduateWatch, facts
 from streams.traders import TraderBook, known_traders
 from streams.crowd import CREW_MEMORY_S, MISSED_MAX_PCT, Crews, Crowd
 from streams.curve_poller import CurvePoller
@@ -75,22 +75,11 @@ from streams.pumpportal_ws import PumpPortalStream
 logger = logging.getLogger("trench.universe")
 
 ROLE = "market"
-# A graduated coin's PumpSwap pool is read on-chain at these seconds after graduation (GRAD_SAMPLE -> grad_samples): the price path the
-# replay needs to value a post-graduation hold coin by coin. Dexscreener lists a new pool a median 3.7 min late, after the hold is over.
 TESTED_SALE_MIN_PCT = 0.5  # % of the supply: the lowest panic limit a bot can have
-GRAD_SAMPLE_OFFSETS_S = (30, 60, 120, 180, 300)
 ANOTHER_SERVER_S = 20.0  # while the feed is behind, call the free address again this often: it may answer with a faster server
 BIRTH_TXS = 40  # at most this many transactions of a coin's first moment are fetched (most coins have 1 to 20)
-GRAD_SAMPLE_HEADROOM = 500.0  # poll credits always left for the curve poller
-GRAD_SAMPLE_MAX_OPEN = 40
 
 
-def token_amount(account: object | None) -> int | None:
-    """An SPL token account's balance (u64 at byte 64; the same layout for Token-2022), None if missing or short."""
-    data = getattr(account, "data", None)
-    if not data or len(data) < 72:
-        return None
-    return int.from_bytes(data[64:72], "little")
 _STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
 _VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
 RADAR_LOOKS = frozenset((8, 15, 30, 60, 120, 240, 480, 960))  # trades after which the crash radar looks at every coin
@@ -196,6 +185,7 @@ class TokenRecord:
     audit_requested: bool = False
     audited: bool = False
     migrated_ts: float | None = None
+    radar_highest: float | None = None  # the most the crash radar had said when it graduated
     last_trade_ts: float = 0.0
     following: bool = False  # its ledger is kept since birth
     born_sig: str = ""  # the transaction that launched it, when the chain itself told us
@@ -247,7 +237,9 @@ class MarketService:
         self.image_owners: dict[str, set[str]] = defaultdict(set)
         self.handle_owners: dict[str, set[str]] = defaultdict(set)
         self.slot = 0
-        self._grad_sampling: set[Pubkey] = set()
+        # Graduated coins' pools (GRAD_SAMPLE -> grad_samples): the price path the replay needs to value a post-graduation hold coin by coin.
+        # Dexscreener lists a new pool a median 3.7 min late, after the hold is over.
+        self.graduates = GraduateWatch(rpc, lambda body: self._event(MsgKind.GRAD_SAMPLE, body))
         self.pumpportal = PumpPortalStream(
             settings.pumpportal_ws_url,
             has_api_key=bool(settings.pumpportal_api_key.get_secret_value()),
@@ -784,32 +776,9 @@ class MarketService:
     # ------------------------------------------------------------------ graduation sampler (on-chain)
 
     def _start_grad_sampler(self, mint: Pubkey, t0: float | None) -> None:
-        if t0 is None or mint in self._grad_sampling or len(self._grad_sampling) >= GRAD_SAMPLE_MAX_OPEN:
-            return
-        self._grad_sampling.add(mint)
-        self.jobs.start(self._sample_graduation(mint, float(t0))).add_done_callback(lambda _t, m=mint: self._grad_sampling.discard(m))
-
-    async def _sample_graduation(self, mint: Pubkey, t0: float) -> None:
-        """Read the coin's canonical PumpSwap pool at GRAD_SAMPLE_OFFSETS_S after graduation and publish the reserves. A missed
-        read is only a gap in research data, so failures are logged at debug level and the next offset is tried."""
-        address, pool = canonical_pool(mint), None
-        for offset in GRAD_SAMPLE_OFFSETS_S:
-            await asyncio.sleep(max(0.0, t0 + offset - time.time()))
-            try:
-                if not self.rpc.budget.allowed("poll", GRAD_SAMPLE_HEADROOM):
-                    return
-                if pool is None:
-                    _slot, account = await self.rpc.get_account(address, subsystem="poll")
-                    if account is None or account.owner != PUMP_AMM_PROGRAM_ID:
-                        continue  # the migration has not landed yet
-                    pool = AmmPool.decode(address, account.data)
-                slot, accounts = await self.rpc.get_multiple_accounts([pool.pool_base_token_account, pool.pool_quote_token_account], subsystem="poll")
-                base, quote = token_amount(accounts[0]), token_amount(accounts[1])
-                if base and quote:
-                    self._event(MsgKind.GRAD_SAMPLE, {"mint": str(mint), "grad_ts": round(t0, 3), "t_rel": offset, "ts": round(time.time(), 3),
-                                                      "slot": int(slot), "base": int(base), "quote": int(quote)})
-            except Exception as exc:
-                logger.debug("graduation sample %s +%ss failed: %s", str(mint)[:8], offset, exc)
+        rec = self.records.get(mint)
+        if t0 is not None and self.graduates.add(mint, float(t0), *((rec.symbol, rec.name, rec.radar_highest) if rec is not None else ())):
+            self.jobs.start(self.graduates.run())
 
     # ------------------------------------------------------------------ DEX Screener (free scan)
 
@@ -896,7 +865,10 @@ class MarketService:
             return
         rec.tier, rec.tier_since, rec.below_since = tier, time.time(), None
         if tier == Tier.MIGRATED:
+            rec.radar_highest = self.board.highest(rec)
             self.board.graduated(rec)
+            if (seen := facts(rec, rec.radar_highest, time.time())) is not None:
+                self._event(MsgKind.GRAD_FACTS, {"mint": str(rec.mint), "ts": round(time.time(), 3), **seen})
         streamed = (Tier.HOT, Tier.FOCUS)
         if tier in streamed and old not in streamed:
             rec.crowd = rec.crowd or Crowd(from_birth=False)  # its biggest holder is still worth knowing; the rest cannot be judged

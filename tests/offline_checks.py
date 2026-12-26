@@ -953,12 +953,6 @@ def main() -> int:
           list(rp.quiet_mask(np.array([day0 + h * 3600 + 5 for h in range(24)]), 7, 4)) == [7 <= h < 11 for h in range(24)])
     from types import SimpleNamespace
 
-    from streams.universe import GRAD_SAMPLE_OFFSETS_S, token_amount
-
-    acct = SimpleNamespace(data=bytes(64) + (68_757_375_297).to_bytes(8, "little") + bytes(93))
-    check("graduation sampler: token balances parse (u64 at byte 64), short or missing accounts give None, samples cover the 2-min hold",
-          token_amount(acct) == 68_757_375_297 and token_amount(SimpleNamespace(data=bytes(40))) is None and token_amount(None) is None
-          and 120 in GRAD_SAMPLE_OFFSETS_S and max(GRAD_SAMPLE_OFFSETS_S) <= 300)
     from execution.parity_executor import PUMP_SUPPLY, top_holder_pct
     from strategies import worst_devs as _wd
 
