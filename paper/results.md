@@ -1,0 +1,35 @@
+# What came out
+
+The predictions stay as they are. This page says what happened to them, and what I got wrong on the way.
+
+## December 26, 2026: the second crash on coins from other days
+
+The [rules](predictions_history.md) were written before I looked. I drew random coins that graduated between December 12 and 22. The data limit stopped me at 75 coins with a normal pool, from all eleven days. They are in `graduates_history.json`, and `python -m tools.after_report paper/graduates_history.json` prints the numbers.
+
+| | What I needed | What came out | |
+|---|---|---|---|
+| The clock: more crashes between minute 4.5 and 8 than by chance | p below 1% | 13 of 32, p = 4.1% | **failed** |
+| Holding from minute 3 to 9 loses at least 5% on average | -5% | -13.6% (95% range -27 to -1) | **passed** |
+| My guess: 10% to 45% of the coins get emptied | | 43% (32 of 75) | inside |
+
+So the second crash is real, and it's even more common than on my one morning (26% there). But my time window was too narrow. The crashes are spread over a longer time than I thought.
+
+What I noticed afterwards, so it's an idea and not a result: between minute 1 and minute 4 almost nothing happens. That was 1 of 75 coins here and 1 of 61 in my recordings. From minute 4 on it starts, and 40 of all 48 crashes came between minute 4 and 13.
+
+## Why minute 4? Probably BOOST
+
+I didn't know this when I wrote the predictions. Since July 21, 2026 pump.fun buys every coin that graduates for about five minutes and burns what it gets. They call it BOOST. [This guide](https://blofin.com/en/academy/education/pumpfun/pump-fun-boost-mode-explained) explains it well, and it also says that the exact mechanics aren't public and have to be measured on the chain. So I measured them in my recordings (`python -m paper.experiments.boost`, the numbers are in `results/boost.json`):
+
+- 59 of 60 graduates have one new wallet that only buys, exactly every 11 seconds
+- It buys about 29 times for 0.3 to 1.7 SOL each, around 17.3 SOL together (my recorder misses some trades, so I count a pause of 22 seconds as one missed buy)
+- The last buy comes between minute 4.8 and 5.5
+
+So for five minutes pump.fun itself holds the price up, on a schedule everybody can see. Of the 48 crashes in both groups, 37 came after minute 5.4, when that money is used up. My guess is that whoever owns most of the coin waits for exactly that and then sells. But 7 came between minute 1 and 5.4 and 4 even in the first minute, so not everybody waits.
+
+If my guess is true, coins that graduated before July 21 should get emptied earlier, because there was nothing to wait for. I can check that too, and the [rules for it](predictions_boost.md) are written down.
+
+## What I had to correct
+
+- The price in a pool is not SOL divided by tokens, because pump.fun counts 17.6 SOL more than there really are. People really paid about 20% more than my price said. With the right formula it's within 1 to 2% of what they paid. The loss from minute 3 to 9 in my recordings stays at 22%. The ride in prediction 4 of the [second crash](predictions_second_crash.md) looked better than it was: a median of +23% and an average of +9% (range -22 to +35), not +29% and +14%. That file doesn't change, but its numbers for the recordings do when you run the tool today
+- The bot learned from the same mistake. Its replay valued graduated coins 21% too low, so it was too careful with them. Fixed
+- With the formula I had when I wrote the rules for this test, holding from minute 3 to 9 came out at -11.9% (range -26 to +3). That would have passed as well
