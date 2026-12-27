@@ -1,12 +1,14 @@
 # Two papers
 
-[First in Line](first_in_line.pdf): what a place in the queue behind a famous trader is worth. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
+[First in Line](https://github.com/MexicanHotChocolate/trench-bot/blob/main/paper/first_in_line.pdf): what a place in the queue behind a famous trader is worth. `python -m paper.experiments.race FOLDER KNOWN` and `ahead` make its results.
 
 ## A crowd of one
 
-[A Crowd of One](a_crowd_of_one.pdf): early warning for crashes in which hundreds of wallets are one person.
+[A Crowd of One](https://github.com/MexicanHotChocolate/trench-bot/blob/main/paper/a_crowd_of_one.pdf): early warning for crashes in which hundreds of wallets are one person.
 
-`python -m paper.build` draws the figures from `results/` and prints both PDFs (needs Edge or Chrome).
+`python -m paper.build` draws the figures from `results/` and prints both PDFs (needs Edge or Chrome, and `pypdfium2`). My name goes through every page, `stamp.py` does that. The PDFs are only here on GitHub and not in the releases.
+
+The code is MIT, but the two papers aren't. Read them, link to them and cite them, but please ask me before you publish a copy or a changed version.
 
 The experiments, run from the main folder:
 

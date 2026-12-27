@@ -94,7 +94,7 @@ By the rule I had written down before, the first two tries failed, one by 0.003 
 
 ## What it can't do
 
-- Make money, or tell when the crash comes. See the [paper](../paper/a_crowd_of_one.pdf)
+- Make money, or tell when the crash comes. See the [paper](https://github.com/MexicanHotChocolate/trench-bot/blob/main/paper/a_crowd_of_one.pdf)
 - See the second crash after a coin graduates. It may have an idea though: in the recordings it had rung for 8 of 12 coins that were emptied later ([predictions](../paper/predictions_second_crash.md))
 - Know a new recipe right away. Most test crashes follow one it had learned. Of the 7 that don't, the alarm caught 2
 - Keep its promise for free when the market changes. Set on a quiet evening and used on a busy morning, a fixed level gave 16% false alarms and caught 95% of the crashes. The moving one gave 7% and caught 74%

@@ -2563,6 +2563,7 @@ def main() -> int:
     from tests.radar_simple import check_simple
     from tests.road import check_road
     from tests.skill import check_skill
+    from tests.stamp import check_stamp
     from tests.start import check_start
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
@@ -2590,6 +2591,7 @@ def main() -> int:
     check_live(check, LAUNCH_LOGS)
     check_start(check)
     check_skill(check)
+    check_stamp(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")

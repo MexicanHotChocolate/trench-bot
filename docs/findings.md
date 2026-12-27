@@ -45,7 +45,7 @@ The bot reads the pool of every new graduate for 20 minutes and shows them with 
 
 ## The papers
 
-- [A Crowd of One](../paper/a_crowd_of_one.pdf): who is behind these crashes, what they earn, how the radar works, the proofs, and everything that didn't work
-- [First in Line](../paper/first_in_line.pdf): what speed is worth when you copy famous traders. First place in line makes 8%, third place already loses
+- [A Crowd of One](https://github.com/MexicanHotChocolate/trench-bot/blob/main/paper/a_crowd_of_one.pdf): who is behind these crashes, what they earn, how the radar works, the proofs, and everything that didn't work
+- [First in Line](https://github.com/MexicanHotChocolate/trench-bot/blob/main/paper/first_in_line.pdf): what speed is worth when you copy famous traders. First place in line makes 8%, third place already loses
 
 Before I had any new data I wrote down [five predictions](../paper/predictions.md) about the radar and [four](../paper/predictions_second_crash.md) about the second crash. If one of them turns out wrong, it stays there as wrong. The first check is in: [one passed and one failed](../paper/results.md).

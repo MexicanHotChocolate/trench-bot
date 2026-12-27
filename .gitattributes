@@ -1,2 +1,6 @@
 *.bat text eol=crlf
 *.csv text eol=lf
+# The papers can be read on GitHub, but they are not part of a release or of the zip
+paper/*.pdf export-ignore
+paper/paper.html export-ignore
+paper/race.html export-ignore
