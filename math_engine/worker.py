@@ -278,6 +278,7 @@ class MathWorker:
             elif kind == MsgKind.CROWD:
                 info.crowd = body
                 info.dirty = True
+                self._hurry |= float(body.get("edge") or 0.0) > 0  # the pilot wants this one now
             elif kind == MsgKind.MIGRATION:
                 info.migrated_ts = info.migrated_ts or time.time()
                 info.dirty = True
@@ -532,6 +533,7 @@ class MathWorker:
                     "obs": round(snap.observed_s, 1),
                     "ai": info.ai_score,
                     "mkt": self._market_roi(now),
+                    "edge": (info.crowd or {}).get("edge"),  # what the pilot thought of it, for every bot's trade: tools/pilot_report.py compares
                     # who is behind the coin at this moment, so the results can be judged by it later
                     "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct", "crew_pct", "radar_pct", "radar_top_pct")] if info.crowd is not None and info.crowd.get("born") else None,
                 },
