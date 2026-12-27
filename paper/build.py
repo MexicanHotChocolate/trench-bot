@@ -1,4 +1,4 @@
-"""Puts the figures into both papers and prints them as PDFs.  python -m paper.build  (needs Edge or Chrome for the PDF)"""
+"""Puts the figures into both papers and prints them as PDFs, with my name through every page.  python -m paper.build  (needs Edge or Chrome, and pypdfium2)"""
 
 from __future__ import annotations
 
@@ -11,10 +11,11 @@ from typing import Any
 
 import numpy as np
 
+from paper import stamp
 from paper.figures import FIGURES, result
 
 HERE = Path(__file__).parent
-PAPERS = {"paper.html": "a_crowd_of_one.pdf", "race.html": "first_in_line.pdf"}
+PAPERS = {"paper.html": ("a_crowd_of_one.pdf", "A Crowd of One", "Coordinated crashes on a memecoin launchpad"), "race.html": ("first_in_line.pdf", "First in Line", "The value of queue position in memecoin copy trading")}
 BROWSERS = ("msedge", "chrome", "google-chrome", "chromium", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
 
@@ -62,17 +63,22 @@ def page(name: str = "paper.html") -> str:
     return html
 
 
+def _print(browser: str, html: str, folder: str, name: str) -> Path:
+    source, printed = Path(folder) / f"{name}.html", Path(folder) / f"{name}.pdf"
+    source.write_text(html, encoding="utf-8")
+    subprocess.run([browser, "--headless", "--disable-gpu", f"--user-data-dir={folder}/browser", "--no-pdf-header-footer", f"--print-to-pdf={printed}", source.as_uri()], check=True, capture_output=True, timeout=90)
+    return printed
+
+
 def main() -> None:
     browser = next((b for b in BROWSERS if shutil.which(b) or Path(b).is_file()), None)
     if browser is None:
         raise SystemExit("No Edge or Chrome found, so there is nothing to print the PDFs with.")
-    for name, pdf in PAPERS.items():
+    for name, (pdf, title, subject) in PAPERS.items():
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            whole = Path(folder) / name
-            whole.write_text(page(name), encoding="utf-8")
-            subprocess.run([browser, "--headless", "--disable-gpu", f"--user-data-dir={folder}/browser", "--no-pdf-header-footer", f"--print-to-pdf={HERE / pdf}", whole.as_uri()],
-                           check=True, capture_output=True, timeout=90)
-        print(f"paper/{pdf}, {(HERE / pdf).stat().st_size / 1000:.0f} KB")
+            printed = _print(browser, page(name), folder, "paper")
+            pages = stamp.burn(printed, _print(browser, stamp.sheet(*stamp.size(printed)), folder, "stamp"), HERE / pdf, title, subject)
+        print(f"paper/{pdf}, {pages} pages, {(HERE / pdf).stat().st_size / 1000:.0f} KB")
 
 
 if __name__ == "__main__":

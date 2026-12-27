@@ -1,2 +1,3 @@
 -r requirements.txt
+pypdfium2>=5     # only for: python -m paper.build
 matplotlib>=3.9   # only for: python -m tools.report --chart
