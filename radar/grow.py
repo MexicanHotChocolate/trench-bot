@@ -176,7 +176,7 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     save(trial, meta, nets)
     # Whoever wins, the promise about false alarms is renewed with the newest coins. With the same promise both can be asked who warns more often: a model
     # can sort coins better and still ring less, and then it must not take over
-    old, new = (Radar(dict(set_alarm(r, judge_on)), r.nets) for r in (in_use, Radar.load(trial)))
+    old, new = (Radar(dict(set_alarm(r, judge_on, workers=workers)), r.nets, r.second) for r in (in_use, Radar.load(trial)))
     before, after, sure = duel(old, new, judge_on)
     warned = [round(caught(r, judge_on), 3) for r in (old, new)]
     won = after > before and sure >= SURE and warned[1] >= warned[0]

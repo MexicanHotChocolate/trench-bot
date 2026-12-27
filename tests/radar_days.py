@@ -11,6 +11,8 @@ from typing import Any
 import numpy as np
 
 from radar import grow, train
+from radar.guarantee import set_alarm
+from radar.page import PAPER
 from radar.predict import Radar
 
 Check = Callable[[str, bool], None]
@@ -50,8 +52,19 @@ def check_days(check: Check) -> None:
     check("radar, two days: it's judged on the later part of both days, and nothing of that was in the training",
           list(new) == ["my newer recordings", "the end of October 15"] and [sum(c["crash"] for c in v) for v in new.values()] == [44, 140] and not any((c["start"], len(c["raw"])) in older for v in new.values() for c in v)
           and sum(c["crash"] and c["born"] for c in learned) == 323)
-    meta, two = Radar.load().meta, Radar.load(Path(__file__).resolve().parents[1] / "paper" / "two_days.npz").meta
-    check("radar, two days: the one that ships knows only December, the other one both, and they say which net skipped what", (meta["crashes"], two["crashes"]) == (43, 323)
+    radar, first = Radar.load(), Radar.load(PAPER)
+    second = radar.second
+    assert second is not None
+    meta, two = radar.meta, second.meta
+    some = [c for v in new.values() for c in v if 40 <= len(c["raw"]) < 250][::20]
+    said = [[r.chance(c["raw"]) or 0.0 for c in some] for r in (first, second, radar)]
+    check("radar, two days: both look at every coin and the higher warning counts, also over a whole life", np.allclose(np.max(said[:2], 0), said[2], atol=1e-6) and 0 < sum(a > b for a, b in zip(*said[:2], strict=True)) < len(some)
+          and all(np.allclose(np.maximum(first.life(c["raw"])[1], second.life(c["raw"])[1]), radar.life(c["raw"])[1], atol=1e-6) for c in some[:3]) and radar.chance(some[0]["raw"][:5]) is None)
+    calm = [c for c in new["my newer recordings"] if not c["crash"] and 15 <= len(c["raw"]) < 60][:24]
+    check("radar, two days: the alarm is the same if three processes share the work", set_alarm(radar, calm, 0.2) == set_alarm(radar, calm, 0.2, workers=3))
+    louder = [first if a > b else second for a, b in zip(*said[:2], strict=True)]
+    check("radar, two days: the one that warns louder also says which wallets it means", all(radar.wallets(c["raw"], c["wallet"]) == r.wallets(c["raw"], c["wallet"]) for c, r in zip(some[:6], louder, strict=False)))
+    check("radar, two days: the first one knows only December, the second one both, and they say which net skipped what", (meta["crashes"], two["crashes"]) == (43, 323)
           and two["blocks"] == train.cut(sorted((c for c in learned if c["born"]), key=lambda c: c["start"])) and meta["blocks"] == two["blocks"][1:])
 
 
@@ -88,10 +101,16 @@ def check_words(check: Check) -> None:
     home = Path(__file__).resolve().parents[1]
     r = json.loads((home / "paper" / "results" / "two_days.json").read_text(encoding="utf-8"))
     text, readme, page = ((home / n).read_text(encoding="utf-8") for n in ("paper/results.md", "README.md", "radar/README.md"))
-    days = ("my newer recordings", "the end of October 15")
-    rows = [f"| {n} | " + " | ".join(f"{x:.3f}" for d in days for x in (r["alone"][d]["moments"][n]["old"], r["alone"][d]["moments"][n]["new"], r["together"][d]["moments"][n]["new"])) + " |" for n in r["alone"][days[0]]["moments"]]
-    worse = [r[k][days[0]]["mean"]["old"] - r[k][days[0]]["mean"]["new"] for k in ("alone", "together")]
-    check("radar, two days: both tries failed by the rule, and the pages say so", not r["alone"]["passed"] and not r["together"]["passed"] and all(row in text and row in page for row in rows)
-          and f"it's {worse[0]:.3f} worse, and I had only allowed 0.020" in text and f"That was {worse[1]:.3f} worse" in text and f"That bit is {worse[0] - 0.02:.3f} and {worse[1] - 0.02:.3f} more than the rule" in page)
-    mine, october = (r["alone"][d]["moments"]["after 15 trades"] for d in days)
-    check("radar, two days: so does the main README", f"gets {october['new']:.2f} at the end of that day instead of {october['old']:.2f}, but only {mine['new']:.2f} on my recordings" in readme)
+    days, tries = ("my newer recordings", "the end of October 15"), ("alone", "together", "equally_loud")
+    rows = [f"| {n} | " + " | ".join(f"{x:.3f}" for d in days for x in (r["alone"][d]["moments"][n]["old"], r["alone"][d]["moments"][n]["new"], r["equally_loud"][d]["moments"][n]["new"])) + " |" for n in r["alone"][days[0]]["moments"]]
+    worse = [r[k][days[0]]["mean"]["old"] - r[k][days[0]]["mean"]["new"] for k in tries]
+    kept = [r[k]["passed"] == (r[k][days[1]]["mean"]["new"] - r[k][days[1]]["mean"]["old"] >= 0.0499 and w < 0.0201) for k, w in zip(tries, worse, strict=True)]
+    check("radar, two days: the pages say how all three tries ended", all(kept) and all(row in text and row in page for row in rows) and f"it's {worse[0]:.3f} worse, and I had only allowed 0.020" in text and f"That was {worse[1]:.3f} worse" in text
+          and f"It's {abs(worse[2]):.3f} {'worse' if worse[2] >= 0 else 'better'} on my recordings" in text and ("equally loud [passed]" in text) == r["equally_loud"]["passed"] and not r["alone"]["passed"] and not r["together"]["passed"])
+    alarm, marked = r["alarm"], r["wallets"]
+    lines = ["| crashes it warned of | " + " | ".join(f"{alarm[w][d]['caught']} of {alarm[w][d]['crashes']}" for d in days for w in ("old", "together")) + " |",
+             "| false alarms | " + " | ".join(f"{alarm[w][d]['false'] / alarm[w][d]['others']:.0%}" for d in days for w in ("old", "together")) + " |",
+             "| marked wallets that really sold | " + " | ".join(f"{marked[w][d]['right']:.0%}" if marked[w][d]["marked"] else "it marked none" for d in days for w in ("old", "together")) + " |"]
+    check("radar, two days: and how the alarm and the marked wallets do", all(line in text and line in page for line in lines) and abs(alarm["together"]["level"] - Radar.load().alarm) < 0.002)
+    mine, october = (r["equally_loud"][d]["moments"]["after 15 trades"] for d in days)
+    check("radar, two days: so does the main README", f"they get {october['new']:.2f} together instead of {october['old']:.2f}, and on my recordings {mine['new']:.2f} instead of {mine['old']:.2f}" in readme and f"Their alarm rings in {alarm['together'][days[1]]['caught']} of the {alarm['together'][days[1]]['crashes']} crashes there, the first one alone in {alarm['old'][days[1]]['caught']}. On my recordings it's {alarm['together'][days[0]]['caught']} of 44 instead of {alarm['old'][days[0]]['caught']}" in readme)

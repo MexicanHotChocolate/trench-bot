@@ -1692,8 +1692,8 @@ class DesktopApi:
         files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN_WEIGHTS, HOME / HISTORY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
         if files != self._radar_files:
             model, rounds = Radar.newest(HOME), history(HOME)
-            meta = model.meta
-            self._radar_facts = {"own": model.own, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
+            meta, most = model.meta, (model.second or model).meta  # the second radar has also learned everything the first one knows
+            self._radar_facts = {"own": model.own, "coins": most["coins"], "crashes": most["crashes"], "alarm": round(100 * meta["alarm"], 1),
                                  "promise": round(100 * meta.get("promise", 0), 1), "promised_on": meta.get("promised_on"), "waiting": self._radar_facts.get("waiting"), "needed": MIN_NEW,
                                  "rounds": len(rounds), "won": sum(bool(r.get("used")) for r in rounds), "last": rounds[-6:][::-1]}
             self._radar_files = files

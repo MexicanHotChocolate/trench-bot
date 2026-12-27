@@ -1,9 +1,8 @@
 """Trains the crash radar and says honestly how good it is.  python -m radar.train  (a few minutes on a laptop, no GPU)
 
-The one that ships learns only from my recordings (radar/coins.npz) before 09:20 on 2026-12-23. With --both it also learns from October 15, 2026
-(radar/october.npz, made from the free day of pumpdata.fun, CC BY 4.0, with tools/past_day.py) before 17:44 UTC. That one is a lot better in October and a
-bit worse in December, a bit more than my own rule allows (paper/results.md), so it doesn't replace the first one. The bot's own training starts with both
-days. They're judged on what came later on both days. The settings below were chosen with the older coins alone.
+There are two radars. The first one learns only from my recordings (radar/coins.npz) before 09:20 on 2026-12-23. The second one also learns from October 15,
+2026 (radar/october.npz, made from the free day of pumpdata.fun, CC BY 4.0, with tools/past_day.py) before 17:44 UTC. Both look at every coin, and the
+higher warning counts (radar/predict.py). They're judged on what came later on both days. The settings below were chosen with the older coins alone.
 
 Two halves: transformers that read the trades in order, and a linear one that only gets totals (wallets, sellers, SOL, speed). The coins to learn
 from are cut into blocks of time. Each net learns on all blocks but one and gives its opinion on that one, and how much each half counts is decided
@@ -41,6 +40,7 @@ NO_APP = 255  # nobody wrote down which app these trades came from (tools/past_d
 PRETRAIN, STEPS, DROP, DECAY, BLOCKS = 600, 400, 0.2, 0.1, 4
 CRASH, WALLET = 0, 1  # the questions: will this coin crash? does this trade's wallet belong to the person who will crash it?
 APART_S = 6 * 3600.0  # nothing heard for so long: the next coin belongs to another day
+LOUD = 0.05  # how loud a radar gets with normal coins: what only this share of them reaches on the newest day
 EVEN = 1.0  # 1: every day counts the same, 0: every coin counts the same
 SHARES = (1.0, 0.5)  # how much each question counts while learning
 SUSPECT = 0.32  # a wallet with this score is marked as one of the person's many: 3 of 4 marks were right on the older coins (paper/experiments/wallets.py)
@@ -288,11 +288,13 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
                 whose += [g[k] for k in mine]
     deep, wide, truth = np.concatenate(deep), np.concatenate(wide), np.concatenate(truth)
     mix = logistic(np.stack([deep, wide], -1), truth, 1.0, even(whose))
-    chance = sigmoid(np.stack([deep, wide], -1) @ mix[:2] + mix[2])
+    said = np.stack([deep, wide], -1) @ mix[:2] + mix[2]
+    chance = sigmoid(said)
     levels = np.linspace(0.05, 0.9, 86)
     alarm = float(levels[np.argmax([(chance[truth] >= v).mean() - (chance[~truth] >= v).mean() for v in levels])])
     day = days_of([c["start"] for c in whose])
-    held_out = {name: float(np.mean([ranking(truth[day == d], said[day == d]) for d in range(day.max() + 1) if 0 < truth[day == d].sum() < (day == d).sum()])) for name, said in (("nets", deep), ("totals", wide), ("both", chance))}
+    calm = said[~truth & (day == day.max())]
+    held_out = {name: float(np.mean([ranking(truth[day == d], score[day == d]) for d in range(day.max() + 1) if 0 < truth[day == d].sum() < (day == d).sum()])) for name, score in (("nets", deep), ("totals", wide), ("both", chance))}
     say(f"on held-out blocks: nets {held_out['nets']:.3f}, linear {held_out['totals']:.3f}, both {held_out['both']:.3f}; alarm from {alarm:.0%}: catches "
         f"{(chance[truth] >= alarm).mean():.0%} of the crashes, false on {(chance[~truth] >= alarm).mean():.0%} of the others")
     hidden = examples(vaccine(named, np.random.default_rng(BLOCKS), copies=2)) if VACCINATED else []
@@ -300,7 +302,7 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
     meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": nets[0].shape.heads, "layers": LAYERS, "questions": len(SHARES), "first": FIRST,
             "deep": float(mix[0]), "wide": float(mix[1]), "shift": float(mix[2]), "alarm": round(alarm, 2), "suspect": SUSPECT, "logs": LOGS.tolist(),
             "mean": half.mean.round(5).tolist(), "size": half.size.round(5).tolist(), "linear": half.w.round(5).tolist(),
-            "blocks": blocks, "coins": len(named), "crashes": many, "until": max(c["start"] for c in coins), "held_out": round(held_out["both"], 4)}
+            "blocks": blocks, "coins": len(named), "crashes": many, "until": max(c["start"] for c in coins), "held_out": round(held_out["both"], 4), "loud": round(float(np.quantile(calm, 1 - LOUD)), 4)}
     return meta, nets
 
 
@@ -314,19 +316,22 @@ def save(path: Path, meta: dict[str, Any], nets: Sequence[Transformer]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--both", type=Path, metavar="FILE", help="learn from both days instead, and save it there")
-    file, began, coins = parser.parse_args().both, time.time(), to_learn()
-    if file is None:
-        coins = [c for c in coins if c["start"] > OCTOBER_SPLIT]
-    meta, nets = fit(coins, steps=many_steps(sum(c["crash"] and c["born"] for c in coins)))
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     from radar.guarantee import set_alarm
-    from radar.predict import Radar
-    meta = set_alarm(Radar(meta, nets), never_seen()["my newer recordings"])
+    from radar.predict import SECOND, SHIPPED, Radar
+
+    began, both = time.time(), to_learn()
+    first = [c for c in both if c["start"] > OCTOBER_SPLIT]
+    (meta, nets), (its_meta, its_nets) = fit(first), fit(both, steps=many_steps(sum(c["crash"] and c["born"] for c in both)))
+    its_meta["quieter"] = its_meta["loud"] - meta["loud"]  # it learned from more crashes and is louder in general, but only the coin should decide who warns
+    its_meta["shift"] -= its_meta["quieter"]
+    save(SECOND, its_meta, its_nets)
+    print(f"both have learned after {time.time() - began:.0f} s, now the alarm", flush=True)
+    meta = set_alarm(Radar({**meta, "second": True}, nets, Radar.load(SECOND)), never_seen()["my newer recordings"], workers=BLOCKS)
     print(f"alarm from {meta['alarm']:.0%}: at most {meta['promise']:.0%} of the normal coins ever set it off, going by {meta['promised_on']} newer ones")
-    file = file or HERE / "weights.npz"
-    save(file, meta, nets)
-    print(f"saved {file}, {file.stat().st_size / 1000:.0f} KB, after {time.time() - began:.0f} s. How good the one that ships is:  python -m radar.judge")
+    del meta["recent"]  # the last normal coins were from a quiet evening. The bot starts with the level of all of them until it has heard its own
+    save(SHIPPED, meta, nets)
+    print(f"saved {SHIPPED.name} and {SECOND.name} after {time.time() - began:.0f} s. How good they are:  python -m radar.judge")
 
 
 if __name__ == "__main__":

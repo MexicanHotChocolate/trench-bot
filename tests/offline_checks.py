@@ -2433,7 +2433,7 @@ def main() -> int:
         answer = _subprocess.run(["node", str(Path(__file__).with_name("radar_in_node.js"))], input=_rjson.dumps({"model": _rpage.model_file(), "raw": [r.tolist() for r in some]}),
                                  capture_output=True, text=True, timeout=60)
         browser = _rjson.loads(answer.stdout)["chance"] if answer.returncode == 0 else []
-        check("crash radar: the browser gives the same answers as Python", len(browser) == len(some) and np.allclose(browser, [rmodel.chance(r) for r in some], atol=1e-6))
+        check("crash radar: the browser gives the same answers as Python", len(browser) == len(some) and np.allclose(browser, [_Radar.load(_rpage.PAPER).chance(r) for r in some], atol=1e-6))
     warned_better = {f"w{i}": (80.0, [20.0 + i % 3]) for i in range(30)} | {f"q{i}": (3.0, [-20.0 + i % 3]) for i in range(30)}
     check("crash radar: the report says what its warnings were worth, and says so when it is too early",
           "clearly better" in _rreport.verdict(warned_better, 22.0) and "Too early" in _rreport.verdict({"a": (80.0, [1.0]), "b": (1.0, [2.0])}, 22.0))

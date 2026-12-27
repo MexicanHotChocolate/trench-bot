@@ -11,10 +11,15 @@ bad model only means that more crashes slip through. It is an average: with one 
 
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # several processes can share the work, one core each
+
 import json
 import math
 from collections import deque
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -34,9 +39,23 @@ def alarm_level(highest: np.ndarray, false_alarms: float) -> float:
     return float("inf") if place > len(ordered) else float(ordered[place - 1])  # too few coins for such a strict promise: no alarm at all
 
 
-def set_alarm(radar: Radar, coins: Sequence[dict[str, Any]], promise: float = PROMISE) -> dict[str, Any]:
-    """The radar's settings with an alarm level that keeps the promise for coins like these normal ones. The model must not have learned from them."""
-    highest = np.array([radar.life(c["raw"])[1].max() for c in coins if c["born"] and not c["crash"] and len(c["raw"]) >= LEAST])
+def _highest(job: tuple[Radar, list[np.ndarray]]) -> list[float]:
+    radar, lives = job
+    return [float(radar.life(raw)[1].max()) for raw in lives]
+
+
+def set_alarm(radar: Radar, coins: Sequence[dict[str, Any]], promise: float = PROMISE, workers: int = 1) -> dict[str, Any]:
+    """The radar's settings with an alarm level that keeps the promise for coins like these normal ones. The model must not have learned from them. It has
+    to look at every coin after every trade, so several ``workers`` can share them."""
+    lives = [c["raw"] for c in coins if c["born"] and not c["crash"] and len(c["raw"]) >= LEAST]
+    highest = np.zeros(len(lives))
+    if workers > 1 and len(lives) > workers:
+        order = np.argsort([-len(raw) for raw in lives], kind="stable")  # the long ones take by far the most time, so everybody gets some of them
+        with ProcessPoolExecutor(workers) as pool:
+            for k, part in enumerate(pool.map(_highest, [(radar, [lives[i] for i in order[k::workers]]) for k in range(workers)])):
+                highest[order[k::workers]] = part
+    else:
+        highest[:] = _highest((radar, lives))
     level = alarm_level(highest, promise)
     if not math.isfinite(level):
         return radar.meta

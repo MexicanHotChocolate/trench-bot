@@ -24,4 +24,4 @@ Repository = "https://github.com/MexicanHotChocolate/trench-bot"
 packages = ["radar"]
 
 [tool.setuptools.package-data]
-radar = ["weights.npz", "example.csv"]
+radar = ["weights.npz", "two_days.npz", "example.csv"]

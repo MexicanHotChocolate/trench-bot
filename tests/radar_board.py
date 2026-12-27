@@ -302,7 +302,7 @@ def _in_the_app(check: Check) -> None:
     check("radar screen: the app tells a bot that is off, one that just started and one that has gone silent apart",
           not off["running"] and off["screen"] == {} and on["running"] and not on["old"] and on["screen"]["ringing"] == 2 and "…" in on["screen"]["coins"][0]["symbol"] and old["old"] and before["screen"] == {})
     check("radar screen: the app says what the model has learned from, how the rounds went and how many new crashes wait; a damaged file does not stop the rest",
-          off["learned"]["crashes"] == 43 and off["learned"]["rounds"] == 0 and off["learned"]["waiting"] == 0 and (learned["rounds"], learned["won"], learned["waiting"], learned["needed"]) == (2, 1, 2, 40)
+          off["learned"]["crashes"] == 323 and off["learned"]["rounds"] == 0 and off["learned"]["waiting"] == 0 and (learned["rounds"], learned["won"], learned["waiting"], learned["needed"]) == (2, 1, 2, 40)
           and learned["last"][0]["ts"] == 9 and "error" in damaged["learned"] and damaged["running"])
 
 

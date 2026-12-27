@@ -11,11 +11,12 @@ from typing import Any
 import numpy as np
 
 HERE = Path(__file__).parent
+PAPER = HERE.parent / "paper" / "frozen.npz"  # the game shows the radar from the paper, and its coins are from the same days
 
 
 def model_file() -> dict[str, Any]:
     """The weights as 16-bit numbers in one string, the way radar.js reads them."""
-    with np.load(HERE / "weights.npz") as z:
+    with np.load(PAPER) as z:
         meta = json.loads(str(z["meta"]))
         names = [k for k in z.files if k.startswith("0_")]
         data = b"".join(z[f"{n}_{k[2:]}"].astype("<f2").tobytes() for n in range(meta["nets"]) for k in names)

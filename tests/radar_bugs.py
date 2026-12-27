@@ -96,7 +96,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         real_fit, real_choose = grow.fit, grow.choose
         grow.fit = lambda *a, **k: (model.meta, model.nets)  # a new model that is no better
         try:
-            result = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)
+            result = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None, workers=1)
         finally:
             grow.fit, grow.choose = real_fit, real_choose
         renewed = Radar.load(home / "weights.npz")
@@ -105,7 +105,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         real_duel, real_caught, answers = grow.duel, grow.caught, iter((0.8, 0.7))
         grow.fit, grow.duel, grow.caught = lambda *a, **k: (model.meta, model.nets), lambda *a: (0.90, 0.95, 1.0), lambda *a: next(answers)
         try:
-            quieter = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)
+            quieter = grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None, workers=1)
         finally:
             grow.fit, grow.duel, grow.caught = real_fit, real_duel, real_caught
         check("crash radar: a new model that sorts coins better but warns less often does not take over", quieter["caught"] == [0.8, 0.7] and not quieter["used"] and not Radar.newest(home).own)
@@ -114,7 +114,7 @@ def check_old_bugs(check: Callable[[str, bool], None]) -> None:
         grow.fit, grow.shipped_stamp = lambda *a, **k: (model.meta, model.nets), predict.shipped_stamp
         (home / grow.HISTORY).unlink()
         try:
-            grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None)  # the better model wins its first round here
+            grow.grow(home, [c for c in everything if c["start"] < SPLIT], say=lambda text: None, workers=1)  # the better model wins its first round here
         finally:
             grow.fit = real_fit
         Radar.life = real_life
