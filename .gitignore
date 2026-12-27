@@ -11,3 +11,8 @@ exports/
 .venv/
 __pycache__/
 *.pyc
+
+# What people train and try themselves (python start.py train)
+my_bots/
+*.trained.npz
+!road/bots/*.trained.npz

@@ -1,0 +1,30 @@
+# Does it work on a computer that has never seen it? Everything a new user does, on fresh machines.
+name: other computers
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  stranger:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        python: ["3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python tests/stranger.py
+  live:  # needs the free Solana server, and that one has bad days. So this one may fail
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python tests/stranger.py --live

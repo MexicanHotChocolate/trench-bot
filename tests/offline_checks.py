@@ -2553,6 +2553,7 @@ def main() -> int:
     from tests.feeds import check_feeds
     from tests.graduates import check_graduates
     from tests.history import check_history
+    from tests.live import check_live
     from tests.luck import check_luck
     from tests.new_day import check_new_day
     from tests.past_day import check_past_day
@@ -2560,7 +2561,9 @@ def main() -> int:
     from tests.playground import check_playground
     from tests.radar_days import check_days, check_round, check_words
     from tests.radar_simple import check_simple
+    from tests.road import check_road
     from tests.skill import check_skill
+    from tests.stamp import check_stamp
     from tests.start import check_start
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
@@ -2584,8 +2587,11 @@ def main() -> int:
     check_past_day(check)
     check_new_day(check)
     check_big(check)
+    check_road(check)
+    check_live(check, LAUNCH_LOGS)
     check_start(check)
     check_skill(check)
+    check_stamp(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")
