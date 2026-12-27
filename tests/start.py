@@ -28,7 +28,7 @@ def check_start(check: Check) -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, contextlib.redirect_stdout(said):
         try:
             start.run, start.set_up, start.PAST = (lambda *a: (ran.append(a), 0)[1]), (lambda: None), Path(tmp)
-            answers = ["1", "2", "3", '"my trades.csv"', "3", "", "4", "y", "4", "n", "5", "7", "nonsense", "q"]
+            answers = ["1", "2", "3", '"my trades.csv"', "3", "", "4", "", "y", "5", "y", "5", "n", "6", "8", "nonsense", "q"]
             start.main([], ask)
             menu, ran = ran, []
             before = said.getvalue()
@@ -43,7 +43,7 @@ def check_start(check: Check) -> None:
         finally:
             start.run, start.set_up, start.PAST = real
     modules = [a[1] for a in menu if a[0] == "-m"]
-    check("start: every number in the menu starts something that exists", len(menu) == 7 and all(importlib.util.find_spec(m) for m in modules) and menu[2:4] == [("-m", "road.exam", "my trades.csv"), ("-m", "road.exam")] and menu[-1] == ("-m", "tools.honest") and importlib.util.find_spec("tools.new_day") is not None)
+    check("start: every number in the menu starts something that exists", len(menu) == 8 and all(importlib.util.find_spec(m) for m in modules) and menu[2:5] == [("-m", "road.exam", "my trades.csv"), ("-m", "road.exam"), ("-m", "road.live", "my_bots/my_ai.py")] and menu[-1] == ("-m", "tools.honest") and importlib.util.find_spec("tools.new_day") is not None)
     check("start: setup only installs and starts nothing", quiet)
     taken = {p.stem for folder in ("tools", "road", "tests") for p in (Path(start.HOME) / folder).glob("*.py")} & set(sys.stdlib_module_names)
     check("start: no file has the name of a part of Python, or everything next to it stops working", not taken)

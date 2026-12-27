@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import start
-from tools import numbers
+from tools import honest
 
 Check = Callable[[str, bool], None]
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +33,8 @@ def check_skill(check: Check) -> None:
     # The only number about profit in it is the one it warns about. Everything else has to come from the command
     check("skill: no number about profit is typed into it", re.findall(r"[+-]\d+(?:\.\d+)?%", skill) == ["+23.6%"])
 
-    f = numbers.facts()
-    said = numbers.answer(f, "it hasn't run yet.")
+    f = honest.facts()
+    said = honest.answer(f, "it hasn't run yet.")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     shown = [f"{f['unseen']['average']:+.1f}%", f"{f['recorded'].mean():+.1f}%", f"{sum(f['rules']) / len(f['rules']):+.1f}%"]
     check("numbers: they're the ones from the README, and orders that never went through don't count", len(f["rules"]) == 1847 and all(n in said and n in readme for n in shown))
