@@ -1,8 +1,8 @@
 """The one thing you need to know: double-click start.bat, or run  python start.py
 
 The first time it makes its own Python folder (.venv) and installs what the bot needs (about 100 MB), which takes a few minutes. After that it asks what you want to do.
-You can also say it right away:  python start.py look | bot | report | stress | past | luck FILE | numbers
-And  python start.py setup  only installs it.
+You can also say it right away:  python start.py look | train [AI] | exam [FILE] | bot | report | past | numbers
+And  python start.py setup  only installs it,  luck FILE  only asks if trades were luck, and  stress  takes my own AI apart.
 """
 
 from __future__ import annotations
@@ -19,12 +19,12 @@ A_DAY = "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/tree
 ANOTHER = "https://pumpdata.fun/pump-fun-bulk-data/free-day"
 MENU = {
     "look": "Look around: the whole app with recorded coins, nothing runs",
-    "bot": "Start the bot and its app. Fake money, real market",
-    "report": "How is the bot doing? Everything on one page",
-    "stress": "Is the AI's profit real? The hard test",
-    "past": "Test everything on a whole past day, and let the bot learn from it",
-    "luck": "Were my own trades good or just lucky?",
-    "numbers": "Does it make money? The honest answer",
+    "train": "Train your own AI on real launches. It takes less than a minute",
+    "exam": "Is a bot, an AI or my own trading ready for real money? Take the exam",
+    "bot": "Let my bots trade live with fake money, and watch them in the app",
+    "report": "How are they doing? Everything on one page",
+    "past": "Test my AI on a whole past day, and let it learn from it",
+    "numbers": "Does my AI make money? The honest answer",
 }
 
 
@@ -79,7 +79,9 @@ def do(what: str, rest: list[str], ask: Callable[[str], str] = input) -> int:
         print("It's ready. Next:  python start.py numbers  or just  python start.py")
         return 0
     if what == "numbers":
-        return run("-m", "tools.numbers")
+        return run("-m", "tools.honest")
+    if what in ("train", "exam"):
+        return run("-m", "road.learn" if what == "train" else "road.exam", *rest)
     if what == "look":
         return run("-m", "tools.demo")
     if what == "bot":
@@ -123,7 +125,8 @@ def main(arguments: list[str], ask: Callable[[str], str] = input) -> int:
             return 0
         name = names[int(wish) - 1] if wish.isdigit() and 1 <= int(wish) <= len(names) else wish
         if name in MENU:
-            do(name, [], ask)
+            file = ask("A file with trades (CSV or JSON), a rule or an AI (.py)? Or press Enter and watch mine fail: ").strip().strip('"') if name == "exam" else ""
+            do(name, [file] if file else [], ask)
         else:
             print(f"Please type a number from 1 to {len(names)}, or q.")
 
