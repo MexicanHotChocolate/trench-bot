@@ -12,7 +12,12 @@ flowchart LR
     E --> F[(Database<br/>trainer/)]
     F --> G[App<br/>ui/]
     A --> R[Crash radar<br/>radar/]
-    R -. only warns .-> G
+    R --> P[AI pilot<br/>pilot/]
+    P -- buying pays now --> E
+    R -. warns .-> G
+    A --> S[(Every coin<br/>data/radar)]
+    S -- after 500 new coins --> L[Train a new pilot]
+    L -- only if it is better --> P
     F -- every night --> H[Replace the<br/>worst bots]
     H --> D
     R -- after 40 new crashes --> T[Train a new radar]
@@ -32,9 +37,11 @@ flowchart LR
 
 The stages run as separate processes and talk through shared memory (`ipc/bus.py`). Every channel has exactly one writer. When a process crashes or hangs, the supervisor (`main.py`) starts it again.
 
-## The two loops
+## The three loops
 
 **Bots.** Every trade is scored. At night the worst bots get replaced by mixes of the best ones. A bot bets a fifth of the normal size until its profit can't be luck.
+
+**Pilot.** This is the AI that trades ([more about it](pilot.md)). It learns from every coin the bot hears, also from the ones nobody bought, and it compares its promises with how its paper trades really end.
 
 **Radar.** It gives every coin a chance of a crash after each few trades, and later it sees how the coin ended. After 40 new crashes it trains a new model on your PC. The new one only takes over if it's clearly better on the newest coins and warns of at least as many crashes.
 
@@ -44,6 +51,6 @@ The bot reads the pools of all fresh graduates in one request every 30 seconds, 
 
 ## Where to start reading
 
-1. `radar/simple.py`, the radar in one function
+1. `radar/simple.py`, the radar in one function, then `pilot/look.py`, what the AI pilot sees
 2. `playground/engine.py`, how a trade is played honestly in about 200 lines
 3. `streams/universe.py`, the heart of the live bot (this one is long)
