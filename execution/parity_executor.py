@@ -20,6 +20,7 @@ import random
 import time
 import uuid
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -827,8 +828,9 @@ class TradingEngine:
             if any(self.positions[p].mint == mint for p in bot.open_positions if p in self.positions):
                 self._decide(mint, bot_id, "skip_holding", {})
                 continue
-            holders = len(self.by_mint.get(mint, ())) + len(paper_requests)
-            if holders >= qs["max_bots_per_coin"]:
+            # Riders and pilots that still have to prove themselves bet a fifth and each needs its own full record, so they neither count nor get counted
+            holders = sum(not self._on_trial(b) for b in [*(self.positions[p].bot_id for p in self.by_mint.get(mint, ()) if p in self.positions), *(r.key for r in paper_requests)])
+            if holders >= qs["max_bots_per_coin"] and not self._on_trial(bot_id):
                 self.stats["skip_coin_crowded"] += 1
                 self._decide(mint, bot_id, "skip_coin_crowded", {"bots_in": holders, "max": qs["max_bots_per_coin"]})
                 continue
@@ -943,7 +945,7 @@ class TradingEngine:
             ref_low=float(signal.get("ref_low", 0.0)), ref_high=float(signal.get("ref_high", 0.0)),
             entry_fill={"rtt_ms": fill.rtt_ms, "units": fill.units, "err": fill.error, "landing_ms": fill.landing_ms,
                         "landing_tokens": fill.landing_tokens, "protocol_fee": fill.protocol_fee, "creator_fee": fill.creator_fee,
-                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": self._who_holds(mint, read)},
+                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": self._who_holds(mint, read, signal.get("detail") or {})},
         )
         if not fill.ok:  # reverted on landing: the transaction fee is the whole (real) cost
             pos.status, pos.exit_reason, pos.tokens_remaining = "REVERTED_ENTRY", fill.error or "reverted", 0
@@ -964,11 +966,17 @@ class TradingEngine:
         self.stats["entries"] += 1
         logger.info("ENTRY %s %s %s spend=%.4f tokens=%d mode=%s", bot.bot_id, bot.strategy, mint[:8], request.spend_lamports / 1e9, fill.tokens, fill.mode)
 
-    def _who_holds(self, mint: str, read: HolderRead | None) -> dict[str, Any] | None:
-        """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought."""
+    def _on_trial(self, bot_id: str) -> bool:
+        bot = self.bots.get(bot_id)
+        return bot is not None and bot.strategy in RIDES and not bot.proven and bool(quick.load()["prove_first"])
+
+    def _who_holds(self, mint: str, read: HolderRead | None, decided: Mapping[str, Any]) -> dict[str, Any] | None:
+        """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought. What the pilot said is taken from the
+        signal (``decided``): the order needs a second, and by then the pilot may think something else."""
         crowd = self.crowds.get(mint) or {}
         known = {"sellers_pct": crowd.get("sellers_pct"), "traders": crowd.get("traders"), "crew_pct": crowd.get("crew_pct"), "radar_pct": crowd.get("radar_pct"),
-                 "radar_top_pct": crowd.get("radar_top_pct"), "edge": crowd.get("edge"), "promise": crowd.get("promise")} if crowd.get("born") else {}
+                 "radar_top_pct": crowd.get("radar_top_pct")} if crowd.get("born") else {}
+        known |= {k: decided[k] for k in ("edge", "promise") if decided.get(k) is not None}
         return {**(read.as_detail() if read is not None else {}), **known} or None
 
     # ------------------------------------------------------------------ exits

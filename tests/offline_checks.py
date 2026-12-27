@@ -1105,6 +1105,13 @@ def main() -> int:
     check("launch ride: both riders may take the same launch, so each one's record is complete; other twins still take turns",
           sorted(_buy_with({"max_holder_pct": 100}, dust, late, strategy="launch_ride", names=pair_of)[0]) == list(pair_of)
           and len(_buy_with({"max_holder_pct": 100}, dust, late, names=pair_of)[0]) == 1)
+    four = ("Bot_01", "Bot_02", "Bot_03", "Bot_04")
+    check("pilot bots: as long as they bet small, each gets its own full record; once proven, the limit of bots per coin counts for them too",
+          sorted(_buy_with({"max_holder_pct": 100}, dust, late, strategy="pilot", names=four)[0]) == list(four) and len(_buy_with({"max_holder_pct": 100}, dust, late, strategy="pilot", names=four, proven=True)[0]) == 2
+          and len(_buy_with({"max_holder_pct": 100, "prove_first": False}, dust, late, strategy="pilot", names=four)[0]) == 2)
+    recorded = _Engine._who_holds(_NS(crowds={"m": {"born": True, "sellers_pct": 30.0, "edge": -7.0, "promise": -7.9}}), "m", None, {"edge": 0.4, "promise": 1.1})
+    unasked = _Engine._who_holds(_NS(crowds={"m": {"born": True, "sellers_pct": 30.0, "edge": 2.0}}), "m", None, {})
+    check("pilot: a trade remembers what was promised when it was decided, not what the pilot thought a second later", (recorded["edge"], recorded["promise"]) == (0.4, 1.1) and "edge" not in unasked and unasked["sellers_pct"] == 30.0)
     check("launch ride: the rug guard, which refuses coins with a big holder, does not stop a ride",
           _buy_with({}, [{"address": "W", "amount": str(400 * 10**12)}], late, strategy="launch_ride")[0] == ["Bot_01"])
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
