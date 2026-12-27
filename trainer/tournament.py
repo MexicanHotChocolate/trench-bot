@@ -49,6 +49,7 @@ from math_engine.bonding_curve import spot_price_lamports_per_token
 from math_engine.worker import RUG_MODEL_PATH
 from pilot import grow as pilot_grow
 from pilot import reality as pilot_reality
+from pilot.model import Pilot
 from radar.grow import MIN_NEW, history, new_crashes
 from radar.watch import HOME as RADAR_HOME
 from rpc.helius_client import SolanaRpc
@@ -1474,8 +1475,16 @@ class TrainerService:
                     await self._kv_set("last_evolution_day", today)
                     await self.conn.commit()
 
-    # Four bots that do what the AI says: like it was trained, two that ask for more, and one that stays longer
-    PILOTS = ({}, {"extra_edge": 0.5}, {"extra_edge": 1.5}, {"hold_s": 45})
+    @staticmethod
+    def _pilot_rules() -> list[dict[str, Any]]:
+        """Four bots that do what the AI says: like it was trained, two that only take the best coins (the training says where the best 6% and 3% begin), and
+        one that stays longer."""
+        try:
+            pickier = {k: float(v["extra"]) for k, v in Pilot.load().meta["pickier"].items()}
+        except (OSError, KeyError, ValueError, TypeError):
+            pickier = {}
+        best = max(1.0, pickier.get("3%", 2.0))
+        return [{}, {"extra_edge": round(max(pickier.get("6%", 0.0), best / 2), 2)}, {"extra_edge": best}, {"hold_s": 45}]
 
     async def _pilots(self) -> None:
         """The copiers and scouts that traded least get a new job: they trade what the AI says (strategies/pilot.py)."""
@@ -1486,11 +1495,11 @@ class TrainerService:
 
         async with self.conn.execute(
             "SELECT g.bot_id, g.strategy_type, g.params_json FROM bot_genomes g WHERE g.is_alive = 1 AND g.strategy_type IN ('wallet_convergence', 'social_scout', 'second_leg', 'cex_momentum') "
-            "ORDER BY (SELECT COUNT(*) FROM positions_ledger p WHERE p.bot_id = g.bot_id), g.bot_id DESC LIMIT ?", (len(self.PILOTS),)
+            "ORDER BY (SELECT COUNT(*) FROM positions_ledger p WHERE p.bot_id = g.bot_id), g.bot_id DESC LIMIT ?", (len(wanted := self._pilot_rules()),)
         ) as cur:
             rows = await cur.fetchall()
         changed, now = [], int(time.time())
-        for (bot_id, strategy, params_json), rules in zip(rows, self.PILOTS, strict=False):
+        for (bot_id, strategy, params_json), rules in zip(rows, wanted, strict=False):
             new = clamp_params("pilot", {**default_params("pilot"), **rules})
             await self.conn.execute("UPDATE bot_genomes SET strategy_type = 'pilot', params_json = ?, updated_ts = ?, frozen_at_ts = NULL WHERE bot_id = ?", (orjson.dumps(new).decode(), now, bot_id))
             await self.conn.execute(

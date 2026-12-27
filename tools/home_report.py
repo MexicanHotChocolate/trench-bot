@@ -68,7 +68,7 @@ def pilot(database: Path) -> list[str]:
     from radar.watch import HOME
 
     flies = Pilot.newest(HOME)
-    lines = [f"It learned from {flies.meta['coins']:,} coins{' that the bot heard itself' if (HOME / 'pilot.npz').exists() else ' (the ones it came with)'}, and {grow.new_coins(HOME):,} new ones wait for the next round (it takes {grow.MIN_NEW})."]
+    lines = [f"It learned from {flies.meta['coins']:,} coins{' that the bot heard itself' if (HOME / 'pilot.npz').exists() else ' (the ones it came with)'}, and {grow.new_coins(HOME):,} new ones wait for the next round (it takes {grow.MIN_NEW}). It looks at {flies.meta.get('senses', 'the coin and the radar')}."]
     if database.exists():
         lines.append(reality.tell(reality.check(reality.trades(database, int(1000 * flies.meta.get("made", 0))))))
     return lines + [f"Training on {datetime.datetime.fromtimestamp(r['ts']):%B %d, %H:%M}: {grow.tell(r)}" for r in grow.history(HOME)[-5:]]

@@ -205,7 +205,7 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
     ),
     # The AI decides (strategies/pilot.py). Evolution must not touch what it learned with: how long it holds, and that there is no tight stop
     "pilot": (
-        _p("extra_edge", 0.0, 0.0, 5.0),  # how much pickier than the pilot itself this bot is
+        _p("extra_edge", 0.0, 0.0, 12.0, sigma=0.05),  # how much pickier than the pilot itself this bot is
         _p("hold_s", 30, 15, 60, "int", sigma=0.0),
         _p("stop_loss_pct", 95.0, 30.0, 95.0, sigma=0.0),
         _p("position_size_pct", 10.0, 3.0, 25.0),

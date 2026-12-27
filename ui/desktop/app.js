@@ -1264,6 +1264,7 @@ function pilotLearned(r) {
   const t = p.reality, small = (text) => `<small>${esc(text)}</small>`;
   return [
     ["The AI pilot has learned from", `${num(p.coins)} coins${small(p.last ? (p.last.used ? "the last training made it better" : "the last training didn't beat it") : "the ones it came with")}`],
+    ["What it looks at", p.senses ? esc(p.senses) + small("the training picks that") : "The coin and the radar"],
     ["New coins for the pilot", !r.learns ? "Learning is off" : !isNum(p.waiting) ? "Counting" : `<span class="radar-wait">${num(p.waiting)} of ${num(p.needed)}${bar(p.waiting / p.needed, p.waiting >= p.needed ? "pos" : "")}</span>`],
     ["Its paper trades", t && t.trades ? `<span class="${tone(t.average)}">${esc(pct(t.average))}</span> on average${small(`${num(t.trades)} trades${t.pickier > 0 ? ", worse than promised, so it's pickier now" : ""}`)}` : "None yet"],
   ].map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${b}</dd></div>`).join("");
