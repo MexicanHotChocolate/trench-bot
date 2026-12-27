@@ -62,6 +62,18 @@ def radar() -> list[str]:
     return lines
 
 
+def pilot(database: Path) -> list[str]:
+    from pilot import grow, reality
+    from pilot.model import Pilot
+    from radar.watch import HOME
+
+    flies = Pilot.newest(HOME)
+    lines = [f"It learned from {flies.meta['coins']:,} coins{' that the bot heard itself' if (HOME / 'pilot.npz').exists() else ' (the ones it came with)'}, and {grow.new_coins(HOME):,} new ones wait for the next round (it takes {grow.MIN_NEW})."]
+    if database.exists():
+        lines.append(reality.tell(reality.check(reality.trades(database, int(1000 * flies.meta.get("made", 0))))))
+    return lines + [f"Training on {datetime.datetime.fromtimestamp(r['ts']):%B %d, %H:%M}: {grow.tell(r)}" for r in grow.history(HOME)[-5:]]
+
+
 def traders() -> list[str]:
     path = DATA_DIR / "traders.sqlite3"
     if not path.exists():
@@ -112,7 +124,7 @@ def report(database: Path) -> str:
         parts.append(part("Is any bot close to proof?", [head, *bots(database)] if bots(database) else ["No trades with the current rules yet."]))
     else:
         parts.append("There is no database yet. Start the bot first.")
-    parts += [part("Trouble", trouble()), part("Radar", radar()), part("Traders", traders()), part("After graduation", graduates(database)), part("Predictions", predictions()), part("Disk", disk())]
+    parts += [part("Trouble", trouble()), part("Radar", radar()), part("AI pilot", pilot(database)), part("Traders", traders()), part("After graduation", graduates(database)), part("Predictions", predictions()), part("Disk", disk())]
     return "\n\n".join(parts) + "\n"
 
 
