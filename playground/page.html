@@ -16,7 +16,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-
 a{color:inherit;text-underline-offset:.2em}h1,h2,.big{font-family:var(--type);font-weight:700;line-height:1.05;text-wrap:balance;margin:0}
 h1{font-size:clamp(32px,4.4vw,56px);letter-spacing:-.02em}h2{font-size:clamp(22px,2.4vw,30px);margin-bottom:10px}p{max-width:62ch;margin:0 0 12px}
 .field{background:var(--field);color:var(--on);padding:18px var(--edge) clamp(28px,4vw,52px)}.wrap{max-width:1240px;margin-inline:auto}
-nav{display:flex;gap:22px;justify-content:flex-end;font-size:15px;margin-bottom:clamp(14px,3vw,34px)}nav a:first-child{margin-right:auto;font:700 18px/1.4 var(--type);text-decoration:none}
+nav{display:flex;gap:22px;justify-content:flex-end;font-size:15px;margin-bottom:clamp(14px,3vw,34px)}nav a:first-child{margin-right:auto;font:700 18px/1.4 var(--type);text-decoration:none;display:flex;gap:9px;align-items:center}nav svg{width:24px;height:24px}
 .intro{font-size:17px;margin:14px 0 26px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,56px);align-items:start}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row+*{margin-top:10px}label{font-weight:600}
@@ -33,7 +33,7 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
 </head>
 <body>
 <div class="field"><div class="wrap">
-  <nav><a href="https://github.com/MexicanHotChocolate/trench-bot">Trench Bot</a><a href="../luck/index.html">Good or lucky?</a><a href="../radar/index.html">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/playground">Python version</a></nav>
+  <nav><a href="https://mexicanhotchocolate.github.io/trench-bot/"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15.5 7 9l3.5 3.5L15 7.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17" cy="4.8" r="2.4" fill="var(--red)"/></svg>Trench Bot</a><a href="../luck/index.html">Good or lucky?</a><a href="../radar/index.html">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/playground">Python version</a></nav>
   <h1>Does your strategy really work?</h1>
   <p class="intro">Write a rule and press Run. It trades 1,483 real memecoin launches with fake money, all fees, and orders that arrive late. So far every rule loses, mine too.</p>
   <div class="two">
@@ -152,7 +152,7 @@ function draw() {
   g.fillStyle = ink; g.fillRect(x(last.fresh.average) - 1, 0, 2, h - 20);
 }
 
-if (location.protocol === "file:") for (const a of document.querySelectorAll('a[href^="../"]')) a.href = "https://github.com/MexicanHotChocolate/trench-bot/blob/main/" + a.getAttribute("href").slice(3); // downloaded alone, the other page is not there
+if (location.protocol === "file:") for (const a of document.querySelectorAll('a[href^="../"]')) a.href = "https://mexicanhotchocolate.github.io/trench-bot/" + a.getAttribute("href").slice(3); // downloaded alone, the other page is not there
 $("run").onclick = run;
 $("code").onkeydown = (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }

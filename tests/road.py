@@ -14,6 +14,8 @@ import numpy as np
 from luck.engine import Trades
 from playground import engine
 from road import exam, learn
+from road import page as page_of
+from tools import honest, make_icon
 
 Check = Callable[[str, bool], None]
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,5 +90,12 @@ def check_road(check: Check) -> None:
     page = (ROOT / "README.md").read_text(encoding="utf-8")
     first = next(c for c in board if c.who == "first_ai")
     check("exam: the table in the README is what comes out", exam.table(board) in page)
+    front = (ROOT / "index.html").read_text(encoding="utf-8")
+    seen = first.gates[1].seen
+    typed = [f"{first.average:+.0f}% per trade. And it still fails", f"traded {seen.split(' on ')[1]} that it had never seen", f"{sum(c['start'] < engine.NEWER for c in engine.recordings())} real launches", f"{honest.facts()['recorded'].mean():+.1f}% per trade", f"it lost {-exam.of_mine().average:.1f}%"]
+    check("front page: it shows what comes out of the exam, also in the text", page_of.build(board) == front and all(t in front for t in typed))
+    everywhere = [(ROOT / folder / "index.html").read_text(encoding="utf-8") for folder in ("luck", "playground", "radar")]
+    check("front page: every page has the same logo and leads back to it", all(make_icon.PATH in p and '<a class="mark" href="https://mexicanhotchocolate.github.io/trench-bot/">' in p or '<nav><a href="https://mexicanhotchocolate.github.io/trench-bot/">' in p for p in everywhere) and make_icon.PATH in front
+          and make_icon.PATH in (ROOT / "ui" / "desktop" / "index.html").read_text(encoding="utf-8") and (ROOT / "images" / "road.svg").read_text(encoding="utf-8") == make_icon.road())
     check("exam: copying an example doesn't change its result", copied.gates == first.gates and first.average > 10 and first.gates[2].passed is False)
     check("exam: nobody has passed so far, and the README says so", not any(c.ready for c in board) and "Nobody has passed it yet" in page)
