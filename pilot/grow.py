@@ -46,6 +46,7 @@ MIN_NEW = 500  # coins since the last round: an hour or two of pump.fun
 MOST = 20_000  # the newest ones: two or three days of listening
 SMALL_PC_GB, MOST_THERE = 3.0, 6000  # with less free memory than that it learns from fewer
 TEST_SHARE, LEAST_TEST = 0.25, 400  # the newest coins are the test: half of what the bot heard itself, at least so many, but never more than this share of all
+FAIR = 100  # coins that neither of them has learned
 SURE = 0.8  # the new pilot must know more in this share of re-drawn tests
 HISTORY = "pilot_history.json"
 TROUBLE = "pilot_trouble.txt"
@@ -124,12 +125,16 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say:
         radar = Radar.newest(folder)
     except Exception:  # its own weights are damaged: the ones it came with are always there
         radar = Radar.load()
-    prepare(coins, radar, workers)
-    cut = len(coins) - min(int(len(coins) * TEST_SHARE), max(LEAST_TEST, len(heard) // 2))
     try:
         old = Pilot.newest(folder)
     except Exception:
         old = Pilot.load()
+    cut = len(coins) - min(int(len(coins) * TEST_SHARE), max(LEAST_TEST, len(heard) // 2))
+    cut = max(cut, sum(c["start"] <= old.meta["until"] for c in coins))  # the old one would win every test about coins it has learned
+    if len(coins) - cut < FAIR:
+        say(f"Only {len(coins) - cut} coins are new for both, it takes {FAIR}.")
+        return None
+    prepare(coins, radar, workers)
     new = fit(coins[:cut], say)
     new.pickier = old.pickier  # reality counts for both
     result = duel(old, new, coins[cut:])

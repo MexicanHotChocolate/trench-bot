@@ -388,22 +388,29 @@ def _whole_round(check: Check) -> None:
     newer = born[everything["start"][born] >= SPLIT][:60]
     part = {k: np.concatenate([v[ends[i] - everything["trades"][i]:ends[i]] for i in newer]) if len(v) == ends[-1] else v[newer] for k, v in everything.items()}
     base = [c for c in load() if c["start"] < SPLIT and len(c["raw"]) < 60][:40]
-    real = {n: getattr(train, n) for n in ("SETTINGS", "CAREFUL", "SENSES")}, grow.MIN_NEW
+    real = {n: getattr(train, n) for n in ("SETTINGS", "CAREFUL", "SENSES")}, grow.MIN_NEW, grow.FAIR
     tiny = {"max_iter": 3, "max_leaf_nodes": 4, "min_samples_leaf": 20}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         np.savez(folder / "coins_1.npz", **part)
         try:
             train.SETTINGS, train.CAREFUL, grow.MIN_NEW = tiny, tiny, 50
+            said: list[str] = []
+            unfair = grow.grow(folder, list(base), say=said.append)  # the version that ships has learned all of these coins
+            grow.FAIR, old = 20, Pilot.load()
+            old.meta["until"] = SPLIT
+            old.save(folder / OWN)
             train.SENSES = {k: SENSES[k] for k in ("the coin", "the coin and the radar")}
             waiting, done = grow.new_coins(folder), grow.grow(folder, base, say=lambda _t: None)
         finally:
             for n, v in real[0].items():
                 setattr(train, n, v)
-            grow.MIN_NEW = real[1]
+            grow.MIN_NEW, grow.FAIR = real[1:]
         told = grow.history(folder)
         check("pilot: a whole round of learning works with real coins, from the files of the bot to the duel", waiting == 60 and done is not None and done["coins"] == 75 and done["tested_on"] == 25 and told == [done] and all(np.isfinite(c["x"][:, SEEN]).all() for c in base)
               and all("raw" not in c for c in base))
+
+        check("pilot: the old one never gets tested on coins it has learned", unfair is None and said == ["Only 0 coins are new for both, it takes 100."])
 
         def bad() -> None:
             raise KeyError("raw")
