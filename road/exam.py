@@ -57,9 +57,9 @@ class Card:
         return self.passed == len(GATES)
 
 
-def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: float, tried: int = 1, live_days: float | None = None, where: str = "") -> Card:
+def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: float, tried: int = 1, live_days: int | None = None, where: str = "") -> Card:
     """``unseen``: the result of every trade in % that counts. ``bad_day``: the same with late orders and worse prices. ``money``: what the gamblers have made
-    of 1 (luck/engine.py). ``live_days``: over how many days they were made live, None for a backtest."""
+    of 1 (luck/engine.py). ``live_days``: on how many different days they were made live, None for a backtest."""
     r, bad = np.asarray(unseen, float), np.asarray(bad_day, float)
     n, average = len(r), float(np.mean(r)) if len(r) else 0.0
     rest = float(np.sort(r)[:-LUCKY].mean()) if n > LUCKY else 0.0
@@ -71,7 +71,7 @@ def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: fl
         Gate(GATES[2], some and rest > 0, f"{rest:+.1f}%" if n > LUCKY else "not enough trades"),
         Gate(GATES[3], some and worse > 0, f"{worse:+.1f}% with late orders and worse prices" if some else "no trades"),
         Gate(GATES[4], money >= goal and average > 0, f"a gambler made {money:,.1f} out of 1 (it takes {goal:,.0f})"),
-        Gate(GATES[5], None if live_days is None else live_days >= DAYS and n >= ENOUGH, "a backtest can't show that" if live_days is None else f"{live_days:.0f} days (it takes {DAYS})")), average, n)
+        Gate(GATES[5], None if live_days is None else live_days >= DAYS and n >= ENOUGH, "a backtest can't show that" if live_days is None else f"on {live_days} different days (it takes {DAYS})")), average, n)
 
 
 def of_rule(path: Path, tried: int | None = None) -> Card:
@@ -95,7 +95,7 @@ def of_trades(who: str, t: Trades, tried: int = 1, live: bool = False) -> Card:
     """The later half has to win as well: nobody can say here which trades were used to build the strategy, but usually it's the older ones."""
     r = t.result
     later = r[len(r) // 2:]
-    card = grade(who, r, r - WORSE, gamblers(r, t.opened, t.closed), tried, (float(t.closed.max() - t.opened.min()) / 86_400 if t.timed else 0.0) if live else None)
+    card = grade(who, r, r - WORSE, gamblers(r, t.opened, t.closed), tried, (len(set((t.opened // 86_400).tolist())) if t.timed else 0) if live else None)
     half = Gate(GATES[1], bool(r.mean() > 0 and later.mean() > 0), f"{r.mean():+.1f}% per trade, {later.mean():+.1f}% in the later half")
     return Card(who, (card.gates[0], half, *card.gates[2:]), card.average, card.trades)
 
@@ -114,7 +114,7 @@ NEXT = {
     GATES[2]: "A few lucky trades carry everything. That can happen again, or never. Find out what those trades have in common before you trust it.",
     GATES[3]: "It only works if every order is fast and every price is perfect. Real ones aren't. It needs a bigger edge, or it has to hold longer.",
     GATES[4]: "It looks good, and it can still be luck. More trades decide that, not more tuning.",
-    GATES[5]: f"Now let it trade live on paper for {DAYS} days, then bring those trades:  python start.py exam MY_TRADES.csv --live"}
+    GATES[5]: f"Now it has to do the same live, with fake money, on {DAYS} different days:  python start.py live MY_BOT.py"}
 
 
 def tell(card: Card) -> str:
