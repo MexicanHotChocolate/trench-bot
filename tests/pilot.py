@@ -433,6 +433,7 @@ def _harder(check: Check, coins: list[Coin]) -> None:
     raw[:, 5], raw[:, 6] = (10, 10, 40, 100), (0, 3, 20, 100)  # the price jumps at block 20, and at block 100 the curve is full
     check("stress: a late order pays the later price, and a buy can fail because of that", stress.again(raw, 0) > 3 * stress.again(raw, 0, late=20) > 0 and stress.again(raw, 0, most=15) is not None and stress.again(raw, 0, late=20, most=15) is None
           and stress.again(raw, 0, full=0) < -99)
+    check("stress: the usual network fee instead of the one the tests assume, calculated in two ways", np.allclose(stress.cheaper(test), [stress.again(raw, k, network=stress.USUAL) for raw, k in some]) and all(c > t for c, t in zip(stress.cheaper(test), test, strict=True)))
     one_payer, alone = [90.0] * 6 + [-9.0] * 40, list(range(46))
     together = [0] * 6 + list(range(1, 41))
     check("stress: if one person paid for everything, that's far less certain than six lucky coins", stress.ends_up([1.0, 2.0]) == 1.0 and stress.ends_up(one_payer) == stress.ends_up(one_payer, alone) and stress.ends_up(one_payer, together) < stress.ends_up(one_payer) - 0.1
@@ -471,6 +472,8 @@ def _page(check: Check, pilot: Pilot) -> None:
             f"the other {(~own).sum()} purchases made {test[~own].mean():+.1f}%, and 50 in a row end in profit in only {stress.ends_up(test[~own]):.0%}" in page, f"Without their coins it's {test[~own].mean():+.1f}%" in readme, f"not only which coin, it's {stress.ends_up(test, people):.0%}" in page]
     check("stress: the page says what the command says, also the part about the one person", all(ok) and all(f"| {a} | {b} |" in page for a, b in zip(told["0"], told["1"], strict=True)))
     there, drawn = play(np.array(ships["results"]), 0.33, 0.1), many(np.array(ships["results"]), 0.33, 0.1)
+    kinder = [float(stress.cheaper([r["average"]])[0]) for r in (ships, during)]
+    check("stress: the page says what the real network fees change", f"would have lost {-kinder[0]:.1f}% instead of {-ships['average']:.1f}%, and the one that learns during the day {-kinder[1]:.1f}% instead of {-during['average']:.1f}%" in page)
     check("account: the page says what $20 would have become on that day", f"In October 0.33 SOL became {there['end']:.3f}" in page and f"only 1 in {round(1 / drawn['up'], -2):.0f} ended higher" in page)
     check("account: and in my recordings", len(live) == walked[0]["trades"] and f"usually {twenty['typical']:.2f} SOL" in page and f"1 in 10 below {twenty['bad']:.2f}" in page and f"cut in half on the way in {twenty['halved']:.0%}" in page)
 

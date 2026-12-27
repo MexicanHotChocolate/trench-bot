@@ -23,15 +23,16 @@ from playground.engine import BET, FEE, NETWORK, PER_PERCENT, SLOT_S, START_SOL,
 
 ROW = 50  # trades in a row that should end in profit
 DRAWS = 4000
+USUAL = 0.0001  # SOL for one order. On October 15, 2026 half of all purchases that went through paid 0.00009 or less, with the tip. The tests assume five times as much
 FULL = 99.5  # % of the curve: from here on nobody can sell there anymore
 HARDER: dict[str, dict[str, float]] = {
     "as in the test (orders need 1 s)": {}, "orders need 2 s": {"late": 9}, "orders need 3 s": {"late": 14}, "orders need 5 s": {"late": 23}, "every price 2% worse": {"worse": 2}, "every price 5% worse": {"worse": 5},
-    "a buy fails if the price ran 5%": {"most": 5}, "2 s, 2% worse, fails after 15%": {"late": 9, "worse": 2, "most": 15}, "nothing back from a full curve": {"full": 0}}
+    "a buy fails if the price ran 5%": {"most": 5}, "2 s, 2% worse, fails after 15%": {"late": 9, "worse": 2, "most": 15}, "nothing back from a full curve": {"full": 0}, "easier: the usual network fee": {"network": USUAL}}
 
 
-def again(raw: np.ndarray, at: int, late: int = LATE, worse: float = 0.0, most: float | None = None, full: float | None = None) -> float | None:
+def again(raw: np.ndarray, at: int, late: int = LATE, worse: float = 0.0, most: float | None = None, full: float | None = None, network: float = NETWORK) -> float | None:
     """The result in % of buying after this trade and selling 30 seconds later. ``late``: blocks until an order is in. ``worse``: % lost on both prices.
-    ``most``: the buy fails if the price ran more % than this until then. ``full``: the share that comes back if the curve is full by the time it wants to sell."""
+    ``most``: the buy fails if the price ran more % than this until then. ``full``: the share that comes back if the curve is full by the time it wants to sell. ``network``: SOL for every order."""
     age, x, last = raw[:, 6], START_SOL + PER_PERCENT * raw[:, 5], len(raw) - 1
     into, out = (int(np.clip(np.searchsorted(age, age[at] + late + wait, "right") - 1, at, last)) for wait in (0, round(HOLD_S / SLOT_S)))
     if most is not None and (x[into] / x[at]) ** 2 > 1 + most / 100:
@@ -40,7 +41,13 @@ def again(raw: np.ndarray, at: int, late: int = LATE, worse: float = 0.0, most: 
     back = (after - K / (K / after + tokens)) * (1 - worse / 100)
     if full is not None and raw[out, 5] >= FULL:
         back *= full
-    return float(100 * ((back * (1 - FEE) - NETWORK) / (BET + NETWORK) - 1))
+    return float(100 * ((back * (1 - FEE) - network) / (BET + network) - 1))
+
+
+def cheaper(results: Sequence[float], network: float = USUAL) -> np.ndarray:
+    """The same results with another network fee."""
+    back = (np.asarray(results, float) / 100 + 1) * (BET + NETWORK) + NETWORK
+    return 100 * ((back - network) / (BET + network) - 1)
 
 
 def ends_up(results: Sequence[float], groups: Sequence[Any] | None = None, row: int = ROW, draws: int = DRAWS) -> float:

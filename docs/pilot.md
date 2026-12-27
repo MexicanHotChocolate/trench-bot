@@ -72,6 +72,8 @@ I tried a lot to change that, always on about 8,000 coins: eleven versions with 
 
 What it can do is know things. During that day it explained 26% of what happened to a coin. And if it starts with October, it knows 10.0% about strangers in December, without October only 3.4%. It just uses that to say no: it bought 30 times instead of 142. A purchase and a sale cost about 3 to 4% together, and its advantage is about that big.
 
+My tests are a bit too hard on it, by the way. They assume 0.0005 SOL for the network with every order, but on that day half of all purchases paid 0.00009 or less. With 0.0001 the version that ships would have lost 8.0% instead of 8.8%, and the one that learns during the day 3.3% instead of 4.1%. So that's not the reason either. I left the training as it is, because something that loses money should rather buy too little.
+
 `python -m pilot.past FOLDER` repeats all of this. If there's a day in `data/past`, the bot learns from it too.
 
 ## What would $20 have become?
