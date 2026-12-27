@@ -1,7 +1,8 @@
 """The crash radar inside the bot: listens to one coin's trades as they arrive and gives its opinion when asked.
 
-It only informs. On the newer recordings the coins it warned about did better for the bot than the others, because whoever crashes a coin pushes its
-price up first. So it does not block any trade: its opinion is stored with every signal, and the results will show what it is worth.
+Its warning alone does not block any trade. On the newer recordings the coins it warned about did better for the bot than the others, because whoever
+crashes a coin pushes its price up first. But together with everything else that is known about a coin its opinion is worth a lot, and that is what the
+pilot does (pilot/): ``worth`` says if buying right now pays, and the pilot bots trade on it (strategies/pilot.py).
 """
 
 from __future__ import annotations
@@ -12,7 +13,11 @@ import time
 import numpy as np
 
 from config import DATA_DIR
+from pilot.look import opinion_now
+from pilot.model import OWN as OWN_PILOT
+from pilot.model import REALITY, Pilot
 from radar.predict import OWN_WEIGHTS, Radar
+from radar.train import FIRST
 
 logger = logging.getLogger("trench.radar")
 AGAIN = 5  # new trades before it thinks again: an opinion takes a few milliseconds and hardly changes in between
@@ -21,6 +26,8 @@ HOME = DATA_DIR / "radar"  # what the bot collects and learns itself
 LOOK_S = 60.0  # how often it checks for a newly trained model
 _radar: Radar | None = None
 _loaded: tuple[float, float] = (-1.0, 0.0)  # (when its own weights were written, when that was last checked)
+_pilot: Pilot | None = None
+_pilot_loaded: tuple[float, float] = (-1.0, 0.0)
 
 
 def radar() -> Radar | None:
@@ -42,10 +49,28 @@ def radar() -> Radar | None:
     return _radar
 
 
+def pilot() -> Pilot | None:
+    """The newest pilot, the same way."""
+    global _pilot, _pilot_loaded
+    now = time.monotonic()
+    if _pilot_loaded[1] and now - _pilot_loaded[1] < LOOK_S:
+        return _pilot
+    written = sum(f.stat().st_mtime for f in (HOME / OWN_PILOT, HOME / REALITY) if f.exists())
+    if written != _pilot_loaded[0]:
+        for load in (lambda: Pilot.newest(HOME), Pilot.load):
+            try:
+                _pilot = load()
+                break
+            except Exception as exc:
+                logger.warning("pilot: its weights could not be read: %s", exc)
+    _pilot_loaded = (written, now)
+    return _pilot
+
+
 class Watch:
     """The trades of one coin since its launch."""
 
-    __slots__ = ("asked", "born", "creator", "heard", "highest", "kept", "last", "last_slot", "late", "rows", "slots", "sold", "started", "tokens", "wallets", "whole")
+    __slots__ = ("asked", "born", "creator", "heard", "highest", "kept", "last", "last_slot", "late", "promise", "rows", "slots", "sold", "started", "tokens", "wallets", "whole")
 
     def __init__(self, creator: bytes, born_slot: int = 0) -> None:
         self.creator, self.last_slot = creator, born_slot
@@ -62,6 +87,7 @@ class Watch:
         self.asked = 0  # trades at the last opinion
         self.last: float | None = None
         self.highest = 0.0
+        self.promise: float | None = None  # the growth the pilot expected when it was last asked
 
     def trade(self, wallet: bytes, is_buy: bool, sol: float, tokens: int, slot: int, progress: float, app: int = 0) -> None:
         if len(self.rows) >= MOST:
@@ -101,3 +127,14 @@ class Watch:
             self.last = model.chance(np.array(self.rows))
             self.highest = max(self.highest, self.last or 0.0)
         return self.last
+
+    def worth(self) -> float | None:
+        """Does buying right now pay? Above zero means yes. None with too few trades, with a hole in them, or after a crash."""
+        self.settle()
+        model, flies = radar(), pilot()
+        if model is None or flies is None or not self.whole or self.kept or len(self.rows) < FIRST:
+            return None
+        raw = np.array(self.rows)
+        edge = flies.edge(raw, opinion_now(model.nets, raw))
+        self.promise = edge + flies.needs
+        return edge
