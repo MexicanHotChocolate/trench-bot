@@ -18,6 +18,7 @@ import numpy as np
 
 from pilot.account import PURCHASES
 from pilot.look import HOLD_S, LATE
+from pilot.train import family, load
 from playground.engine import BET, FEE, NETWORK, PER_PERCENT, SLOT_S, START_SOL, K, _buy
 
 ROW = 50  # trades in a row that should end in profit
@@ -54,20 +55,15 @@ def ends_up(results: Sequence[float], groups: Sequence[Any] | None = None, row: 
     return up / draws
 
 
-def families(launch_buys: Sequence[float]) -> list[float]:
-    """Coins launched with the same amount, to a hundredth of a SOL."""
-    return [round(float(b), 2) for b in launch_buys]
-
-
 def replay(purchases: Sequence[Sequence[int]], raws: Mapping[int, np.ndarray], conditions: Mapping[str, float]) -> list[float]:
     """``purchases``: (which coin, after which of its trades)."""
     made = (again(raws[coin], at, **conditions) for coin, at in purchases)  # type: ignore[arg-type]
     return [m for m in made if m is not None]
 
 
-def best_payer(results: Sequence[float], family: Sequence[float]) -> tuple[float, np.ndarray]:
+def best_payer(results: Sequence[float], people: Sequence[float]) -> tuple[float, np.ndarray]:
     """(the launch amount that brought the most, which purchases were in its coins)"""
-    r, f = np.asarray(results, float), np.asarray(family, float)
+    r, f = np.asarray(results, float), np.asarray(people, float)
     top = max(set(f.tolist()), key=lambda one: r[f == one].sum())
     return top, f == top
 
@@ -77,17 +73,15 @@ def tell(purchases: Sequence[Sequence[int]], raws: Mapping[int, np.ndarray]) -> 
     for name, conditions in HARDER.items():
         r = np.array(replay(purchases, raws, conditions))
         lines.append(f"{name:36}{r.mean():+8.1f}%{np.mean(r > 0):6.0%}   {ends_up(r):.0%}")
-    r, family = np.array(replay(purchases, raws, {})), families([raws[coin][0, 1] for coin, _ in purchases])
-    top, own = best_payer(r, family)
-    lines += ["", f"Who paid for it? The {len(r)} coins have {len(set(family))} different launch amounts. The best one is {top:g} SOL: {own.sum()} purchases, {r[own].mean():+.1f}% on average.",
+    r, people = np.array(replay(purchases, raws, {})), [family(raws[coin][0, 1]) for coin, _ in purchases]
+    top, own = best_payer(r, people)
+    lines += ["", f"Who paid for it? The {len(r)} coins have {len(set(people))} different launch amounts. The best one is {top:g} SOL: {own.sum()} purchases, {r[own].mean():+.1f}% on average.",
               f"Without that one: {(~own).sum()} purchases, {r[~own].mean():+.1f}%, and {ROW} in a row end in profit in {ends_up(r[~own]):.0%}.",
-              f"If it's also luck who shows up, {ROW} in a row end in profit in {ends_up(r, family):.0%}."]
+              f"If it's also luck who shows up, {ROW} in a row end in profit in {ends_up(r, people):.0%}."]
     return "\n".join(lines)
 
 
 def main() -> int:
-    from pilot.train import load
-
     where = json.loads(PURCHASES.read_text(encoding="utf-8"))["Always learned from the past and traded what came next, like the bot"]["bought"]
     raws = {c["row"]: c["raw"] for c in load()}
     for least in ("0", "1"):

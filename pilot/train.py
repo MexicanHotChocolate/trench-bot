@@ -41,6 +41,8 @@ TEACH_S = (20.0, HOLD_S, 45.0)
 SHARE = 0.2  # of all coins it buys at most: chosen on the older coins
 PICKIER = (0.06, 0.03)  # what a pickier bot would have made, for whoever sets one up (trainer/tournament.py)
 SEEDS, LEAST_TRADES = 3, 12
+NO_APP = 255  # nobody wrote down which app the trades came from (tools/past_day.py)
+SOMEBODY = 3.0  # SOL: below that, far too many people launch with the same amount
 THREADS = min(4, os.cpu_count() or 1)  # more only get in each other's way
 Coin = dict[str, Any]
 
@@ -54,8 +56,9 @@ def unpack(d: dict[str, np.ndarray]) -> list[Coin]:
         a, b = int(stops[i] - d["trades"][i]), int(stops[i])
         if b - a < LEAST_TRADES:
             continue
-        raw = raw_trades(d["wallet"][a:b], d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, d["progress"][a:b] / 100, d["app"][a:b])
-        coin = {"raw": raw, "row": int(i), "start": int(d["start"][i]), "crash": bool(d["crash"][i]), "trades": int(d["before"][i])}
+        app = d["app"][a:b]
+        raw = raw_trades(d["wallet"][a:b], d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, d["progress"][a:b] / 100, np.where(app == NO_APP, 0, app))
+        coin = {"raw": raw, "no_app": app[0] == NO_APP, "row": int(i), "start": int(d["start"][i]), "crash": bool(d["crash"][i]), "trades": int(d["before"][i])}
         if told[i]:  # the bot asked the radar while the coin was alive: exactly these moments, and nobody knew yet how it would end
             own = slice(int(ends[i] - told[i]), int(ends[i]))
             coin |= {"at": d["asked_at"][own].astype(int) - 1, "said": np.stack([d["said_crash"][own], d["said_team"][own]], 1).astype(float), "memory": d["remembered"][own]}
@@ -94,20 +97,29 @@ def _ask(job: tuple[list[Any], list[Coin]]) -> list[np.ndarray]:
     return [opinions(nets, tokens(c["raw"][:c["trades"]]), c["at"]) for c in coins]
 
 
-def prepare(coins: list[Coin], radar: Radar, workers: int = 4) -> list[Coin]:
-    """Adds what the pilot sees (``x``), what came out (``y``) and what it learns (``target``). The radar's opinion is left out where it could have learned the coin itself."""
-    open_ones = [c for c in coins if "said" not in c]
-    older = [c for c in open_ones if c["start"] <= radar.meta["until"]]
+def _jobs(coins: list[Coin], radar: Radar, workers: int) -> list[tuple[list[Any], list[Coin]]]:
+    """Which nets of the radar can be asked about which coins without having learned them."""
+    older = [c for c in coins if c["start"] <= radar.meta["until"]]
     fair = not radar.own and radar.meta["until"] < SPLIT  # the one that came with the code: which net skipped which coins is known
     jobs: list[tuple[list[Any], list[Coin]]] = []
     if fair and older:
         block = _blocks(np.array([c["start"] for c in older]), _marks(radar.meta["until"]), BLOCKS)
         jobs += [([radar.nets[b]], [c for c, own in zip(older, block, strict=True) if own == b]) for b in range(BLOCKS)]
-    fresh = [c for c in open_ones if c["start"] > radar.meta["until"]]
-    jobs += [(radar.nets, fresh[k::workers]) for k in range(workers) if fresh[k::workers]]
+    fresh = [c for c in coins if c["start"] > radar.meta["until"]]
+    return jobs + [(radar.nets, fresh[k::workers]) for k in range(workers) if fresh[k::workers]]
+
+
+def prepare(coins: list[Coin], radar: Radar | None, workers: int = 4) -> list[Coin]:
+    """Adds what the pilot sees (``x``), what came out (``y``) and what it learns (``target``). The radar's opinion is left out where it could have learned the
+    coin itself, and everywhere if there is no ``radar``."""
+    open_ones = [c for c in coins if "said" not in c]
+    jobs = _jobs(open_ones, radar, workers) if radar is not None else []
     for c in coins:
         c["x"] = np.c_[numbers(c["raw"], c["at"]), c.get("said", np.full((len(c["at"]), 2), np.nan)), c.get("memory", np.full((len(c["at"]), len(MEMORY)), np.nan))].astype(np.float32)
+        if c.get("no_app"):
+            c["x"][:, NAMES.index("share from apps")] = np.nan
         c["y"] = results(c["raw"], c["at"])
+        c["family"] = family(c["raw"][0, 1])
         c["target"] = np.mean([growth(results(c["raw"], c["at"], s)) for s in TEACH_S], 0)
         if "said" in c:
             del c["raw"]  # 20,000 coins would not fit into the memory otherwise
@@ -119,6 +131,11 @@ def prepare(coins: list[Coin], radar: Radar, workers: int = 4) -> list[Coin]:
     for c in open_ones:
         del c["raw"]  # not earlier, the radar just needed it
     return coins
+
+
+def family(launch_buy: float) -> float:
+    """People who launch coin after coin take a new wallet every time, but they put in the exact same amount. So this tells which coins belong together."""
+    return round(float(launch_buy), 2)
 
 
 def growth(result: np.ndarray, stake: float = STAKE) -> np.ndarray:
@@ -144,7 +161,10 @@ class Steps:
     def __call__(self, x: np.ndarray) -> np.ndarray:
         out = np.empty(x.shape)
         for j, edges in enumerate(self.edges):
-            above = edges[-1] + abs(edges[-1]) + 1 if len(edges) else 0.0
+            if not len(edges):  # nobody ever knew this number, and scikit-learn stumbles over a column of nothing
+                out[:, j] = 0.0
+                continue
+            above = edges[-1] + abs(edges[-1]) + 1
             out[:, j] = np.where(np.isnan(x[:, j]), np.nan, np.r_[edges, above][np.searchsorted(edges, np.nan_to_num(x[:, j]))])
         return out
 
@@ -265,18 +285,21 @@ def judge(pilot: Pilot, coins: Sequence[Coin]) -> dict[str, Any]:
             "typical": round(float(np.median(r)), 2), "without_best": round(float(np.sort(r)[:-1].mean()), 2) if len(r) > 1 else 0.0, "growth": round(float(growth(r).mean()), 3), "random": round(float(np.mean([c["y"].mean() for c in coins])), 2)}
 
 
-def walk(coins: list[Coin], columns: Sequence[int], settings: Mapping[str, Any], start: int = 320, step: int = 80) -> tuple[list[Coin], list[np.ndarray]]:
-    """Like in real life: it learns from everything so far, trades the next ``step`` coins, learns again, and never sees anything from later."""
+def walk(coins: list[Coin], columns: Sequence[int], settings: Mapping[str, Any], start: int = 320, step: int = 80, strangers: bool = False) -> tuple[list[Coin], list[np.ndarray]]:
+    """Like in real life: it learns from everything so far, trades the next ``step`` coins, learns again, and never sees anything from later.
+    ``strangers``: it also never learns from the people behind those next coins, so it can't have learned them by heart."""
     said: list[np.ndarray] = []
     for a in range(start, len(coins), step):
-        trees = _learn(coins[:a], columns, settings=settings)
-        said += [twice(trees(c["x"][:, columns])) for c in coins[a:a + step]]
+        now = coins[a:a + step]
+        known = {c["family"] for c in now if c["family"] >= SOMEBODY} if strangers else set()
+        trees = _learn([c for c in coins[:a] if not known or c["family"] not in known], columns, settings=settings)
+        said += [twice(trees(c["x"][:, columns])) for c in now]
     return coins[start:], said
 
 
-def _walked(coins: list[Coin], senses: str) -> list[dict[str, Any]]:
+def _walked(coins: list[Coin], senses: str, strangers: bool = False) -> list[dict[str, Any]]:
     name = senses.removesuffix(", carefully")
-    traded, said = walk(coins, SENSES[name], SETTINGS if name == senses else CAREFUL)
+    traded, said = walk(coins, SENSES[name], SETTINGS if name == senses else CAREFUL, strangers=strangers)
     rows = []
     for promise in (0, 1, 2):
         made = first_buys(traded, said, promise)
