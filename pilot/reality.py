@@ -1,8 +1,11 @@
 """Do the pilot's paper trades end like it had expected? If they end worse, it gets pickier by exactly that much.  python -m pilot.reality
 
 In the recordings every order gets in after a second. In the bot an order can be late, fail, or land in a block where everybody sells. The bot plays that
-as honestly as it can (execution/), so its paper trades are the closest thing to the truth. With few trades luck decides, so the correction starts small
-and only counts fully after a few hundred. It never makes the pilot bolder than it was.
+as honestly as it can (execution/), so its paper trades are the closest thing to the truth. With few trades luck decides, so the correction starts small.
+It never makes the pilot bolder than it was.
+
+Until December 27, 2026 every newly trained pilot started with a clean record. It learns again after 500 coins and buys maybe 15 of them, so this brake forgot
+everything before it could get strong. Now the last 200 trades count, whichever pilot made them.
 """
 
 from __future__ import annotations
@@ -16,17 +19,23 @@ from typing import Any
 
 import numpy as np
 
+from pilot import earn
 from pilot.model import REALITY, Pilot
 from pilot.train import growth
 
-LEAST, SLOWLY = 20, 100  # trades: before the first nothing happens, and with the second half of the difference counts
+LEAST, SLOWLY, RECENT = 20, 100, 200  # trades: before the first nothing happens, with the second half of the difference counts, and older ones than the third don't
 MOST = 5.0
 TRADES = ("SELECT p.closed_ts_ms, p.net_realized_roi_pct, p.entry_holders_json FROM positions_ledger p WHERE p.strategy_type = 'pilot' AND p.closed_ts_ms > ? AND p.status != 'REVERTED_ENTRY' "
-          "AND p.entry_holders_json IS NOT NULL ORDER BY p.closed_ts_ms")
+          "AND p.entry_holders_json IS NOT NULL ORDER BY p.closed_ts_ms DESC")
+
+
+def since() -> int:
+    """Only a new version of the code starts with a clean record. What the bot trains itself has to live with what the one before did."""
+    return int(1000 * Pilot.load().meta.get("made", 0))
 
 
 def trades(database: Path, since_ms: int = 0) -> list[tuple[float, float]]:
-    """(the growth it promised at the purchase, the result in %) of every closed trade of a pilot bot."""
+    """(the growth it promised at the purchase, the result in %) of the last closed trades of the pilot bots, oldest first."""
     db = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True, timeout=30)
     try:
         if "entry_holders_json" not in {r[1] for r in db.execute("PRAGMA table_info(positions_ledger)")}:
@@ -34,7 +43,7 @@ def trades(database: Path, since_ms: int = 0) -> list[tuple[float, float]]:
         rows = db.execute(TRADES, (since_ms,)).fetchall()
     finally:
         db.close()
-    return [(float(said), float(roi)) for _, roi, held in rows if (said := json.loads(held).get("promise")) is not None]
+    return [(float(said), float(roi)) for _, roi, held in rows if (said := json.loads(held).get("promise")) is not None][:RECENT][::-1]
 
 
 def check(found: list[tuple[float, float]]) -> dict[str, Any]:
@@ -48,9 +57,8 @@ def check(found: list[tuple[float, float]]) -> dict[str, Any]:
 
 
 def update(database: Path, folder: Path) -> dict[str, Any]:
-    """Compares and writes down how picky the pilot has to be now. A newly trained pilot starts with a clean record."""
-    pilot = Pilot.newest(folder)
-    result = {**check(trades(database, int(1000 * pilot.meta.get("made", 0)))), "ts": int(time.time())}
+    """Compares and writes down how picky the pilot has to be now, and if it has earned bigger bets."""
+    result = {**check(trades(database, since())), "earned": earn.check(earn.coins(database, since())), "ts": int(time.time())}
     folder.mkdir(parents=True, exist_ok=True)
     part = folder / (REALITY + ".part")
     part.write_text(json.dumps(result), encoding="utf-8")
@@ -67,14 +75,13 @@ def tell(r: dict[str, Any]) -> str:
 
 def main() -> int:
     from config import get_settings
-    from radar.watch import HOME
 
     database = Path(get_settings().db_path)
     if not database.exists():
         print("There is no database yet. Start the bot first.")
         return 1
-    pilot = Pilot.newest(HOME)
-    print(tell(check(trades(database, int(1000 * pilot.meta.get("made", 0))))))
+    print(tell(check(trades(database, since()))))
+    print(earn.tell(earn.check(earn.coins(database, since()))))
     return 0
 
 
