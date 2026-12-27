@@ -83,6 +83,12 @@ def _blocks(starts: np.ndarray, marks: Sequence[int], blocks: int) -> np.ndarray
     return np.searchsorted([marks[len(marks) * k // blocks] for k in range(1, blocks)], starts, "right")
 
 
+def _marks(until: float) -> list[int]:
+    """When the crashes were that the radar learned from. Its blocks of time come from these, so they must not depend on which coins are left over today."""
+    with np.load(COINS) as z:
+        return sorted(z["start"][z["from_birth"].astype(bool) & z["crash"].astype(bool) & (z["before"] >= FIRST) & (z["start"] <= until)].tolist())
+
+
 def _ask(job: tuple[list[Any], list[Coin]]) -> list[np.ndarray]:
     nets, coins = job
     return [opinions(nets, tokens(c["raw"][:c["trades"]]), c["at"]) for c in coins]
@@ -93,10 +99,9 @@ def prepare(coins: list[Coin], radar: Radar, workers: int = 4) -> list[Coin]:
     open_ones = [c for c in coins if "said" not in c]
     older = [c for c in open_ones if c["start"] <= radar.meta["until"]]
     fair = not radar.own and radar.meta["until"] < SPLIT  # the one that came with the code: which net skipped which coins is known
-    marks = sorted(c["start"] for c in older if c["crash"] and c["trades"] >= FIRST)
     jobs: list[tuple[list[Any], list[Coin]]] = []
-    if fair and len(marks) >= BLOCKS:
-        block = _blocks(np.array([c["start"] for c in older]), marks, BLOCKS)
+    if fair and older:
+        block = _blocks(np.array([c["start"] for c in older]), _marks(radar.meta["until"]), BLOCKS)
         jobs += [([radar.nets[b]], [c for c, own in zip(older, block, strict=True) if own == b]) for b in range(BLOCKS)]
     fresh = [c for c in open_ones if c["start"] > radar.meta["until"]]
     jobs += [(radar.nets, fresh[k::workers]) for k in range(workers) if fresh[k::workers]]
@@ -104,13 +109,15 @@ def prepare(coins: list[Coin], radar: Radar, workers: int = 4) -> list[Coin]:
         c["x"] = np.c_[numbers(c["raw"], c["at"]), c.get("said", np.full((len(c["at"]), 2), np.nan)), c.get("memory", np.full((len(c["at"]), len(MEMORY)), np.nan))].astype(np.float32)
         c["y"] = results(c["raw"], c["at"])
         c["target"] = np.mean([growth(results(c["raw"], c["at"], s)) for s in TEACH_S], 0)
-        del c["raw"]  # 20,000 coins would not fit into the memory otherwise
-    if not jobs:
-        return coins
-    with ProcessPoolExecutor(workers) as pool:
-        for (_, group), said in zip(jobs, pool.map(_ask, jobs), strict=True):
-            for c, o in zip(group, said, strict=True):
-                c["x"][:, SEEN:SEEN + 2] = o
+        if "said" in c:
+            del c["raw"]  # 20,000 coins would not fit into the memory otherwise
+    if jobs:
+        with ProcessPoolExecutor(workers) as pool:
+            for (_, group), said in zip(jobs, pool.map(_ask, jobs), strict=True):
+                for c, o in zip(group, said, strict=True):
+                    c["x"][:, SEEN:SEEN + 2] = o
+    for c in open_ones:
+        del c["raw"]  # not earlier, the radar just needed it
     return coins
 
 
@@ -221,10 +228,12 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print) -> Pilot:
         say(f"  only the best {share:.0%} of the coins ({above:.2f} above the limit): {len(some)} purchases, {pickier[f'{share:.0%}']['average']:+.1f}% on average")
     made = first_buys(coins, said, level)
     r = made[~np.isnan(made)]
+    if not len(r):
+        r = np.zeros(1)  # it would never have bought anything, and that makes nothing
     always = float(np.mean([c["y"].mean() for c in coins]))
     say(f"held out: {len(r)} purchases in {len(coins)} coins, {r.mean():+.1f}% on average (range {r.mean() - 1.96 * r.std() / len(r) ** 0.5:+.1f} to {r.mean() + 1.96 * r.std() / len(r) ** 0.5:+.1f}), "
         f"at a random moment it would be {always:+.1f}%")
-    meta = {"level": round(level, 5), "made": int(time.time()), "coins": len(coins), "since": coins[0]["start"], "until": coins[-1]["start"], "names": NAMES, "senses": senses, "columns": columns, "tried": tried, "pickier": pickier, "held_out": {"trades": len(r), "average": round(float(r.mean()), 3),
+    meta = {"level": round(level, 5), "made": int(time.time()), "coins": len(coins), "since": coins[0]["start"], "until": coins[-1]["start"], "names": NAMES, "senses": senses, "columns": columns, "tried": tried, "pickier": pickier, "held_out": {"trades": int((~np.isnan(made)).sum()), "average": round(float(r.mean()), 3),
             "growth": round(float(growth(r).mean()), 3), "random": round(always, 2), "blocks": [round(float(np.nanmean(made[block == b])), 1) if (~np.isnan(made[block == b])).any() else None for b in range(BLOCKS)]}}
     pilot = Pilot(meta, _learn(coins, columns, settings=settings))
     pilot.held_out = _listed(coins, made)

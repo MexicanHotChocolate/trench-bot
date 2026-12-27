@@ -33,9 +33,10 @@ from pilot.look import (
 from pilot.memory import NAMES as MEMORY
 from pilot.memory import Memory
 from pilot.model import OWN, REALITY, Pilot, Trees, twice
-from pilot.train import Coin, first_buys, growth, load
+from pilot.train import COINS, Coin, first_buys, growth, load
 from playground.engine import PER_PERCENT, SLOT_S, START_SOL, _buy, _result
 from radar.events import tokens
+from radar.grow import watched
 from radar.predict import Radar
 from radar.train import BLOCKS, SPLIT
 from radar.train import load as radar_coins
@@ -138,6 +139,7 @@ def check_pilot(check: Check) -> None:
     _holders(check)
     _senses(check)
     _walks(check)
+    _whole_round(check)
     _account(check)
     _in_the_app(check, pilot)
     _learning(check, pilot)
@@ -374,6 +376,43 @@ def _remembers(check: Check) -> None:
     finally:
         mem.MOST_WALLETS = most
     check("memory: it doesn't grow forever, the ones heard of last stay", len(crowd.wallets) <= 100 and "w299" in crowd.wallets and "w0" not in crowd.wallets)
+
+
+def _whole_round(check: Check) -> None:
+    """One real round of learning with real coins, only with tiny trees. Nothing is replaced by a dummy here: once every round crashed and all the other
+    checks were fine, because they only had coins the radar had already looked at."""
+    with np.load(COINS) as z:
+        everything = {k: z[k] for k in z.files}
+    ends, born = np.cumsum(everything["trades"]), np.flatnonzero(everything["from_birth"] & (everything["trades"] >= train.LEAST_TRADES) & (everything["trades"] < 60))
+    newer = born[everything["start"][born] >= SPLIT][:60]
+    part = {k: np.concatenate([v[ends[i] - everything["trades"][i]:ends[i]] for i in newer]) if len(v) == ends[-1] else v[newer] for k, v in everything.items()}
+    base = [c for c in load() if c["start"] < SPLIT and len(c["raw"]) < 60][:40]
+    real = {n: getattr(train, n) for n in ("SETTINGS", "CAREFUL", "SENSES")}, grow.MIN_NEW
+    tiny = {"max_iter": 3, "max_leaf_nodes": 4, "min_samples_leaf": 20}
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        folder = Path(tmp)
+        np.savez(folder / "coins_1.npz", **part)
+        try:
+            train.SETTINGS, train.CAREFUL, grow.MIN_NEW = tiny, tiny, 50
+            train.SENSES = {k: SENSES[k] for k in ("the coin", "the coin and the radar")}
+            waiting, done = grow.new_coins(folder), grow.grow(folder, base, say=lambda _t: None)
+        finally:
+            for n, v in real[0].items():
+                setattr(train, n, v)
+            grow.MIN_NEW = real[1]
+        told = grow.history(folder)
+        check("pilot: a whole round of learning works with real coins, from the files of the bot to the duel", waiting == 60 and done is not None and done["coins"] == 75 and done["tested_on"] == 25 and told == [done] and all(np.isfinite(c["x"][:, SEEN]).all() for c in base)
+              and all("raw" not in c for c in base))
+
+        def bad() -> None:
+            raise KeyError("raw")
+
+        try:
+            watched(folder, grow.TROUBLE, bad)
+        except KeyError:
+            why = grow.stumbled(folder)
+        fine = watched(folder, grow.TROUBLE, lambda: None), grow.stumbled(folder), grow.stumbled(folder / "nowhere")
+        check("pilot: if learning crashes, the bot can say why, until it works again", why.startswith("KeyError: 'raw' (20") and fine == (0, "", ""))
 
 
 def _page(check: Check, pilot: Pilot) -> None:
