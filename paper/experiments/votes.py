@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from paper.experiments.common import RESULTS, coins, keep
+from paper.experiments.common import PAPER, RESULTS, coins, keep
 from radar.events import INPUTS
 from radar.predict import Radar
 from radar.train import BLOCKS, MOMENTS, Coin, logistic, moment, ranking
@@ -67,7 +67,7 @@ def strongest(old: list[Coin]) -> list[dict[str, float]]:
 def on_newer(old: list[Coin], new: list[Coin]) -> list[dict[str, float]]:
     """The formula against the finished radar. Groups of crashes are drawn again as a whole, like in strangers.py."""
     of = {int(k): v for k, v in json.loads((RESULTS / "groups.json").read_text(encoding="utf-8")).items()}
-    vote, radar, rng, rows = formula(old), Radar.load(), np.random.default_rng(0), []
+    vote, radar, rng, rows = formula(old), Radar.load(PAPER), np.random.default_rng(0), []
     for name, trades, progress in MOMENTS:
         group, at = moment(new, trades, progress)
         truth = np.array([c["crash"] for c in group])

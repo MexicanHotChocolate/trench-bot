@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from paper.experiments.common import coins, keep
+from paper.experiments.common import PAPER, coins, keep
 from radar.predict import Radar
 from radar.train import Coin, ranking
-
 
 
 def table(radar: Radar, coin: Coin) -> tuple[np.ndarray, np.ndarray]:
@@ -31,7 +30,7 @@ def quality(tables: list[tuple[np.ndarray, np.ndarray]], level: float) -> dict[s
 
 def main() -> None:
     old, new = coins()
-    radar = Radar.load()
+    radar = Radar.load(PAPER)
     single = [Radar(radar.meta, [net]) for net in radar.nets]
     learn = [table(single[c["block"]], c) for c in old if c["born"] and c["crash"]]
     level = float(radar.meta["suspect"])  # chosen so that 3 of 4 marks were right on the older coins

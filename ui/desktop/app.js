@@ -1256,6 +1256,22 @@ function radarStats(s) {
   ].map(([k, v, tip]) => `<div${tip ? ` data-tip="${esc(tip)}"` : ""}><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("");
 }
 
+// the AI that trades: what it knows, and if its paper trades end like it promised
+function pilotLearned(r) {
+  const p = r.pilot;
+  if (!p) return "";
+  if (p.error) return `<div><dt>The AI pilot</dt><dd class="small">Could not be read: ${esc(p.error)}</dd></div>`;
+  const t = p.reality, e = t && t.earned, small = (text) => `<small>${esc(text)}</small>`;
+  return [
+    ["The AI pilot has learned from", `${num(p.coins)} coins${small(p.stumbled ? `the last training stumbled: ${p.stumbled}` : p.last ? (p.last.used ? "the last training made it better" : "the last training didn't beat it") : "the ones it came with")}`],
+    ["What it looks at", p.senses ? esc(p.senses) + small("the training picks that") : "The coin and the radar"],
+    ["New coins for the pilot", !r.learns ? "Learning is off" : !isNum(p.waiting) ? "Counting" : `<span class="radar-wait">${num(p.waiting)} of ${num(p.needed)}${bar(p.waiting / p.needed, p.waiting >= p.needed ? "pos" : "")}</span>`],
+    ["Its paper trades", t && t.trades ? `<span class="${tone(t.average)}">${esc(pct(t.average))}</span> on average${small(`${num(t.trades)} trades${t.pickier > 0 ? ", worse than promised, so it's pickier now" : ""}`)}` : "None yet"],
+    ["Bigger bets", !e || e.coins < e.needed ? `Not yet${small(`${num(e ? e.coins : 0)} of ${num(e ? e.needed : 20)} coins on paper`)}`
+      : `${e.may_bet ? "Earned" : "Not earned"}${small(`the last ${num(e.coins)} coins made ${pct(e.average)}${e.may_bet ? ", but it needs a proven profit too" : ""}`)}`],
+  ].map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${b}</dd></div>`).join("");
+}
+
 function radarLearned(r) {
   const k = r.learned;
   if (k.error) return `<div><dt>What it has learned</dt><dd class="small">Could not be read: ${esc(k.error)}</dd></div>`;
@@ -1281,6 +1297,7 @@ function renderRadar() {
   put($("#radar-note"), note ? `<p class="warn-note">${esc(note)}</p>` : "");
   put($("#radar-stats"), live ? radarStats(s) : "");
   put($("#radar-learned"), radarLearned(r));
+  put($("#pilot-learned"), pilotLearned(r));
   const graduates = (live && s.graduates) || [];
   $(".radar-tabs").hidden = !live || !(s.coins.length || graduates.length);
   if (!live) {
@@ -1310,9 +1327,9 @@ function renderRadar() {
       : emptyNote("Listening", "No new coin yet. pump.fun launches one every few seconds."));
 }
 
-/* ---- after graduation: in the recordings a quarter of the pools was emptied, mostly in the shaded minutes */
+/* ---- after graduation: 48 of 136 pools were emptied, 40 of them in the shaded minutes (paper/results.md) */
 const CLOCK_MIN = 20;
-const DANGER_MIN = [4.5, 8];
+const DANGER_MIN = [4, 13];
 
 function graduateClock(c) {
   const at = (min) => `${Math.min(100, (100 * min) / CLOCK_MIN).toFixed(1)}%`;
@@ -1323,7 +1340,7 @@ function graduateClock(c) {
 
 function graduatesTable(coins) {
   if (!coins.length) return emptyNote("No new graduates", "Coins that fill their curve show up here for 20 minutes.");
-  return `<p class="grad-note">In my recordings a quarter of the graduates was emptied, mostly in the shaded minutes.</p>${table("graduates", [
+  return `<p class="grad-note">48 of 136 graduates I checked were emptied, most of them in the shaded minutes. Before that pump.fun itself buys the coin.</p>${table("graduates", [
     { key: "symbol", label: "Coin", cls: "primary", render: (c) => `${esc(c.symbol || "Unnamed")}${c.name ? `<span class="sub">${esc(c.name)}</span>` : ""}` },
     { key: "age_s", label: "Since graduation", render: graduateClock },
     { key: "sol", label: "SOL in the pool", num: true, render: (c) => num(c.sol) },
@@ -1722,7 +1739,8 @@ async function tradeDetail(id) {
     `<p>${esc(t.entry_reason || (s && s.reason) || "No reason was recorded for this entry.")}</p>`,
     isNum(t.entry_progress) ? `<p class="faint">Bought at ${pct(t.entry_progress, { signed: false })} of the bonding curve${s && isNum(s.p_rug) ? ` · estimated rug risk ${pct(s.p_rug * 100, { signed: false, digits: 0 })}` : ""}${s && isNum(s.score) ? ` · signal score ${num(s.score, 2)}` : ""}</p>` : "",
     h && isNum(h.sellers_pct) ? `<p class="faint">${pct(h.sellers_pct, { signed: false, digits: 0 })} of its ${num(h.traders)} wallets had sold before the bot bought.</p>` : "",
-    h && isNum(h.radar_pct) ? `<p class="faint">The crash radar saw a ${pct(h.radar_pct, { signed: false, digits: 0 })} chance that one person crashes this coin${isNum(h.radar_top_pct) && h.radar_top_pct >= h.radar_pct + 5 ? ` (${pct(h.radar_top_pct, { signed: false, digits: 0 })} at its highest)` : ""}. It only informs, it doesn't stop trades.</p>` : "",
+    h && isNum(h.radar_pct) ? `<p class="faint">The crash radar saw a ${pct(h.radar_pct, { signed: false, digits: 0 })} chance that one person crashes this coin${isNum(h.radar_top_pct) && h.radar_top_pct >= h.radar_pct + 5 ? ` (${pct(h.radar_top_pct, { signed: false, digits: 0 })} at its highest)` : ""}. Its warning alone doesn't stop a trade.</p>` : "",
+    h && isNum(h.edge) ? `<p class="faint">${h.edge > 0 ? "The AI pilot wanted this coin at that moment." : "The AI pilot would not have bought it at that moment."}</p>` : "",
     h && isNum(h.wallets) ? `<p class="faint">${h.wallets ? `${num(h.wallets)} big ${h.wallets === 1 ? "wallet" : "wallets"} (1% or more) held ${pct(h.group_pct, { signed: false })} of the supply${isNum(h.group_drop_pct) ? ` · all selling at once would have dropped the price ${pct(h.group_drop_pct, { signed: false, digits: 0 })}` : ""}` : "No wallet held 1% of the supply or more"}</p>` : "",
   ].join("");
   const sold = t.closed

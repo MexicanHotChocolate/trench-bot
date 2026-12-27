@@ -104,6 +104,7 @@ STRATEGY_NAMES = {
     "cex_momentum": "CEX momentum",
     "social_scout": "Social scout",
     "launch_ride": "Launch ride",
+    "pilot": "AI pilot",
 }
 EXIT_REASONS = {
     "pre_graduation_tp": "Took profit before graduation",
@@ -215,6 +216,8 @@ class DesktopApi:
         self._bus_key: tuple[int, float] | None = None
         self._radar_files: list[Any] = []  # the crash radar's files when they were last read...
         self._radar_facts: dict[str, Any] = {}  # ...and what they said
+        self._pilot_files: list[Any] = []  # the same for the AI pilot
+        self._pilot_facts: dict[str, Any] = {}
 
     # ------------------------------------------------------------------ plumbing
 
@@ -624,7 +627,7 @@ class DesktopApi:
             return {"error": "unknown bot"}
         r = rows[0]
         params = orjson.loads(r["params_json"])
-        space = specs(r["strategy_type"]) if r["strategy_type"] in ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "launch_ride") else {}
+        space = specs(r["strategy_type"]) if r["strategy_type"] in ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "launch_ride", "pilot") else {}
         rules = "\n".join(f"- {k} = {v}" + (f" [{space[k].low}..{space[k].high}]" if k in space and space[k].kind != "bool" else "") for k, v in params.items())
         lessons = [x["title"] for x in self._q("SELECT title FROM decisions WHERE kind = 'lesson' AND bot_id = ? ORDER BY ts_ms DESC LIMIT 10", (bot_id,))]
         trades = self._trade_rows("WHERE p.bot_id = ?", (bot_id,), 20)
@@ -790,7 +793,7 @@ class DesktopApi:
         results = {r["bot_id"]: r for r in self._q(
             "SELECT bot_id, COUNT(*) AS n, SUM(net_realized_pnl_lamports > 0) AS won, SUM(net_realized_pnl_lamports) AS net FROM positions_ledger "
             "WHERE closed_ts_ms >= ? AND status != 'REVERTED_ENTRY' GROUP BY bot_id", (round_since,))}
-        styles = {"final_stretch": "Late snipers (Final stretch)", "wallet_convergence": "Wallet copiers", "social_scout": "Social snipers", "launch_ride": "Launch riders"}
+        styles = {"final_stretch": "Late snipers (Final stretch)", "wallet_convergence": "Wallet copiers", "social_scout": "Social snipers", "launch_ride": "Launch riders", "pilot": "AI pilots"}
         snipers: dict[str, list[dict[str, Any]]] = {}
         for b in bots:
             params = orjson.loads(b["params_json"])
@@ -912,7 +915,7 @@ class DesktopApi:
             bots.append({"bot_id": bot_id, "strategy": STRATEGY_NAMES.get(strategy, strategy), "size_sol": _sol(x.get("size")),
                          "balance_sol": _sol(x.get("balance")), "free_sol": _sol(x.get("free")), "committed_sol": _sol(x.get("committed")),
                          "training": bool(x.get("training") or led.get("training")), "resets": int(led.get("resets", 0) or 0),
-                         "trainings": int(led.get("trainings", led.get("resets", 0)) or 0), "built": strategy in (STRATEGY_NAMES["final_stretch"], STRATEGY_NAMES["wallet_convergence"], STRATEGY_NAMES["social_scout"], STRATEGY_NAMES["launch_ride"]),
+                         "trainings": int(led.get("trainings", led.get("resets", 0)) or 0), "built": strategy in (STRATEGY_NAMES["final_stretch"], STRATEGY_NAMES["wallet_convergence"], STRATEGY_NAMES["social_scout"], STRATEGY_NAMES["launch_ride"], STRATEGY_NAMES["pilot"]),
                          "last_reset_ms": led.get("since_ms") or None, "known": bool(x),
                          "benched": ((led.get("benched") or {}).get("reason") or "") if (led.get("benched") or x.get("benched")) else ""})
         try:
@@ -1299,6 +1302,9 @@ class DesktopApi:
             if strategy == "launch_ride":
                 who = f" and the same amount paid in {p['min_operator_rides']:.0f}+ earlier launches" if p.get("min_operator_rides") else ""
                 return f"Rides launches whose creator buys {p['min_creator_buy_sol']:.0f}+ SOL at once{who}: in within {p['max_launch_age_s']:.0f} s, out {p['hold_s']:.0f} s later"
+            if strategy == "pilot":
+                extra = f" by {p['extra_edge']:g} more than needed" if p.get("extra_edge") else ""
+                return f"The AI decides: buys when it says that buying right now pays{extra}, sells {p['hold_s']:.0f} s later"
             if strategy == "second_leg":
                 return f"Buys {p['pullback_min_pct']:.0f}–{p['pullback_max_pct']:.0f}% pullbacks after graduation; stop {p['stop_loss_pct']:.0f}%"
             if strategy == "cex_momentum":
@@ -1318,6 +1324,8 @@ class DesktopApi:
             return "trading", "Trading on paper · buys coins posted on Telegram / DEX Screener when the chart agrees"
         if strategy == "launch_ride":
             return "trading", "Trading on paper · rides launches with a big creator buy for half a minute"
+        if strategy == "pilot":
+            return "trading", "Trading on paper · the AI picks the moment, and learns from every coin the bot hears"
         if strategy == "second_leg":
             return "blocked", "Needs PumpSwap trading (not built yet)"
         return "blocked", "Needs the Alpaca service (not built yet)"
@@ -1684,14 +1692,29 @@ class DesktopApi:
         files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN_WEIGHTS, HOME / HISTORY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
         if files != self._radar_files:
             model, rounds = Radar.newest(HOME), history(HOME)
-            meta = model.meta
-            self._radar_facts = {"own": model.own, "coins": meta["coins"], "crashes": meta["crashes"], "alarm": round(100 * meta["alarm"], 1),
+            meta, most = model.meta, (model.second or model).meta  # the second radar has also learned everything the first one knows
+            self._radar_facts = {"own": model.own, "coins": most["coins"], "crashes": most["crashes"], "alarm": round(100 * meta["alarm"], 1),
                                  "promise": round(100 * meta.get("promise", 0), 1), "promised_on": meta.get("promised_on"), "waiting": self._radar_facts.get("waiting"), "needed": MIN_NEW,
                                  "rounds": len(rounds), "won": sum(bool(r.get("used")) for r in rounds), "last": rounds[-6:][::-1]}
             self._radar_files = files
             # Two weeks of collected coins take half a minute to count, so the page does not wait for it
             threading.Thread(target=lambda facts=self._radar_facts: facts.update(waiting=new_crashes(HOME)), daemon=True).start()
         return self._radar_facts
+
+    def _pilot_learned(self) -> dict[str, Any]:
+        """The same for the AI pilot, and how its paper trades end compared with what it promised."""
+        from pilot import grow
+        from pilot.model import OWN, REALITY, Pilot
+        from radar.watch import HOME
+
+        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN, HOME / grow.HISTORY, HOME / REALITY, HOME / grow.TROUBLE)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
+        if files != self._pilot_files:
+            pilot, rounds = Pilot.newest(HOME), grow.history(HOME)
+            self._pilot_facts = {"coins": pilot.meta["coins"], "senses": pilot.meta.get("senses", ""), "own": files[0] > 0, "rounds": len(rounds), "last": rounds[-1] if rounds else None, "stumbled": grow.stumbled(HOME), "needed": grow.MIN_NEW, "waiting": self._pilot_facts.get("waiting"),
+                                 "reality": orjson.loads((HOME / REALITY).read_bytes()) if files[2] else None}
+            self._pilot_files = files
+            threading.Thread(target=lambda facts=self._pilot_facts: facts.update(waiting=grow.new_coins(HOME)), daemon=True).start()
+        return self._pilot_facts
 
     @_safe
     def radar(self) -> dict[str, Any]:
@@ -1706,7 +1729,11 @@ class DesktopApi:
             learned = self._radar_learned()
         except Exception as exc:  # a file is damaged or just being replaced: the live part still works
             learned = {"error": str(exc)}
-        return {"running": runtime is not None, "up_s": round(time.time() - float(runtime["started"])) if runtime else 0, "screen": screen, "old": screen.get("age_s", 0) > RADAR_OLD_S,
+        try:
+            pilot = self._pilot_learned()
+        except Exception as exc:
+            pilot = {"error": str(exc)}
+        return {"pilot": pilot, "running": runtime is not None, "up_s": round(time.time() - float(runtime["started"])) if runtime else 0, "screen": screen, "old": screen.get("age_s", 0) > RADAR_OLD_S,
                 "learned": learned, "learns": settings["radar_learns"], "whole_market": settings["whole_market"], "behind_s": market.get("behind_s"),
                 "slow": bool(market.get("slow")), "resting": bool(market.get("market_rests")), "connected": market.get("public_logs_connected")}
 

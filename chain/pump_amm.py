@@ -40,6 +40,11 @@ def canonical_pool(mint: Pubkey) -> Pubkey:
                                        PUMP_AMM_PROGRAM_ID)[0]
 
 
+def pool_shares(pool: Pubkey) -> Pubkey:
+    """The token for shares of a pool. Traders never touch it, so its oldest transaction is the one that opened the pool."""
+    return Pubkey.find_program_address([b"pool_lp_mint", bytes(pool)], PUMP_AMM_PROGRAM_ID)[0]
+
+
 def coin_creator_vault_authority(coin_creator: Pubkey) -> Pubkey:
     return Pubkey.find_program_address([b"creator_vault", bytes(coin_creator)], PUMP_AMM_PROGRAM_ID)[0]
 

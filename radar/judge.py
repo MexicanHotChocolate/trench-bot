@@ -1,7 +1,8 @@
 """How good is the crash radar on coins it never saw?  python -m radar.judge
 
-The weights and how the halves are mixed were fixed with the coins born before 09:20 on 2026-12-23. These are the ones after that. Only the alarm level
-comes from the newer coins themselves (from the ones that did not crash), so the last column is no test of the promise. That is paper/experiments/promise.py.
+It learned from the older part of two days, and these are the newer parts. "december" and "two days" are the two radars alone, "radar" is the higher warning
+of both. The alarm level comes from the normal coins in the first table, so there the last column is no test of the promise (that is
+paper/experiments/promise.py). In the second table it is one, for a completely different day.
 """
 
 from __future__ import annotations
@@ -11,7 +12,17 @@ from typing import Any
 import numpy as np
 
 from radar.predict import Radar
-from radar.train import FACTS, MOMENTS, SPLIT, examples, load, ranking
+from radar.train import (
+    FACTS,
+    MOMENTS,
+    OCTOBER_SPLIT,
+    Coin,
+    examples,
+    never_seen,
+    ranking,
+    scores,
+    to_learn,
+)
 
 
 def spread(crashed: np.ndarray, score: np.ndarray, rounds: int = 300) -> float:
@@ -24,30 +35,46 @@ def spread(crashed: np.ndarray, score: np.ndarray, rounds: int = 300) -> float:
     return float(np.std(out))
 
 
-def report(coins: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    named = [c for c in (coins or load()) if c["born"]]
-    old, new, radar = [c for c in named if c["start"] < SPLIT], [c for c in named if c["start"] >= SPLIT], Radar.load()
+def alone(radar: Radar, coins: list[Coin], at: list[int], x: np.ndarray) -> np.ndarray:
+    """What one of the two radars says, without the other one."""
+    m = radar.meta
+    return radar.together(scores(radar.nets, coins, at), np.clip((x - m["mean"]) / m["size"], -3, 3) @ np.array(m["linear"][:-1]) + m["linear"][-1])
+
+
+def forest_of(old: list[Coin]) -> Any:
+    """Something simpler to compare with. None without scikit-learn."""
     try:
         from sklearn.ensemble import RandomForestClassifier
-        past = examples(old)  # it learns from all moments together, like the radar's formula
-        forest = RandomForestClassifier(400, min_samples_leaf=4, max_features=0.4, random_state=0, n_jobs=4).fit(np.concatenate([p[2] for p in past]), np.concatenate([p[3] for p in past]))
     except ImportError:
-        forest = None
-    print(f"\n{len(new)} newer coins, {sum(c['crash'] for c in new)} of them crash. Score: 0.5 = guessing, 1 = perfect\n")
-    print(f"{'':22}{'coins':>6}{'crash':>6}   {'radar':<14}{'its nets':<10}{'its totals':<12}{'forest':<9}{'creator SOL':<13}alarm: caught / false")
+        return None
+    past = examples(old)  # it learns from all moments together, like the radar's formula
+    return RandomForestClassifier(400, min_samples_leaf=4, max_features=0.4, random_state=0, n_jobs=4).fit(np.concatenate([p[2] for p in past]), np.concatenate([p[3] for p in past]))
+
+
+def report(name: str, new: list[Coin], radar: Radar, forest: Any = None) -> list[dict[str, Any]]:
+    """``new``: coins the radar and the forest didn't learn from."""
+    print(f"\n{name}: {len(new)} coins, {sum(c['crash'] for c in new)} of them crash. Score: 0.5 = guessing, 1 = perfect\n")
+    print(f"{'':22}{'coins':>6}{'crash':>6}   {'radar':<14}{'december':<10}{'two days':<10}{'forest':<9}{'creator SOL':<13}alarm: caught / false")
     rows = []
-    for (name, *_), (group, at, x, truth) in zip(MOMENTS, examples(new), strict=True):
-        both = np.array([radar.halves(c["raw"][:n]) for c, n in zip(group, at, strict=True)])
-        score = radar.together(both[:, 0], both[:, 1])
+    for (moment, *_), (group, at, x, truth) in zip(MOMENTS, examples(new), strict=True):
+        said = np.array([alone(radar, group, at, x), *([alone(radar.second, group, at, x)] if radar.second else [])])
+        score = said.max(0)
         trees = float("nan") if forest is None else ranking(truth, forest.predict_proba(x)[:, 1])
         alarm = score > radar.alarm
-        row = {"moment": name, "coins": len(group), "crash": int(truth.sum()), "radar": ranking(truth, score), "spread": spread(truth, score), "nets": ranking(truth, both[:, 0]),
-               "totals": ranking(truth, both[:, 1]), "forest": trees, "creator": ranking(truth, x[:, FACTS.index("creator bought")]), "caught": float(alarm[truth].mean()), "false": float(alarm[~truth].mean())}
+        row = {"moment": moment, "coins": len(group), "crash": int(truth.sum()), "radar": ranking(truth, score), "spread": spread(truth, score), "december": ranking(truth, said[0]),
+               "two_days": ranking(truth, said[-1]), "forest": trees, "creator": ranking(truth, x[:, FACTS.index("creator bought")]), "caught": float(alarm[truth].mean()), "false": float(alarm[~truth].mean())}
         rows.append(row)
-        print(f"{name:22}{row['coins']:>6}{row['crash']:>6}   {row['radar']:.3f} ±{row['spread']:.3f}  {row['nets']:<10.3f}{row['totals']:<12.3f}{row['forest']:<9.3f}{row['creator']:<13.3f}"
+        print(f"{moment:22}{row['coins']:>6}{row['crash']:>6}   {row['radar']:.3f} ±{row['spread']:.3f}  {row['december']:<10.3f}{row['two_days']:<10.3f}{row['forest']:<9.3f}{row['creator']:<13.3f}"
               f"{row['caught']:.0%} / {row['false']:.0%}")
     return rows
 
 
+def main() -> None:
+    radar = Radar.load()
+    forest = forest_of([c for c in to_learn() if c["born"] and c["start"] > OCTOBER_SPLIT])
+    for name, coins in never_seen().items():
+        report(name, coins, radar, forest)
+
+
 if __name__ == "__main__":
-    report()
+    main()

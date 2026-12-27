@@ -6,19 +6,22 @@ import json
 
 import numpy as np
 
-from paper.experiments.common import RESULTS, coins, keep, rivals
-from radar.judge import report
+from paper.experiments.common import PAPER, RESULTS, coins, keep, rivals
+from radar.judge import forest_of, report
 from radar.predict import Radar
 from radar.train import MOMENTS, moment, ranking
 
 
 def main() -> None:
-    radar, (old, new), rows = Radar.load(), coins(), report()
+    radar, (old, new) = Radar.load(PAPER), coins()
+    rows = report("newer coins", new, radar, forest_of([c for c in old if c["born"]]))
     others = rivals(old)
     known = json.loads((RESULTS / "wallet_list.json").read_text(encoding="utf-8"))["rows"]  # the bot's list of wallets, from dataset.py
     for row, (_, trades, progress) in zip(rows, MOMENTS, strict=True):
         group, at = moment(new, trades, progress)
         truth = np.array([c["crash"] for c in group])
+        halves = np.array([radar.halves(c["raw"][:n]) for c, n in zip(group, at, strict=True)])
+        row["nets"], row["totals"] = ranking(truth, halves[:, 0]), ranking(truth, halves[:, 1])
         for name, judge in others.items():
             row[name] = ranking(truth, np.array([judge(c, n) for c, n in zip(group, at, strict=True)]))
         purchase = np.array([others["creator"](c, n) for c, n in zip(group, at, strict=True)])

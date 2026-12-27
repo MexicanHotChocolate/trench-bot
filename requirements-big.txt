@@ -1,0 +1,4 @@
+# Only for the big pretrained model (big/README.md). The bot doesn't need any of this. PyTorch comes first and extra, because it depends on your graphics card.
+transformers==5.27.1
+peft==0.22.0
+safetensors==0.8.0

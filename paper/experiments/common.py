@@ -12,6 +12,7 @@ import numpy as np
 from radar.events import SLOT_S  # noqa: F401 (the experiments get it from here)
 from radar.train import BLOCKS, SPLIT, Coin, examples, facts, load
 
+PAPER = Path(__file__).resolve().parents[1] / "frozen.npz"  # the radar the paper is about. The one in radar/ has learned more since then
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
 

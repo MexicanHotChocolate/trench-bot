@@ -47,7 +47,10 @@ from ipc.shm_counters import CREDIT_COLUMNS
 from ipc.status_file import write_status
 from math_engine.bonding_curve import spot_price_lamports_per_token
 from math_engine.worker import RUG_MODEL_PATH
-from radar.grow import MIN_NEW, history, new_crashes
+from pilot import grow as pilot_grow
+from pilot import reality as pilot_reality
+from pilot.model import Pilot
+from radar.grow import MIN_NEW, history, new_crashes, trouble
 from radar.watch import HOME as RADAR_HOME
 from rpc.helius_client import SolanaRpc
 from strategies.params import clamp_params, initial_population
@@ -153,9 +156,10 @@ class TrainerService:
         await self._strategy_b_trial()
         await self._real_crowd_trial()
         await self._launch_riders()
+        await self._pilots()
         await self._note_recovery()
         await asyncio.gather(self._ingest_loop(), self._metrics_loop(), self._nightly_loop(), self._harvest_loop(), self._librarian_loop(), self._overview_loop(), self._label_loop(), self._status_loop(),
-                             self._learning_loop(), self._radar_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
+                             self._learning_loop(), self._radar_loop(), self._pilot_loop(), self.training.run(), self._social_loop(), self._market_loop(), self.arena.run())
 
     # ------------------------------------------------------------------ learning from our own trades
 
@@ -1471,6 +1475,71 @@ class TrainerService:
                     await self._kv_set("last_evolution_day", today)
                     await self.conn.commit()
 
+    @staticmethod
+    def _pilot_rules() -> list[dict[str, Any]]:
+        """Four bots that do what the AI says: like it was trained, two that only take the best coins (the training says where the best 6% and 3% begin), and
+        one that stays longer."""
+        try:
+            pickier = {k: float(v["extra"]) for k, v in Pilot.load().meta["pickier"].items()}
+        except (OSError, KeyError, ValueError, TypeError):
+            pickier = {}
+        best = max(1.0, pickier.get("3%", 2.0))
+        return [{}, {"extra_edge": round(max(pickier.get("6%", 0.0), best / 2), 2)}, {"extra_edge": best}, {"hold_s": 45}]
+
+    async def _pilots(self) -> None:
+        """The copiers and scouts that traded least get a new job: they trade what the AI says (strategies/pilot.py)."""
+        if await self._kv_get("pilots_v1"):
+            return
+        from strategies.params import default_params
+        from trainer.paper_ledger import reset_bot_portion
+
+        async with self.conn.execute(
+            "SELECT g.bot_id, g.strategy_type, g.params_json FROM bot_genomes g WHERE g.is_alive = 1 AND g.strategy_type IN ('wallet_convergence', 'social_scout', 'second_leg', 'cex_momentum') "
+            "ORDER BY (SELECT COUNT(*) FROM positions_ledger p WHERE p.bot_id = g.bot_id), g.bot_id DESC LIMIT ?", (len(wanted := self._pilot_rules()),)
+        ) as cur:
+            rows = await cur.fetchall()
+        changed, now = [], int(time.time())
+        for (bot_id, strategy, params_json), rules in zip(rows, wanted, strict=False):
+            new = clamp_params("pilot", {**default_params("pilot"), **rules})
+            await self.conn.execute("UPDATE bot_genomes SET strategy_type = 'pilot', params_json = ?, updated_ts = ?, frozen_at_ts = NULL WHERE bot_id = ?", (orjson.dumps(new).decode(), now, bot_id))
+            await self.conn.execute(
+                "INSERT INTO rule_changes (ts_ms, bot_id, source, session_id, old_json, new_json, evidence_json) VALUES (?,?,?,?,?,?,?)",
+                (now * 1000, bot_id, "trial:pilot", None, params_json, orjson.dumps(new).decode(), orjson.dumps({"verdict": f"was {strategy} and hardly ever traded; now the AI decides for it"}).decode()))
+            reset_bot_portion(bot_id, "AI pilot: fresh portion")
+            changed.append(bot_id)
+        await self._kv_set("pilots_v1", str(now))
+        if changed:
+            await self._note("trainer", f"{', '.join(changed)} became AI pilots: the crash radar's network and the pilot (pilot/) look at every coin twice a second, and they buy when it says that buying pays. "
+                             "They bet small until that is proven.", {"bots": changed})
+        await self.conn.commit()
+        self._announce_genomes("AI pilots created")
+
+    async def _note(self, source: str, title: str, body: dict[str, Any]) -> None:
+        await self.conn.execute("INSERT INTO decisions (ts_ms, source, kind, mint, bot_id, title, body_json) VALUES (?,?,?,?,?,?,?)", (int(time.time() * 1000), source, "action", None, None, title, orjson.dumps(body).decode()))
+        await self.conn.commit()
+
+    async def _pilot_loop(self) -> None:
+        """The AI pilot compares its promises with its paper trades, and learns again from all coins that were heard, in its own slow process."""
+        while True:
+            await asyncio.sleep(1500)
+            try:
+                self.status["pilot"] = {**self.status.get("pilot", {}), "reality": await asyncio.to_thread(pilot_reality.update, Path(self.settings.db_path), RADAR_HOME)}
+                if self.arena.active or not quick.load()["radar_learns"] or await asyncio.to_thread(pilot_grow.new_coins, RADAR_HOME) < pilot_grow.MIN_NEW:
+                    continue
+                before = pilot_grow.history(RADAR_HOME)[-1:]
+                job = await asyncio.create_subprocess_exec(sys.executable, "-m", "pilot.grow", "--parent", str(os.getpid()), cwd=str(PROJECT_ROOT), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                code = await job.wait()
+                rounds = pilot_grow.history(RADAR_HOME)
+                if code or rounds[-1:] == before:
+                    logger.warning("AI pilot: training ended without a result (code %s) %s", code, pilot_grow.stumbled(RADAR_HOME))
+                    continue
+                self.status["pilot"]["round"] = rounds[-1]
+                logger.info("%s", pilot_grow.tell(rounds[-1]))
+                await self._note("trainer", pilot_grow.tell(rounds[-1]), rounds[-1])
+            except Exception:
+                logger.exception("AI pilot: learning failed")
+
     async def _radar_loop(self) -> None:
         """The crash radar trains itself on the coins the bot has watched, in its own slow process, as soon as enough of them crashed."""
         while True:
@@ -1484,7 +1553,7 @@ class TrainerService:
                 code = await job.wait()
                 rounds = history(RADAR_HOME)
                 if code or rounds[-1:] == before:  # (not by counting: the history keeps only the last 500)
-                    logger.warning("Crash radar: training ended without a result (code %s)", code)
+                    logger.warning("Crash radar: training ended without a result (code %s) %s", code, trouble(RADAR_HOME))
                     continue
                 await self._tell_radar(rounds[-1])
             except Exception:

@@ -14,10 +14,12 @@ from typing import Any
 
 import numpy as np
 
+from pilot.memory import NAMES as MEMORY
 from radar.train import FIRST
 from radar.watch import MOST, Watch
 
-PER_TRADE = ("wallet", "sol", "gap", "part", "progress", "app", "star")  # everything else is stored once per coin
+PER_TRADE = ("wallet", "sol", "gap", "part", "progress", "app", "star")  # everything else is stored once per coin...
+PER_ANSWER = ("asked_at", "said_crash", "said_team", "remembered")  # ...or once for every time the pilot asked the radar's nets about it: after how many trades, what they said, and what the bot remembered (pilot/memory.py)
 logger = logging.getLogger("trench.radar")
 PER_FILE = 150  # coins
 FILE_S = 600.0  # a file is written at least this often, so little is lost when the bot stops
@@ -54,7 +56,7 @@ class Collector:
             "star": self._stars(watch.wallets[:end], slots[:end], rows[:, 0] > 0), "wallet": wallet, "sol": (np.where(rows[:, 0] > 0, 1, -1) * np.maximum(rows[:, 1], 1e-9)).astype(np.float32),
             "gap": rows[:, 2].clip(0, 65535).astype(np.uint16), "part": (rows[:, 4] * 1000).round().astype(np.uint16),
             "progress": (rows[:, 5] * 100).round().clip(0, 10000).astype(np.uint16), "app": rows[:, 9].astype(np.uint8), "trades": end, "before": before, "crash": bool(crash_slot), "from_birth": True,
-            "crew": len(set(wallet[before:][rows[before:, 0] < 1].tolist())), "start": int(watch.started)})
+            "crew": len(set(wallet[before:][rows[before:, 0] < 1].tolist())), "start": int(watch.started), **_answers(watch, before)})
         return True
 
     def _stars(self, wallets: list[bytes], slots: np.ndarray, buy: np.ndarray) -> np.ndarray:
@@ -93,9 +95,22 @@ class Collector:
         return path
 
 
+def _answers(watch: Watch, before: int) -> dict[str, Any]:
+    told = [a for a in watch.answers if a[0] <= before]
+    nothing = np.full(len(MEMORY), np.nan)
+    return {"answers": len(told), "asked_at": np.array([a[0] for a in told], np.uint16), "said_crash": np.array([a[1] for a in told], np.float32), "said_team": np.array([a[2] for a in told], np.float32),
+            "remembered": np.array([nothing if a[3] is None else a[3] for a in told], np.float32).reshape(-1, len(MEMORY))}
+
+
+def _no_answers(coins: int = 0) -> dict[str, np.ndarray]:
+    """For coins and files from before the pilot existed."""
+    return {"answers": np.zeros(coins, np.int32), "asked_at": np.zeros(0, np.uint16), "said_crash": np.zeros(0, np.float32), "said_team": np.zeros(0, np.float32), "remembered": np.zeros((0, len(MEMORY)), np.float32)}
+
+
 def pack(coins: list[dict[str, Any]]) -> dict[str, np.ndarray]:
-    kinds = {"trades": np.int32, "before": np.int32, "crash": bool, "from_birth": bool, "crew": np.int16, "start": np.int64}
-    return {**{k: np.concatenate([c[k] for c in coins]) for k in PER_TRADE}, **{k: np.array([c[k] for c in coins], t) for k, t in kinds.items()}}
+    kinds = {"trades": np.int32, "before": np.int32, "crash": bool, "from_birth": bool, "crew": np.int16, "start": np.int64, "answers": np.int32}
+    none = {**_no_answers(), "answers": 0}
+    return {**{k: np.concatenate([c.get(k, none.get(k)) for c in coins]) for k in (*PER_TRADE, *PER_ANSWER)}, **{k: np.array([c.get(k, none.get(k)) for c in coins], t) for k, t in kinds.items()}}
 
 
 def read(paths: list[Path]) -> dict[str, np.ndarray]:
@@ -106,6 +121,8 @@ def read(paths: list[Path]) -> dict[str, np.ndarray]:
             with np.load(path) as z:
                 found.append({k: z[k] for k in z.files})
                 found[-1].setdefault("star", np.zeros(len(found[-1]["wallet"]), np.uint8))  # files from before the known traders were marked
+                if "answers" not in found[-1]:  # ...and from before the pilot existed
+                    found[-1] |= _no_answers(len(found[-1]["trades"]))
         except Exception as exc:  # a file cut off by a power failure raises almost anything
             logger.warning("crash radar: %s cannot be read: %s", path.name, exc)
     return {k: np.concatenate([f[k] for f in found]) for k in found[0]} if found else {}

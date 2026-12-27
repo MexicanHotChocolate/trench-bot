@@ -47,7 +47,7 @@ import orjson
 
 from background import Jobs
 from config import DATA_DIR
-from db.filters import CLOSED_TRADES, LAST_CHANGES
+from db.filters import CLOSED_TRADES, LAST_CHANGES, OPEN_TRADES
 from ipc.bus import MsgKind, publish
 from ipc.status_file import STATUS_DIR, write_status
 from strategies.council import SCORES_PATH as COUNCIL_SCORES
@@ -421,7 +421,7 @@ class TrainingCoordinator:
             return
         if time.time() - self._last_done.get(("big_loss", bot_id), 0.0) < BIG_LOSS_COOLDOWN_S:
             return
-        if strategy == "launch_ride":  # most rides lose, half of those more than this; its rules are not trained on recorded coins anyway
+        if strategy in ("launch_ride", "pilot"):  # most rides lose, half of those more than this; its rules are not trained on recorded coins anyway
             return
         if is_star(bot_id):  # 2026-11-20: Bot_06_g3 makes its money riding graduations and loses ~1 trade in 4 to an instant dump; pausing
             return  # and retraining it after each dump cost it trades (its skipped signals replayed +52%) and risked its proven rules
@@ -838,8 +838,8 @@ class TrainingCoordinator:
         self._reload_engine()
         return msg
 
-    async def _live_trades(self, hours: float) -> dict[str, list[tuple[float, float]]]:
-        """Each bot's training trades with its CURRENT rules (since the last change, compete-match trades excluded), oldest first: (net SOL, ROI %).
+    async def _live_trades(self, hours: float) -> dict[str, list[tuple[float, float, int, int]]]:
+        """Each bot's training trades with its CURRENT rules (since the last change, compete-match trades excluded), oldest first: (net SOL, ROI %, opened, closed).
         A small bet (paper_ledger.py UNPROVEN_SHARE) counts as if it had the normal size, so the tiers mean the same for every bot."""
         normal = self.svc.settings.min_position_sol
         since = int((time.time() - hours * 3600) * 1000)
@@ -847,13 +847,13 @@ class TrainingCoordinator:
             changed = {b: int(t or 0) for b, t in await cur.fetchall()}  # the record judges the CURRENT rules: trades since the last change
         async with self.svc.conn.execute(CLOSED_TRADES, (since,)) as cur:
             rows = await cur.fetchall()
-        out: dict[str, list[tuple[float, float]]] = {}
-        for bot_id, entered, net, spent in rows:
+        out: dict[str, list[tuple[float, float, int, int]]] = {}
+        for bot_id, entered, net, spent, closed in rows:
             if int(entered or 0) < changed.get(bot_id, 0):
                 continue
             bet = int(spent or 0) / 1e9
             roi = int(net or 0) / 1e9 / bet if bet > 0 else 0.0
-            out.setdefault(bot_id, []).append((roi * max(bet, normal), 100.0 * roi))
+            out.setdefault(bot_id, []).append((roi * max(bet, normal), 100.0 * roi, int(entered or 0), int(closed or 0)))
         return out
 
     async def _live_tiers(self) -> dict[str, tuple[str, dict[str, Any]]]:
@@ -862,8 +862,8 @@ class TrainingCoordinator:
 
         out = {}
         for bot_id, record in (await self._live_trades(RECORD_HOURS)).items():
-            trades, net = len(record), sum(n for n, _roi in record)
-            won, lost = sum(n for n, _roi in record if n > 0), -sum(n for n, _roi in record if n <= 0)
+            trades, net = len(record), sum(n for n, *_ in record)
+            won, lost = sum(n for n, *_ in record if n > 0), -sum(n for n, *_ in record if n <= 0)
             pf = (won / lost) if lost > 0 else None
             out[bot_id] = (stake_tier(int(trades), net, pf), {"trades": int(trades), "net_sol": round(net, 4),
                                                               "profit_factor": round(pf, 2) if pf is not None else None, "hours": RECORD_HOURS})
@@ -872,15 +872,21 @@ class TrainingCoordinator:
     async def _stake_review(self, s: Session, bots: dict[str, dict[str, Any]]) -> str:
         """Money follows results: each bot's share of the paper wallet from its live record of training trades over the last
         RECORD_HOURS (star 0.40, normal 0.25, weak 0.15 SOL); a drainer sits out until it is replaced at the next evolution. And only a
-        bot whose record is proof bets the normal size (paper_ledger.py)."""
+        bot whose record is proof bets the normal size (paper_ledger.py). The AI pilots also have to be up in their last trades (pilot/earn.py)."""
+        from pilot.earn import may_bet
         from trainer.paper_ledger import PROOF_HOURS, RECORD_HOURS, TIER_STAKES, proof, set_proof, set_stake
 
         tiers = await self._live_tiers()
         long_record = await self._live_trades(PROOF_HOURS)
+        async with self.svc.conn.execute(OPEN_TRADES) as cur:
+            still_open = await cur.fetchall()
         ledger = read_paper_ledger()
         changes, drained, proved = [], [], []
         for bot_id in bots:
-            result = proof([roi for _net, roi in long_record.get(bot_id, ())])
+            own = [(roi, (opened, closed)) for _net, roi, opened, closed in long_record.get(bot_id, ())] + [(0.0, (int(opened or 0), math.inf)) for b, opened in still_open if b == bot_id]
+            result = proof([roi for roi, _ in own], [when for _, when in own])
+            if result["proven"] and bots[bot_id].get("strategy") == "pilot":
+                result["proven"] = may_bet([roi for roi, (_, closed) in own if closed < math.inf])
             set_proof(bot_id, result)
             if result["proven"] != bool((ledger["bots"].get(bot_id) or {}).get("proven")):
                 proved.append(f"{bot_id} {'proved itself and bets the normal size' if result['proven'] else 'bets small again'}")

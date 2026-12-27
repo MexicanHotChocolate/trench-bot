@@ -579,10 +579,10 @@ def main() -> int:
                 crowd_conn.executemany("INSERT INTO trades (mint, slot, ts, user_address, is_buy, sol_amount, token_amount, v_sol, v_tok, real_sol, real_tok) "
                                        "VALUES (?,?,?,?,1,1,1,?,?,?,?)", [(mint, k, 1_800_000_000 + k, f"w{k}", 30_000_000_000 + k * 10**9, 32_190_000 * 10**18 // (30_000_000_000 + k * 10**9),
                                                                            k * 10**9, 32_190_000 * 10**18 // (30_000_000_000 + k * 10**9) - 279_900_000 * 10**6) for k in range(1, 80)])
-            crowd_conn.execute("INSERT INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES ('SEEN', 0, 30, 0, 0, 200, 100)")
+            crowd_conn.execute("INSERT INTO grad_samples (mint, grad_ts, t_rel, ts, slot, base_reserve, quote_reserve) VALUES ('SEEN', 0, 30, 0, 0, 206900000000000, 67400000000)")
             crowd_conn.commit()
         from_db = _crowd_tool.from_birth(crowd_db)
-    check("crowd report: it reads the bot's own recordings, with the price each pool paid", [t.mint for t in from_db] == ["SEEN"] and from_db[0].pool == ((30.0, 0.5),)
+    check("crowd report: it reads the bot's own recordings, with the price each pool paid", [t.mint for t in from_db] == ["SEEN"] and from_db[0].pool[0][0] == 30.0 and abs(from_db[0].pool[0][1] / (85e9 / 206.9e12) - 1) < 1e-9
           and from_db[0].rows[-1, sellers_col] == 0.0)
 
     section("when bots train")
@@ -708,7 +708,7 @@ def main() -> int:
 
     live_trades = _aio_train.run(_records())
     check("prove it first: a bot's record starts at its last rule change, failed orders do not count, and a small bet counts like a normal one",
-          set(live_trades) == {"Bot_01"} and [(round(n, 4), round(r, 1)) for n, r in live_trades["Bot_01"]] == [(-0.01, -10.0), (0.016, 20.0)])
+          set(live_trades) == {"Bot_01"} and [(round(n, 4), round(r, 1), closed - opened) for n, r, opened, closed in live_trades["Bot_01"]] == [(-0.01, -10.0, 60_000), (0.016, 20.0, 60_000)])
     from trainer import paper_ledger as _proofs
 
     lucky, solid = [900.0] + [-8.0] * 40, [40.0, 40.0, -30.0] * 40
@@ -1105,10 +1105,18 @@ def main() -> int:
     check("launch ride: both riders may take the same launch, so each one's record is complete; other twins still take turns",
           sorted(_buy_with({"max_holder_pct": 100}, dust, late, strategy="launch_ride", names=pair_of)[0]) == list(pair_of)
           and len(_buy_with({"max_holder_pct": 100}, dust, late, names=pair_of)[0]) == 1)
+    four = ("Bot_01", "Bot_02", "Bot_03", "Bot_04")
+    check("pilot bots: as long as they bet small, each gets its own full record; once proven, the limit of bots per coin counts for them too",
+          sorted(_buy_with({"max_holder_pct": 100}, dust, late, strategy="pilot", names=four)[0]) == list(four) and len(_buy_with({"max_holder_pct": 100}, dust, late, strategy="pilot", names=four, proven=True)[0]) == 2
+          and len(_buy_with({"max_holder_pct": 100, "prove_first": False}, dust, late, strategy="pilot", names=four)[0]) == 2)
+    recorded = _Engine._who_holds(_NS(crowds={"m": {"born": True, "sellers_pct": 30.0, "edge": -7.0, "promise": -7.9}}), "m", None, {"edge": 0.4, "promise": 1.1})
+    unasked = _Engine._who_holds(_NS(crowds={"m": {"born": True, "sellers_pct": 30.0, "edge": 2.0}}), "m", None, {})
+    check("pilot: a trade remembers what was promised when it was decided, not what the pilot thought a second later", (recorded["edge"], recorded["promise"]) == (0.4, 1.1) and "edge" not in unasked and unasked["sellers_pct"] == 30.0)
     check("launch ride: the rug guard, which refuses coins with a big holder, does not stop a ride",
           _buy_with({}, [{"address": "W", "amount": str(400 * 10**12)}], late, strategy="launch_ride")[0] == ["Bot_01"])
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
     from streams.crowd import CrewHistory as _CrewHistory
+    from pilot.memory import Memory as _Memory
     from streams.crowd import Crews as _Crews
     from streams.crowd import Crowd as _Crowd
     from streams.crowd import unpack as _unpack
@@ -1284,7 +1292,7 @@ def main() -> int:
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc.jobs = _NS(start=lambda job: job.close())
-        svc.collector = _NS(over=lambda watch, crash_slot=0: False)
+        svc.collector, svc.memory = _NS(over=lambda watch, crash_slot=0: False), _Memory()
         svc._event = lambda kind, body: events.append((kind, body))
 
         async def _live() -> None:
@@ -1342,6 +1350,7 @@ def main() -> int:
 
         news, jobs = [], []
         svc = object.__new__(_Market)
+        svc.memory = _Memory()
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         svc.forgotten, svc.discovered = {}, 0
         svc.crews, svc._dump_times, svc._watching_since, svc.operators, svc.lag = _Crews(), __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
@@ -1402,6 +1411,7 @@ def main() -> int:
         """A coin that died two hours ago, one that died just now, a dead one a bot still holds and a living one: who is remembered, and whether the
         forgotten one comes back as a new coin when somebody trades it again, as one the bot has never heard of does."""
         svc, now = object.__new__(_Market), __import__("time").time()
+        svc.memory = _Memory()
         svc.cfg, svc.forgotten, svc.discovered, svc._watching_since = _uni.UniverseConfig(), {}, 0, now - 600
         names = {n: Pubkey.new_unique() for n in ("old", "fresh", "held", "alive")}
         svc.records = {k: _uni.TokenRecord(mint=k, curve=k, created_ts=now - 9000, tier=_uni.Tier.COLD if n == "alive" else _uni.Tier.DEAD,
@@ -1485,6 +1495,7 @@ def main() -> int:
         from trainer.tournament import TrainerService
 
         svc, said = object.__new__(_Market), []
+        svc.memory = _Memory()
         svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
         svc._dump_times, svc._watching_since, svc.operators, svc.lag = __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
@@ -1504,6 +1515,7 @@ def main() -> int:
         finally:
             await conn.close()
         fresh = object.__new__(_Market)
+        fresh.memory = _Memory()
         fresh.settings, fresh.cfg, fresh.crews, fresh.records, fresh.creator_launches = _NS(db_path=path), _uni.UniverseConfig(), _Crews(), {}, _defaultdict(list)
         fresh._dump_times, fresh.operators = __import__("collections").deque(), _Operators()
         fresh.restore_registry()
@@ -1536,6 +1548,7 @@ def main() -> int:
                 return txs[signature]
 
         svc = object.__new__(_Market)
+        svc.memory = _Memory()
         svc.rpc, svc.crews, svc.bus = _Chain(), _Crews(), _NS(ticks=_NS(publish=sent.append))
         rec = _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), first_sig="sig0")
         rec.crowd.created(bytes(creator), 20 * 10**12)
@@ -1656,6 +1669,7 @@ def main() -> int:
     async def _mind(whole: bool, resting: bool) -> list[str]:
         """What the two connections listen to, for this switch and this state of the line, starting with the market on and one coin that matters."""
         svc = object.__new__(_Market)
+        svc.memory = _Memory()
         svc.lag, svc.public_logs = _FeedLag(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         await svc.public_logs.watch_market()
         await svc.public_logs.watch_coin(coin, coin)
@@ -2373,8 +2387,9 @@ def main() -> int:
         check("crash radar: a finished coin becomes one example, the crash itself left out of what the model gets to see, and a damaged file is skipped",
               not refused and taken and not twice and written is not None and kept["crash"] and len(kept["raw"]) == first_of_crash and np.allclose(kept["raw"], from_file[:first_of_crash], atol=0.01)
               and not any(rhome.glob("*.part")))
-        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "star", "trades", "before", "crash", "from_birth", "crew", "start"}
-              and stored["wallet"].max() < 60)
+        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "star", "trades", "before", "crash", "from_birth", "crew", "start",
+                                                                                                 "answers", "asked_at", "said_crash", "said_team", "remembered"}
+              and stored["wallet"].max() < 60 and all(v.dtype.kind in "iufb" for v in stored.values()))
         check("crash radar: it knows how many new crashes wait, and does not train on a handful", _rgrow.new_crashes(rhome) == 1 and _rgrow.grow(rhome, [], say=lambda text: None) is None
               and not (rhome / _rgrow.HISTORY).exists())
     blind = _Radar({**rmodel.meta, "deep": 0.0, "wide": 0.0}, rmodel.nets)  # says the same about every coin
@@ -2418,7 +2433,7 @@ def main() -> int:
         answer = _subprocess.run(["node", str(Path(__file__).with_name("radar_in_node.js"))], input=_rjson.dumps({"model": _rpage.model_file(), "raw": [r.tolist() for r in some]}),
                                  capture_output=True, text=True, timeout=60)
         browser = _rjson.loads(answer.stdout)["chance"] if answer.returncode == 0 else []
-        check("crash radar: the browser gives the same answers as Python", len(browser) == len(some) and np.allclose(browser, [rmodel.chance(r) for r in some], atol=1e-6))
+        check("crash radar: the browser gives the same answers as Python", len(browser) == len(some) and np.allclose(browser, [_Radar.load(_rpage.PAPER).chance(r) for r in some], atol=1e-6))
     warned_better = {f"w{i}": (80.0, [20.0 + i % 3]) for i in range(30)} | {f"q{i}": (3.0, [-20.0 + i % 3]) for i in range(30)}
     check("crash radar: the report says what its warnings were worth, and says so when it is too early",
           "clearly better" in _rreport.verdict(warned_better, 22.0) and "Too early" in _rreport.verdict({"a": (80.0, [1.0]), "b": (1.0, [2.0])}, 22.0))
@@ -2532,8 +2547,21 @@ def main() -> int:
           and quiet is None and kept and "kept" in kept and after_keep["since_ms"] == after_reset["since_ms"] and len(after_keep["history"]) == 1)
 
     from tests.backup import check_backup, check_long_runs
+    from tests.best_case import check_best_case
+    from tests.big import check_big
+    from tests.earn import check_earn
     from tests.feeds import check_feeds
     from tests.graduates import check_graduates
+    from tests.history import check_history
+    from tests.luck import check_luck
+    from tests.new_day import check_new_day
+    from tests.past_day import check_past_day
+    from tests.pilot import check_pilot
+    from tests.playground import check_playground
+    from tests.radar_days import check_days, check_round, check_words
+    from tests.radar_simple import check_simple
+    from tests.skill import check_skill
+    from tests.start import check_start
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
 
@@ -2543,6 +2571,21 @@ def main() -> int:
     check_traders(check)
     check_ahead(check)
     check_graduates(check)
+    check_history(check)
+    check_simple(check)
+    check_days(check)
+    check_round(check)
+    check_words(check)
+    check_playground(check)
+    check_luck(check)
+    check_pilot(check)
+    check_earn(check)
+    check_best_case(check)
+    check_past_day(check)
+    check_new_day(check)
+    check_big(check)
+    check_start(check)
+    check_skill(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")

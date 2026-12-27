@@ -1,0 +1,59 @@
+# A big pretrained model that reads trades
+
+My own models are tiny. The two crash radars have 637 thousand numbers together, and they had to learn everything from a few hundred crashes. This takes an open model that has already learned from a big part of the internet, throws its dictionary away and teaches it to read trades instead of words.
+
+It's [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-Base) (Apache 2.0). Every trade is one word, made of the same ten numbers that my radar reads. The model itself stays as it is, only thin layers in between learn (LoRA): 6.7 million of 1.4 billion numbers.
+
+**I haven't trained it yet.** It needs a real graphics card and hours, so it has to wait until I'm home. What I tested is the code, with a miniature.
+
+## Is that a good idea?
+
+Maybe not. In [a paper about number series](https://arxiv.org/abs/2406.16964) the pretrained models were no better than the same models with random numbers inside. So I wrote down before the training what has to happen, and `big/judge.py` checks it. On coins that nobody learned from, the big one has to beat
+
+1. a small net like the ones in my radar, that learned from exactly the same coins, by 0.01
+2. its own twin with random numbers, by 0.01 too
+
+If it only beats the first one it's just the size. If it beats neither, the small one stays.
+
+## The other one: pretrained on tables
+
+There's a second kind of pretrained model that already runs on my laptop. [TabICL v2](https://github.com/soda-inria/tabicl) (BSD license, 110 MB) has only ever seen made-up tables of numbers. I don't train it at all. It reads a list of solved examples and then answers new ones.
+
+I let it play against the kind of trees my pilot uses: does buying right now pay? Both got the same examples from the first 70% of October 15 and the same questions from the rest. How much of what happened did they know before?
+
+| Examples | My trees | Pretrained on tables |
+|---|---|---|
+| 1,000 | 15.3% | **19.1%** |
+| 3,000 | 20.1% | **23.7%** |
+| 10,000 | 22.6% | **23.9%** |
+| 29,000 | 23.4% | too much for my laptop |
+
+So with 3,000 examples it knows as much as my trees with 29,000. I thought that's perfect for a market that changes all the time: just show it the newest 3,000. That was wrong. In four other parts of the day it knew 21.0% with only the newest ones, and 25.5% with 3,000 from everything before (my trees with all of it: 23.5%, and each of them won two of the four). So a colorful mix is worth more than being up to date.
+
+But both stop at about 24%, and with that alone it still loses money: the best 20% of its answers lost 4.0% per purchase, the trees' best 3.7%. I think this is a hint for the 1.7 billion as well. The limit seems to be what one can know from the trades, not how big the model is.
+
+As a second opinion for the crash radar it isn't worth it. On coins that nobody learned from, my nets with their formula get 0.955 and with the pretrained model instead of the formula 0.957. That's too little for a 132 MB package.
+
+`python -m big.table` repeats the duel.
+
+## How to run it
+
+For an Intel Arc card (mine is a B570 with 10 GB). For NVIDIA leave out the address in the first line.
+
+```
+.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/xpu
+.venv\Scripts\python -m pip install -r requirements-big.txt
+.venv\Scripts\python -m big.train
+.venv\Scripts\python -m big.train --fresh
+.venv\Scripts\python -m big.judge data\big\Qwen3-1.7B-Base.safetensors
+```
+
+The first start downloads the model (3.4 GB). After 25 steps it says how many hours are left. You can stop it with Ctrl+C whenever you want, and the next start goes on from there. If the card runs out of memory, add `--at-once 4`.
+
+It learns from my recordings and from every day in `data/past`. More days help more than a bigger model.
+
+## How it could trade one day
+
+It's too slow to look at every coin twice a second. But the small models can do that, and only ask the big one when an alarm is about to ring or a bot is about to buy. That's a few times a minute. I'll build that once it has won, not before.
+
+`lessons.py` turns coins into words and questions, `model.py` is the model, `train.py` teaches it, and `judge.py` decides.

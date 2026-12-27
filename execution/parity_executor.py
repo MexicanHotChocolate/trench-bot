@@ -20,6 +20,7 @@ import random
 import time
 import uuid
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -63,7 +64,9 @@ EMERGENCY_SLIPPAGE_BPS = 2_500
 # Exits that protect the trade: they accept a falling price at once and try again without a break. A stop loss used to insist on the
 # price it saw (3% slippage) and wait 1 s, then 2 s after each failed try, while the coin kept falling.
 URGENT_EXITS = frozenset({"stop_loss", "trailing_stop", "progress_stop", "user_stop", "bot_retired", "ride_over"})
-RIDES = "launch_ride"  # rides a crash crew on purpose (strategies/launch_ride.py): what guards the other bots from crews does not apply to it
+# In and out within a minute. One rides a crash crew on purpose (strategies/launch_ride.py), the other asks an AI that knows more than the guards
+# (strategies/pilot.py): what protects the other bots from crews does not apply to them
+RIDES = frozenset({"launch_ride", "pilot"})
 URGENT_AT_ONCE = 5  # this often without a break; then something is wrong with the coin, and every try costs a network fee
 URGENT_WAIT_MAX_S = 4.0  # between tries when the chain could not be read; other exits wait up to 30 s
 HELD_REFRESH_S = 5.0  # how often coins we hold are looked at...
@@ -570,7 +573,7 @@ class TradingEngine:
                     continue
                 by_mint: dict[str, list[Position]] = defaultdict(list)
                 for pos in list(self.positions.values()):
-                    if pos.exiting or pos.migrated or pos.strategy == RIDES or self._in_match(pos.bot_id):
+                    if pos.exiting or pos.migrated or pos.strategy in RIDES or self._in_match(pos.bot_id):
                         continue
                     by_mint[pos.mint].append(pos)
                 for mint, held in by_mint.items():
@@ -816,7 +819,7 @@ class TradingEngine:
             bot = self.bots.get(bot_id)
             if bot is None or bot.strategy != signal.get("strategy"):
                 continue
-            if taken_by and qs["one_bot_per_signal"] and bot.strategy != RIDES:  # the riders test different ideas: each needs its own full record
+            if taken_by and qs["one_bot_per_signal"] and bot.strategy not in RIDES:  # the riders test different ideas: each needs its own full record
                 self.stats["skip_twin"] += 1
                 self._decide(mint, bot_id, "skip_twin", {"taken_by": taken_by})
                 continue
@@ -825,8 +828,9 @@ class TradingEngine:
             if any(self.positions[p].mint == mint for p in bot.open_positions if p in self.positions):
                 self._decide(mint, bot_id, "skip_holding", {})
                 continue
-            holders = len(self.by_mint.get(mint, ())) + len(paper_requests)
-            if holders >= qs["max_bots_per_coin"]:
+            # Riders and pilots that still have to prove themselves bet a fifth and each needs its own full record, so they neither count nor get counted
+            holders = sum(not self._on_trial(b) for b in [*(self.positions[p].bot_id for p in self.by_mint.get(mint, ()) if p in self.positions), *(r.key for r in paper_requests)])
+            if holders >= qs["max_bots_per_coin"] and not self._on_trial(bot_id):
                 self.stats["skip_coin_crowded"] += 1
                 self._decide(mint, bot_id, "skip_coin_crowded", {"bots_in": holders, "max": qs["max_bots_per_coin"]})
                 continue
@@ -886,7 +890,7 @@ class TradingEngine:
                 self.stats["skip_size"] += 1
                 self._decide(mint, bot_id, "skip_size", {"size": size / 1e9, "portion_free": share["free"] / 1e9})
                 continue
-            request = BuyRequest(bot_id, size, int(slippage), fresh_quote=bot.strategy == RIDES)
+            request = BuyRequest(bot_id, size, int(slippage), fresh_quote=bot.strategy in RIDES)
             paper_requests.append(request)
             taken_by = bot_id
         if not paper_requests:
@@ -900,7 +904,7 @@ class TradingEngine:
         limit = float(qs.get("max_holder_pct", 100) or 100)
         group_limit = float(qs.get("max_group_drop_pct", 100) or 100)
         read: HolderRead | None = None
-        if (limit < 100 or group_limit < 100) and not arena and signal.get("strategy") != RIDES:
+        if (limit < 100 or group_limit < 100) and not arena and signal.get("strategy") not in RIDES:
             read = await self._holders(mint, mint_key, token_program, max_age_s=10.0)
             if read is not None and limit < 100 and read.top_pct >= limit:
                 for request in paper_requests:
@@ -941,7 +945,7 @@ class TradingEngine:
             ref_low=float(signal.get("ref_low", 0.0)), ref_high=float(signal.get("ref_high", 0.0)),
             entry_fill={"rtt_ms": fill.rtt_ms, "units": fill.units, "err": fill.error, "landing_ms": fill.landing_ms,
                         "landing_tokens": fill.landing_tokens, "protocol_fee": fill.protocol_fee, "creator_fee": fill.creator_fee,
-                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": self._who_holds(mint, read)},
+                        "tx_fee": fill.tx_fee, "tip": fill.tip, "sim_mode": fill.mode, "holders": self._who_holds(mint, read, signal.get("detail") or {})},
         )
         if not fill.ok:  # reverted on landing: the transaction fee is the whole (real) cost
             pos.status, pos.exit_reason, pos.tokens_remaining = "REVERTED_ENTRY", fill.error or "reverted", 0
@@ -962,11 +966,17 @@ class TradingEngine:
         self.stats["entries"] += 1
         logger.info("ENTRY %s %s %s spend=%.4f tokens=%d mode=%s", bot.bot_id, bot.strategy, mint[:8], request.spend_lamports / 1e9, fill.tokens, fill.mode)
 
-    def _who_holds(self, mint: str, read: HolderRead | None) -> dict[str, Any] | None:
-        """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought."""
+    def _on_trial(self, bot_id: str) -> bool:
+        bot = self.bots.get(bot_id)
+        return bot is not None and bot.strategy in RIDES and not bot.proven and bool(quick.load()["prove_first"])
+
+    def _who_holds(self, mint: str, read: HolderRead | None, decided: Mapping[str, Any]) -> dict[str, Any] | None:
+        """For the trade's record: its big holders, and how much of its crowd had ever sold when the bot bought. What the pilot said is taken from the
+        signal (``decided``): the order needs a second, and by then the pilot may think something else."""
         crowd = self.crowds.get(mint) or {}
         known = {"sellers_pct": crowd.get("sellers_pct"), "traders": crowd.get("traders"), "crew_pct": crowd.get("crew_pct"), "radar_pct": crowd.get("radar_pct"),
                  "radar_top_pct": crowd.get("radar_top_pct")} if crowd.get("born") else {}
+        known |= {k: decided[k] for k in ("edge", "promise") if decided.get(k) is not None}
         return {**(read.as_detail() if read is not None else {}), **known} or None
 
     # ------------------------------------------------------------------ exits
@@ -1152,7 +1162,7 @@ class TradingEngine:
                 bot.loss_streak += 1
                 qs = quick.load()
                 if (qs["cooloff_enabled"] and bot.loss_streak >= qs["cooloff_after_losses"] and not self._in_match(bot.bot_id)
-                        and not bot.star_pass(qs) and pos.strategy != RIDES):  # six of ten rides lose: a losing streak says nothing there
+                        and not bot.star_pass(qs) and pos.strategy not in RIDES):  # six of ten rides lose: a losing streak says nothing there
                     minutes = int(qs["cooloff_minutes"])
                     bot.cooloff_until, bot.loss_streak = time.time() + minutes * 60, 0
                     self._decide(pos.mint, bot.bot_id, "cooloff", {"minutes": minutes, "equity": round(bot.equity_lamports / 1e9, 4),

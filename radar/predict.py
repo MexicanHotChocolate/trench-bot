@@ -2,6 +2,10 @@
 
     from radar.predict import Radar
     Radar.load().chance(raw)   # raw: radar.events.raw_trades(...) of every trade since the launch
+
+What ships are two radars that both look at every coin. The first one only knows my recordings from December (weights.npz), the second one also a day in
+October, when the people behind the crashes did the opposite (two_days.npz). The higher warning counts, because it's enough if one of them knows the recipe. Both are
+equally loud with normal coins (LOUD in radar/train.py).
 """
 
 from __future__ import annotations
@@ -19,20 +23,22 @@ from radar.model import Shape, Transformer, sigmoid
 from radar.train import CRASH, LENGTH, WALLET, facts, seen
 
 OWN_WEIGHTS = "weights.npz"  # in data/radar: what the bot has learned itself (radar/grow.py)
+SHIPPED, SECOND = (Path(__file__).parent / name for name in ("weights.npz", "two_days.npz"))
 
 
 def shipped_stamp() -> str:
     """Which model came with the code."""
-    return hashlib.sha256((Path(__file__).parent / "weights.npz").read_bytes()).hexdigest()[:16]
+    return hashlib.sha256(SHIPPED.read_bytes() + SECOND.read_bytes()).hexdigest()[:16]
 
 
 class Radar:
-    def __init__(self, meta: dict[str, Any], nets: list[Transformer]) -> None:
+    def __init__(self, meta: dict[str, Any], nets: list[Transformer], second: Radar | None = None) -> None:
         self.meta, self.nets, self.alarm, self.first = meta, nets, float(meta["alarm"]), int(meta["first"])
+        self.second = second  # looks at every coin as well, and the higher warning counts
         self.own = False  # trained by the bot itself, not the one that came with the code (or a copy of it)
 
     @classmethod
-    def load(cls, path: Path = Path(__file__).parent / "weights.npz") -> Radar:
+    def load(cls, path: Path = SHIPPED) -> Radar:
         with np.load(path) as z:
             meta = json.loads(str(z["meta"]))
             nets = []
@@ -40,7 +46,7 @@ class Radar:
                 net = Transformer(Shape(tuple(meta["inputs"]), (), meta["length"], meta["width"], meta["heads"], meta["layers"], meta["questions"]))
                 net.p = {k.split("_", 1)[1]: z[k].astype(np.float32) for k in z.files if k.startswith(f"{n}_")}
                 nets.append(net)
-        return cls(meta, nets)
+        return cls(meta, nets, cls.load(SECOND) if meta.get("second") else None)
 
     @classmethod
     def newest(cls, folder: Path) -> Radar:
@@ -56,7 +62,7 @@ class Radar:
 
     @property
     def size(self) -> int:
-        return sum(net.size for net in self.nets) + len(self.meta["linear"])
+        return sum(net.size for net in self.nets) + len(self.meta["linear"]) + (self.second.size if self.second else 0)
 
     def halves(self, raw: np.ndarray) -> tuple[float, float]:
         """What the four nets say and what the linear half says, before they are put together."""
@@ -72,7 +78,8 @@ class Radar:
         """None while there are too few trades to say anything."""
         if len(raw) < self.first:
             return None
-        return float(self.together(*self.halves(raw)))
+        own = float(self.together(*self.halves(raw)))
+        return max(own, self.second.chance(raw) or 0.0) if self.second else own
 
     def together(self, deep: float | np.ndarray, wide: float | np.ndarray) -> np.ndarray:
         return sigmoid(np.asarray(self.meta["deep"] * deep + self.meta["wide"] * wide + self.meta["shift"], np.float64))
@@ -92,10 +99,14 @@ class Radar:
             for a in range(0, len(late), 48):
                 deep[len(early) + a:len(early) + a + 48] += net.forward(views[a:a + 48])[1][:, -1, CRASH]
         at = np.r_[early, late]
-        return at, self.together(deep / len(self.nets), self.linear(raw, at))
+        own = self.together(deep / len(self.nets), self.linear(raw, at))
+        return at, np.maximum(own, self.second.life(raw, every)[1]) if self.second else own
 
     def wallets(self, raw: np.ndarray, wallet: np.ndarray) -> dict[int, float]:
-        """How much each wallet looks like one of a single person's many: the mean score of its trades, higher is more suspicious."""
+        """How much each wallet looks like one of a single person's many: the mean score of its trades, higher is more suspicious. If there are two radars,
+        the one that's more worried about the coin says it."""
+        if self.second and len(raw) >= self.first and (self.second.chance(raw) or 0.0) > float(self.together(*self.halves(raw))):
+            return self.second.wallets(raw, wallet)
         ids, total, count = tokens(raw), np.zeros(len(raw)), np.zeros(len(raw))
         for end in [*range(LENGTH, len(raw), (LENGTH - self.meta["head"]) // 2), len(raw)]:
             view = seen(end)

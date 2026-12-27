@@ -224,7 +224,19 @@ def launch_ride(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
     ]
 
 
-EXPLAINERS = {"final_stretch": final_stretch, "wallet_convergence": wallet_convergence, "social_scout": social_scout, "launch_ride": launch_ride}
+def pilot(ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:
+    from strategies.pilot import FULL_PCT, edge
+
+    said, need = edge(ctx), float(params["extra_edge"])
+    return [
+        ("migrated", "graduated" if ctx.migrated else "on curve", "still on the bonding curve", not ctx.migrated),
+        ("mayhem", "mayhem" if ctx.is_mayhem else "normal", "not a Mayhem coin", not ctx.is_mayhem),
+        ("progress", round(ctx.snap.progress, 2), f"under {FULL_PCT:.0f}%", 0.0 < ctx.snap.progress < FULL_PCT),
+        ("edge", "no opinion" if said is None else round(said, 2), f"the AI says it's worth it (over {need:g})", said is not None and said > need),
+    ]
+
+
+EXPLAINERS = {"final_stretch": final_stretch, "wallet_convergence": wallet_convergence, "social_scout": social_scout, "launch_ride": launch_ride, "pilot": pilot}
 
 
 def explain_entry(strategy: str, ctx: TokenContext, params: Mapping[str, Any]) -> list[Check]:

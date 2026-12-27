@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from paper.experiments.common import coins, keep, shuffled
+from paper.experiments.common import PAPER, coins, keep, shuffled
 from radar.events import INPUTS
 from radar.predict import Radar
 from radar.train import MOMENTS, Coin, moment, ranking, scores
@@ -26,7 +26,7 @@ def mean_score(radar: Radar, group: list[Coin], shuffle: np.random.Generator | N
 
 def main() -> None:
     _, new = coins()
-    radar = Radar.load()
+    radar = Radar.load(PAPER)
     every = np.concatenate([c["ids"] for c in new])
     usual = [int(np.bincount(every[:, i], minlength=n).argmax()) for i, n in enumerate(INPUTS)]
     full = mean_score(radar, new)

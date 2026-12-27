@@ -15,7 +15,7 @@ import numpy as np
 def check_predictions(check: Callable[[str, bool], None]) -> None:
     import radar.watch as watch
     from paper.experiments import future
-    from radar.collect import PER_TRADE, read
+    from radar.collect import PER_ANSWER, PER_TRADE, read
     from radar.train import HERE, SPLIT
 
     z = read([HERE / "coins.npz"])
@@ -31,7 +31,7 @@ def check_predictions(check: Callable[[str, bool], None]) -> None:
 
     with tempfile.TemporaryDirectory() as folder:
         now = int(time.time()) - 10 * 3600
-        coins = {k: np.concatenate([v[stops[i] - z["trades"][i]:stops[i]] for i in late]) if k in PER_TRADE else v[late] for k, v in z.items()}
+        coins = {k: np.concatenate([v[stops[i] - z["trades"][i]:stops[i]] for i in late]) if k in PER_TRADE else v[late] for k, v in z.items() if k not in PER_ANSWER}
         coins["start"] = now + np.arange(len(late))  # as if the bot had just collected them
         np.savez_compressed(Path(folder) / "coins_1.npz", **coins)
         watch.HOME, future.SINCE = Path(folder), now - 1

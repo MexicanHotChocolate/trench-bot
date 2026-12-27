@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 
-from paper.experiments.common import SLOT_S, coins, keep
+from paper.experiments.common import PAPER, SLOT_S, coins, keep
 from radar.model import sigmoid
 from radar.predict import Radar
 from radar.train import BLOCKS, Coin, ranking
@@ -42,7 +42,7 @@ def guess(radar: Radar, coin: Coin) -> np.ndarray:
 
 def main() -> None:
     old, new = coins()
-    radar = Radar.load()
+    radar = Radar.load(PAPER)
     single = [Radar(radar.meta, [net]) for net in radar.nets]
     older, newer = [c for c in old if c["born"] and c["crash"]], [c for c in new if c["crash"]]
     ways = {"nothing about the wallets": lambda c, r: None, "the radar's guess": lambda c, r: guess(r, c), "the true answer": lambda c, r: np.maximum(c["crew"], (c["wallet"] == 0).astype(float))}

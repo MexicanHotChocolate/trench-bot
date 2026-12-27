@@ -68,18 +68,18 @@ def bots(database: Path) -> list[str]:
     db = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
     try:
         changed, names = dict(db.execute(LAST_CHANGES)), dict(db.execute("SELECT bot_id, strategy_type FROM bot_genomes WHERE is_alive = 1"))
-        trades: dict[str, list[tuple[int, float]]] = {}
-        for bot, entered, net, spent in db.execute(CLOSED_TRADES, (0,)):
+        trades: dict[str, list[tuple[int, float, int]]] = {}
+        for bot, entered, net, spent, closed in db.execute(CLOSED_TRADES, (0,)):
             if bot in names and int(entered or 0) >= int(changed.get(bot) or 0) and spent:
-                trades.setdefault(bot, []).append((int(entered or 0), 100.0 * (net or 0) / spent))
+                trades.setdefault(bot, []).append((int(entered or 0), 100.0 * (net or 0) / spent, int(closed or 0)))
     except sqlite3.OperationalError:  # a database from before the bots kept a record of their rules
         return []
     finally:
         db.close()
     lines = []
     for bot, record in sorted(trades.items(), key=lambda t: -len(t[1])):
-        rois = [roi for _, roi in record]
-        result, more = proof(rois), still_needed(rois)
+        rois = [roi for _, roi, _ in record]
+        result, more = proof(rois, [(opened, closed) for opened, _, closed in record]), still_needed(rois)
         pace = len(rois) / max(1.0, (record[-1][0] - record[0][0]) / 3.6e6)
         if result["proven"]:
             say = "proven"

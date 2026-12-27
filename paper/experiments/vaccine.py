@@ -13,6 +13,7 @@ from paper.experiments.lab import Settings, crash_score, teach
 from radar.disguise import disguise, pools, vaccine
 from radar.train import BLOCKS
 
+
 def run(job: tuple[bool, int, int]) -> tuple[bool, list[float]]:
     shot, block, seed = job
     old, _ = coins()

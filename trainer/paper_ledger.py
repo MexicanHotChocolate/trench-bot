@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from config import DATA_DIR
+from luck.engine import BETS, PROOF, follow
 
 PAPER_LEDGER = DATA_DIR / "paper_ledger.json"
 
@@ -115,20 +116,21 @@ def stake_tier(trades: int, net_sol: float, profit_factor: float | None) -> str:
 # edge, their money can't be expected to grow, whatever the results look like, and by Ville's inequality the chance that it EVER gets to
 # PROOF_MONEY is at most 1 in PROOF_MONEY, however often one looks.
 UNPROVEN_SHARE = 0.2
-PROOF_BETS = (0.02, 0.05, 0.1, 0.2, 0.35, 0.5)
-PROOF_MONEY = 100.0
+PROOF_BETS, PROOF_MONEY = BETS, PROOF
 PROOF_LOST = 10.0  # ...and when the gamblers have lost this much of their best moment (90%), the edge is gone and the bot bets small again
 PROOF_HOURS = 365 * 24.0  # all trades with the current rules: a window that moves would be another way of looking again and again
 
 
-def proof(rois: Sequence[float]) -> dict[str, Any]:
-    """How sure a bot's record is, from the result of each trade in %, oldest first: trades, what the gamblers' 1 has become, and if that is proof."""
-    logs, money, best = [0.0] * len(PROOF_BETS), 1.0, 1.0
-    for roi in rois:
-        logs = [log + math.log(max(1e-9, 1.0 + bet * roi / 100.0)) for log, bet in zip(logs, PROOF_BETS, strict=True)]
-        money = sum(math.exp(min(log, 50.0)) for log in logs) / len(logs)
-        best = max(best, money)
-    return {"trades": len(rois), "mean": round(sum(rois) / len(rois), 2) if rois else 0.0, "money": round(min(money, 1e6), 3), "proven": money >= PROOF_MONEY and money >= best / PROOF_LOST}
+def proof(rois: Sequence[float], times: Sequence[tuple[float, float]] | None = None) -> dict[str, Any]:
+    """How sure a bot's record is, from the result of each trade in %: trades, what the gamblers' 1 has become, and if that is proof. ``times``: when each
+    trade began and ended, infinite if it is still open. Without them they count as one after the other.
+
+    Until 2026-12-26 they always did, and that was wrong for trades that are open together. Five coins that follow the same market were five separate wins,
+    and 4% of the bots without any edge got a proof instead of 1%. Now a gambler can only bet the money that isn't in another trade (luck/engine.py)."""
+    opened, closed = zip(*times, strict=True) if times else (range(len(rois)), range(len(rois)))
+    done = [roi for roi, end in zip(rois, closed, strict=True) if end < math.inf]
+    _, best, money = follow(rois, opened, closed)
+    return {"trades": len(done), "mean": round(sum(done) / len(done), 2) if done else 0.0, "money": round(min(money, 1e6), 3), "proven": best >= PROOF_MONEY and money >= PROOF_MONEY and money >= best / PROOF_LOST}
 
 
 def set_proof(bot_id: str, result: dict[str, Any], path: Path = PAPER_LEDGER) -> None:

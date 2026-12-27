@@ -6,31 +6,31 @@ A small transformer that reads the trades of a brand new coin and says how likel
 
 Open `index.html` in your browser. It has ten real coins the model never learned from, one it gets wrong each way. You guess first, then it shows its guess, the wallets it suspects and what it looked at. Everything runs in the page.
 
-## Use it
+## Use it in your own code
 
-```python
-from radar.events import raw_trades
-from radar.predict import Radar
+You don't need the bot for this, and nothing but NumPy:
 
-radar = Radar.load()
-raw = raw_trades(wallet, sol, gap, part, progress, app)  # one value per trade since the launch, see below
-radar.chance(raw)           # 0.77
-radar.wallets(raw, wallet)  # {0: -1.2, 1: 0.9, ...} above 0.32 = probably one of the same person's
+```
+pip install git+https://github.com/MexicanHotChocolate/trench-bot
+crash-radar --example
 ```
 
-| | One value per trade |
-|---|---|
-| `wallet` | A number for each wallet. The creator is 0 |
-| `sol` | SOL paid, below zero for a sale |
-| `gap` | Slots since the trade before (a slot is about 0.2 seconds) |
-| `part` | For a sale: the share of its coins the wallet sold, 0 to 1 |
-| `progress` | How far the coin is on its curve after the trade, in % |
-| `app` | The program it was traded through, see `events.py`. 0 if you don't know |
+```python
+from radar.simple import crash_chance
+
+trades = [("creator", 18.0, 402_000_000, 1000), ("wallet 2", 0.2, 3_100_000, 1003)]  # and so on: (wallet, SOL, tokens, slot)
+said = crash_chance(trades)
+said.chance    # 0.80
+said.alarm     # True
+said.suspects  # ["creator", "wallet 7", ...] probably one person
+```
+
+Give it the trades of a coin in the order of the chain, beginning with the creator's own purchase. SOL is what went into the curve, below zero for a sale. With fewer than 8 trades it has no opinion. `crash-radar trades.csv` does the same for a file with the columns wallet, sol, tokens, slot.
 
 ## Train it
 
 ```
-python -m radar.train    # 100 seconds on my laptop, then about a minute to set the alarm
+python -m radar.train    # both radars, about ten minutes on my laptop
 python -m radar.judge    # how good it is on coins it never saw (scikit-learn for the forest)
 python -m radar.page     # puts the new model into the game
 python -m radar.grow     # what the bot does by itself: learn from the coins it collected
@@ -70,6 +70,28 @@ Crashes of one group resemble each other, so the ranges come from drawing whole 
 
 Of the wallets it marks right before a crash, 86% really sell in it (72% would be right by marking everybody), and it finds about half of them.
 
+## Two recipes, two radars
+
+All of that is about the first radar and my own recordings. On [a day two months earlier](../paper/results.md#december-27-2026-the-crash-radar-on-a-day-it-never-saw) it's a lot worse, because the people there had the opposite recipe. So I trained a second one on both days (`two_days.npz`). Both look at every coin, they're equally loud with normal coins, and the higher warning counts:
+
+| | Old, December | New alone, December | Both, December | Old, October | New alone, October | Both, October |
+|---|---|---|---|---|---|---|
+| after 15 trades | 0.952 | 0.912 | 0.924 | 0.757 | 0.966 | 0.966 |
+| after 30 trades | 0.957 | 0.934 | 0.937 | 0.803 | 0.962 | 0.962 |
+| after 60 trades | 0.960 | 0.952 | 0.953 | 0.824 | 0.970 | 0.970 |
+| at 15% of the curve | 0.896 | 0.837 | 0.861 | 0.716 | 0.951 | 0.951 |
+| at 25% of the curve | 0.927 | 0.918 | 0.917 | 0.754 | 0.940 | 0.940 |
+| **average of the first three** | **0.956** | **0.933** | **0.938** | **0.795** | **0.966** | **0.966** |
+
+| | Old, December | Both, December | Old, October | Both, October |
+|---|---|---|---|---|
+| crashes it warned of | 37 of 44 | 32 of 44 | 10 of 140 | 126 of 140 |
+| typically so long before | 59 s | 45 s | 50 s | 33 s |
+| false alarms | 4% | 5% | 0% | 8% |
+| marked wallets that really sold | 86% | 88% | it marked none | 76% |
+
+By the rule I had written down before, the first two tries failed, one by 0.003 and one by 0.001. That I use both anyway is my decision ([all three tries](../paper/results.md#december-27-2026-can-one-radar-know-two-recipes)). The game in `index.html` still shows the first one, because its coins are from the same days.
+
 ## What it can't do
 
 - Make money, or tell when the crash comes. See the [paper](../paper/a_crowd_of_one.pdf)
@@ -92,10 +114,13 @@ watch.py       the radar inside the bot
 collect.py     new examples from the running bot
 grow.py        learning from them
 check.py       the radar for any coin address
+simple.py      the radar for your own code, only needs NumPy
 board.py       the live screen in the app
 disguise.py    crashes that try to hide, for experiments
 radar.js       the same model for the browser, checked against Python
 coins.npz      2,560 recorded coins, 358,363 trades. No wallet addresses and no coin names
-weights.npz    the trained model
+october.npz    2,520 coins from October 15, 2026, 420 of them crashed (made from the free day of pumpdata.fun, CC BY 4.0)
+weights.npz    the first radar
+two_days.npz   the second one
 page.html, story.html, page.py    the game
 ```

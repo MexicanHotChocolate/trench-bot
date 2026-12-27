@@ -16,6 +16,7 @@ import json
 import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,14 +26,27 @@ import numpy as np
 from radar.collect import read
 from radar.guarantee import rings, set_alarm
 from radar.predict import OWN_WEIGHTS, Radar, shipped_stamp
-from radar.train import BLOCKS, STEPS, Coin, examples, fit, load, ranking, save, unpack
+from radar.train import (
+    BLOCKS,
+    HERE,
+    Coin,
+    examples,
+    fit,
+    load,
+    many_steps,
+    ranking,
+    save,
+    unpack,
+)
 
 MIN_NEW = 40  # crashes since the last round: an hour or two of pump.fun
-TEST_SHARE, MIN_TEST = 0.25, 15  # the newest crashes, which only judge
+TEST_SHARE, MIN_TEST = 0.25, 15  # the newest crashes only judge: half of the new ones, at least so many, but never more than this share of all
 NORMAL_PER_CRASH = 12  # nearly all coins just die, more of them teach nothing new
 MOST_CRASHES = 1500  # the newest ones: these people change their tricks, and old ones make the model slow to follow
 SURE = 0.8  # the new model must win in this share of re-drawn tests
 HISTORY = "history.json"
+TROUBLE = "trouble.txt"
+PAST = Path(__file__).resolve().parents[1] / "data" / "past"
 
 
 def history(folder: Path) -> list[dict[str, Any]]:
@@ -88,6 +102,16 @@ def collected(folder: Path) -> list[Coin]:
     return coins
 
 
+def known(folder: Path = PAST) -> list[Coin]:
+    """What it can learn from before the bot has heard anything itself: my recordings, the day in October that comes with the code, and every other past day
+    somebody put into data/past (tools/past_day.py). The recipes change, so every other day helps."""
+    coins = [c for day in sorted(folder.glob("*/coins")) for c in collected(day)]
+    october = load(HERE / "october.npz")
+    if not any(october[0]["start"] <= c["start"] <= october[-1]["start"] for c in coins):
+        coins += october
+    return load() + coins
+
+
 def _load(folder: Path) -> Radar:
     """The model in use."""
     try:
@@ -138,21 +162,21 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
         say(f"Not enough yet: {fresh} new crashes, it takes {MIN_NEW}.")
         return None
     began = time.time()
-    coins = choose((load() if base is None else base) + collected(folder))
+    coins = choose((known() if base is None else base) + collected(folder))
     marks = [c["start"] for c in coins if c["crash"] and c["born"]]
-    test = max(MIN_TEST, int(len(marks) * TEST_SHARE))
+    test = max(MIN_TEST, min(int(len(marks) * TEST_SHARE), fresh // 2))
     if len(marks) - test < 2 * BLOCKS:
         say("Not enough older crashes to learn from yet.")
         return None
     learn_on, judge_on = [c for c in coins if c["start"] < marks[-test]], [c for c in coins if c["start"] >= marks[-test]]
     many = sum(c["crash"] for c in learn_on)
-    meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))), invent=True)
+    meta, nets = fit(learn_on, say, workers, steps or many_steps(many), invent=True)
     path = folder / OWN_WEIGHTS
     in_use, trial = _load(folder), folder / "trial.npz"
     save(trial, meta, nets)
     # Whoever wins, the promise about false alarms is renewed with the newest coins. With the same promise both can be asked who warns more often: a model
     # can sort coins better and still ring less, and then it must not take over
-    old, new = (Radar(dict(set_alarm(r, judge_on)), r.nets) for r in (in_use, Radar.load(trial)))
+    old, new = (Radar(dict(set_alarm(r, judge_on, workers=workers)), r.nets, r.second) for r in (in_use, Radar.load(trial)))
     before, after, sure = duel(old, new, judge_on)
     warned = [round(caught(r, judge_on), 3) for r in (old, new)]
     won = after > before and sure >= SURE and warned[1] >= warned[0]
@@ -181,6 +205,29 @@ def _end_with(parent: int) -> None:
     os._exit(1)
 
 
+def watched(folder: Path, name: str, work: Callable[[], Any]) -> int:
+    """Training runs in its own process and nobody sees its screen. If it stumbles, this file says why, and it's empty again after the next good round."""
+    path = folder / name
+    try:
+        work()
+    except Exception:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{time.strftime('%Y-%m-%d %H:%M')}\n{traceback.format_exc()}", encoding="utf-8")
+        raise
+    if path.exists():
+        path.write_text("", encoding="utf-8")
+    return 0
+
+
+def trouble(folder: Path, name: str = TROUBLE) -> str:
+    """Why the last training stumbled, in one line. Empty if it didn't."""
+    try:
+        lines = (folder / name).read_text(encoding="utf-8").strip().splitlines()
+    except OSError:
+        return ""
+    return f"{lines[-1].strip()} ({lines[0]})" if lines else ""
+
+
 def main() -> int:
     from radar.watch import HOME
 
@@ -192,8 +239,7 @@ def main() -> int:
         threading.Thread(target=_end_with, args=(options.parent,), daemon=True).start()
     import psutil
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)  # never slow down the bot
-    grow(HOME, workers=options.workers)
-    return 0
+    return watched(HOME, TROUBLE, lambda: grow(HOME, workers=options.workers))
 
 
 if __name__ == "__main__":

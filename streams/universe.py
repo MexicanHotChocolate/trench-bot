@@ -58,6 +58,7 @@ from ipc.shm_ring import (
 )
 from math_engine.bonding_curve import CurveState, progress_pct
 from rpc.helius_client import SolanaRpc
+from pilot.memory import Memory
 from radar.board import Board
 from radar.collect import Collector
 from radar.watch import HOME as RADAR_HOME
@@ -82,6 +83,7 @@ BIRTH_TXS = 40  # at most this many transactions of a coin's first moment are fe
 
 _STANDARD_K_SOL_TOKENS = 30.0 * 1_073_000_000.0  # initial virtual SOL x virtual tokens (whole units)
 _VIRTUAL_TOKEN_OFFSET = 279_900_000 * 1_000_000  # virtual - real token reserves (same for every curve type)
+MEMORY_FILE, MEMORY_EVERY_S = "memory.npz", 600.0  # what the pilot remembers survives a restart
 RADAR_LOOKS = frozenset((8, 15, 30, 60, 120, 240, 480, 960))  # trades after which the crash radar looks at every coin
 SLEPT_S = 60.0  # dead coins are looked for every second or so: a longer gap means that the whole PC stood still
 RADAR_SCREEN_S = 2.0  # how often its screen in the app gets fresh numbers
@@ -138,6 +140,7 @@ class UniverseConfig:
     history_from_pct: float = 25.0  # a young coin's trades stay in this process until it gets here, then go out in one piece
     crowd_from_pct: float = 35.0  # readings about who is behind a coin start here
     crowd_every_s: float = 0.5
+    pilot_every_s: float = 0.5  # so often the pilot thinks about a coin that is being traded (about 3 ms each time)
     # The crews burn their wallets within minutes, so a fresh start knows nobody. Watching for 15 minutes is as good as it gets: on the recordings
     # the list then flagged 71% of the crashes, after 45 minutes 74% (a wallet is in use for 4 minutes in the typical case, paper/).
     crews_known_after: int = 12  # mass dumps watched...
@@ -194,6 +197,9 @@ class TokenRecord:
     birth_known: bool = False  # ...and has been
     crowd: Crowd | None = None  # every wallet that traded it
     radar: Watch | None = None  # the crash radar's view of it, only when every trade since the launch was heard
+    asked: float = 0.0  # when the pilot last thought about it...
+    edge: float | None = None  # ...and what it said: above zero, buying pays (pilot/)
+    wanted: bool = False  # it did say so once: from then on the bots hear every trade of this coin
     crowd_sent: float = 0.0
     crowd_changed: bool = False
     backlog: list[tuple[int, dict[str, Any]]] | None = None  # (arrival, trade) kept back while the coin is still tiny
@@ -263,6 +269,8 @@ class MarketService:
         self.crews = Crews()
         self.operators = Operators()
         self.collector = Collector(RADAR_HOME)  # examples for the crash radar
+        self.memory = self._remember()  # how everybody did in the coins before, for the pilot
+        self._memory_saved = time.time()
         self.traders = TraderBook(DATA_DIR / "traders.sqlite3")
         self.collector.same = self.traders.teams.same
         self.collector.known = lambda: frozenset(bytes(Pubkey.from_string(a)) for a in known_traders(DATA_DIR, Path(settings.db_path)))
@@ -402,6 +410,7 @@ class MarketService:
                 self._event(MsgKind.NEW_TOKEN, {**rec.identity(), "uri": rec.uri[:200], "sig": signature[:90], "operator": rec.operator})
         if rec.following:
             rec.crowd.born_slot = slot
+            self.memory.launched(bytes(mint), bytes(owner), now)
             if rec.radar is not None:
                 rec.radar.creator = bytes(owner)  # the radar learned with the creator named in the coin, not with whoever paid for the launch
             if ticks:
@@ -463,6 +472,7 @@ class MarketService:
         rec.crowd = Crowd(from_birth=True)
         rec.crowd.created(bytes(rec.creator) if rec.creator is not None else b"", announced)
         rec.radar = Watch(rec.crowd.creator)
+        self.memory.launched(bytes(rec.mint), rec.crowd.creator, time.time())
         self._followed.add(rec.mint)
 
     async def _unfollow(self, rec: TokenRecord, awake: bool = True) -> None:
@@ -476,6 +486,7 @@ class MarketService:
             self.collector.over(rec.radar)
             if self.traders is not None:
                 self.traders.over(rec.radar)
+        self.memory.over(bytes(rec.mint))
         rec.following, rec.backlog, rec.crowd, rec.radar = False, None, None, None
         self._followed.discard(rec.mint)
         if rec.tier not in (Tier.HOT, Tier.FOCUS):
@@ -503,11 +514,15 @@ class MarketService:
             done += sorted(rest, key=lambda r: (r.progress, r.created_ts))[:extra]
         for rec in done:
             await self._unfollow(rec, awake)
+        if now - self._memory_saved > MEMORY_EVERY_S:
+            self._memory_saved = now
+            self.memory.tidy()
+            self.jobs.start(asyncio.to_thread(self.memory.save, RADAR_HOME / MEMORY_FILE))
 
     def _hand_over(self, rec: TokenRecord, trade: dict[str, Any]) -> None:
         """One live trade goes to the bots, or waits while its coin is still tiny."""
         if rec.backlog is not None:
-            if rec.progress < self.cfg.history_from_pct and rec.tier < Tier.HOT and not rec.sticky:
+            if rec.progress < self.cfg.history_from_pct and rec.tier < Tier.HOT and not rec.sticky and not rec.wanted:
                 rec.backlog.append((time.time_ns(), trade))
                 return
             waiting, rec.backlog = rec.backlog, None
@@ -547,6 +562,14 @@ class MarketService:
             self._tick(rec, slot=slot, state=t.after, trader=t.user, sol=t.sol_amount, tokens=t.token_amount, source=SRC_HELIUS_LOGS,
                        flags=TICK_HISTORY | (TICK_IS_BUY if t.is_buy else 0), ts_ns=t.timestamp * 1_000_000_000)
 
+    @staticmethod
+    def _remember() -> Memory:
+        try:
+            return Memory.load(RADAR_HOME / MEMORY_FILE)
+        except Exception as exc:  # a file cut off by a power failure raises almost anything
+            logger.warning("the pilot's memory could not be read, it starts again: %s", exc)
+            return Memory()
+
     def _crews_known(self, now: float) -> bool:
         """Has the bot watched enough crashes lately to say that a coin is free of known crews?"""
         cfg = self.cfg
@@ -560,6 +583,7 @@ class MarketService:
             self._last_look(rec)
             self.collector.over(rec.radar, block)
         self.board.crashed(rec, wallets, block)
+        self.memory.crashed(bytes(rec.mint))
         self._dump_times.append(time.time())
         parts = self.crews.pack(wallets)
         for n, part in enumerate(parts):
@@ -586,11 +610,28 @@ class MarketService:
             radar.whole = crowd.missed_pct() <= MISSED_MAX_PCT
             radar.chance()
 
+    def _ask_pilot(self, rec: TokenRecord, now: float) -> None:
+        """Would buying this coin right now pay? It is asked about every coin on pump.fun from its 8th trade on, long before the other bots look."""
+        if rec.radar is None or rec.crowd is None or not rec.born_sig or not rec.following or rec.migrated_ts is not None or now - rec.asked < self.cfg.pilot_every_s:
+            return
+        rec.asked, rec.radar.whole = now, rec.crowd.missed_pct() <= MISSED_MAX_PCT
+        try:
+            rec.edge = rec.radar.worth(self.memory.about(bytes(rec.mint), now))
+        except Exception:  # an opinion must never cost a trade
+            logger.exception("the pilot stumbled over %s", rec.mint)
+            rec.edge = None
+        rec.wanted |= rec.edge is not None and rec.edge > 0
+
     def _send_crowd(self, rec: TokenRecord, now: float) -> None:
-        if rec.crowd is None or not rec.crowd_changed or rec.progress < self.cfg.crowd_from_pct or now - rec.crowd_sent < self.cfg.crowd_every_s:
+        if rec.crowd is None or not rec.crowd_changed:
+            return
+        buy = rec.edge is not None and rec.edge > 0 and rec.asked == now  # that can't wait
+        if not buy and (rec.progress < self.cfg.crowd_from_pct or now - rec.crowd_sent < self.cfg.crowd_every_s):
             return
         rec.crowd_sent, rec.crowd_changed = now, False
         read = rec.crowd.read()
+        if rec.edge is not None:
+            read["edge"], read["edge_ts"], read["promise"] = round(rec.edge, 3), round(rec.asked, 3), round(rec.radar.promise or 0.0, 3) if rec.radar is not None else None
         # (without the launch itself on record the creator's own purchase may be missing, and nothing says more about a coin)
         if rec.radar is not None and rec.born_sig and read["born"] and (chance := rec.radar.chance()) is not None:
             read["radar_pct"], read["radar_top_pct"] = round(100.0 * chance, 1), round(100.0 * rec.radar.highest, 1)
@@ -735,10 +776,13 @@ class MarketService:
                 dump = rec.crowd.on_trade(bytes(tick.user), tick.is_buy, tick.token_amount, tick.after.real_token_reserves, slot=slot,
                                           price=tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), crews=self.crews, launch=launch)
                 rec.crowd_changed = True
+                self.memory.traded(bytes(tick.mint), bytes(tick.user), tick.is_buy, tick.sol_amount / 1e9, tick.token_amount, tick.after.virtual_sol_reserves / max(1, tick.after.virtual_token_reserves), rec.progress,
+                                   rec.last_trade_ts)
                 if rec.radar is not None:
                     self._show_radar(rec.radar, rec.crowd, tick, slot)
                 if dump:
                     self._mass_dump(rec, dump, block)
+                self._ask_pilot(rec, rec.last_trade_ts)
             matters = rec.following or rec.tier in (Tier.HOT, Tier.FOCUS) or rec.sticky
             if matters:  # everybody's trades arrive here; the bots only hear about coins that may matter to them
                 self._hand_over(rec, {"slot": slot, "state": tick.after, "trader": tick.user, "sol": tick.sol_amount, "tokens": tick.token_amount,
