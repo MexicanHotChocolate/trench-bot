@@ -2547,6 +2547,7 @@ def main() -> int:
           and quiet is None and kept and "kept" in kept and after_keep["since_ms"] == after_reset["since_ms"] and len(after_keep["history"]) == 1)
 
     from tests.backup import check_backup, check_long_runs
+    from tests.big import check_big
     from tests.feeds import check_feeds
     from tests.graduates import check_graduates
     from tests.history import check_history
@@ -2577,6 +2578,7 @@ def main() -> int:
     check_pilot(check)
     check_past_day(check)
     check_new_day(check)
+    check_big(check)
     check_start(check)
     check_steady(check)
 
