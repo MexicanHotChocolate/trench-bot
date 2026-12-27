@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from luck.engine import gamblers
+from pilot.earn import earned
 
 PURCHASES = Path(__file__).parent / "purchases.json"  # written by pilot/train.py: the held-out purchases of the version that ships
 OCTOBER = Path(__file__).parent / "october.json"  # written by pilot/past.py: the same version on a day it had never seen
@@ -63,9 +64,11 @@ def report(purchases: dict[str, Any], start: float, share: float) -> str:
         if not len(x):
             continue
         one, drawn = play(x, start, share), many(x, start, share)
-        at = np.arange(len(x), dtype=float)
+        at, ok = np.arange(len(x), dtype=float), earned(x)
+        careful = play(x[ok], start, share)
         lines += [f"{name}: {len(x)} purchases, {x.mean():+.1f}% on average, {np.mean(x > 0):.0%} won",
                   f"  in the order it happened:  {start:g} SOL became {one['end']:.3f}" + (f" and had to stop after {one['played']}" if one["broke"] else "") + f", at its lowest {one['low']:.3f}",
+                  f"  if it has to earn it:      {start:g} SOL became {careful['end']:.3f} with {ok.sum()} bets (pilot/earn.py)",
                   f"  drawn again 5,000 times:   usually {drawn['typical']:.3f}, 1 in 10 worse than {drawn['bad']:.3f}, 1 in 10 better than {drawn['good']:.3f}",
                   f"  it ended higher in {drawn['up']:.0%} of them, was cut in half on the way in {drawn['halved']:.0%}, and couldn't go on in {drawn['broke']:.0%}",
                   f"  real or luck? A gambler who started with 1 has {gamblers(x, at, at):.1f}, and 100 would be proof", ""]
