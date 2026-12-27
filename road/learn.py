@@ -144,8 +144,8 @@ def train(path: Path, say: Callable[[str], None] = print) -> dict[str, Any]:
     return {"moments": sum(len(c["at"]) for c in coins), "coins": len(coins), "numbers": len(columns), "bought": bought, "average": average, "took": time.time() - began}
 
 
-def player(path: Path) -> Callable[[dict[str, Any], int], Trade | None]:
-    """The trained AI as something that plays one launch: it has to want a coin two times in a row, then it holds for its time."""
+def _brain(path: Path) -> tuple[Callable[[Coin], Any], Any, float, float]:
+    """(what it looks at, its trees, how much it has to promise, how long it holds)"""
     from pilot.model import TABLES, Trees
 
     file, look = trained(path), module(path).look
@@ -155,6 +155,29 @@ def player(path: Path) -> Callable[[dict[str, Any], int], Trade | None]:
         trees, level, hold, mark = Trees({k: z[k] for k in TABLES}, float(z["start"])), float(z["level"]), float(z["hold"]), str(z["mark"])
     if mark != _mark(path):
         raise RuleError(f"{path.name} has changed since it was trained. Train it again:  python start.py train {path}")
+    return look, trees, level, hold
+
+
+def as_rule(path: Path) -> engine.Rule:
+    """The trained AI as a rule for the playground and for live trading. It has to want a coin two times in a row, then it holds for its time."""
+    look, trees, level, hold = _brain(path)
+
+    def rule(coin: Coin) -> str | None:
+        if coin.holding:
+            return "sell" if coin.held > hold else None
+        own = coin.memory.setdefault("your AI", [-1e9, -np.inf])  # when it looked last, and what it said then
+        if coin.age - own[0] < EVERY_S:
+            return None
+        own[0], before = coin.age, own[1]
+        own[1] = float(trees(np.array([look(coin)], float))[0])
+        return "buy" if min(before, own[1]) >= level else None
+
+    return rule
+
+
+def player(path: Path) -> Callable[[dict[str, Any], int], Trade | None]:
+    """The same for a lot of recorded launches, 20 times faster: it asks about all moments of a launch at once."""
+    look, trees, level, hold = _brain(path)
     asked: dict[int, int | None] = {}
 
     def play(record: dict[str, Any], delay: int) -> Trade | None:
