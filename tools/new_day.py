@@ -1,8 +1,8 @@
 """Tests everything on a day nobody has looked at.  python -m tools.new_day FOLDER  (10 to 15 minutes)
 
 FOLDER is one day from pumpdata.fun, unzipped as it came (tools/past_day.py says where to get one). It checks the eight predictions from
-paper/predictions_december_26.md: the two crash radars, the second crash after graduation, and the AI pilot. Nothing gets trained or chosen here, all of it
-is used as it is in the repository. Only the pilot also shows what it would do if it could learn during that day, like in the running bot.
+paper/predictions_december_26.md and number 9 from predictions_december_26_more.md: the two crash radars, the second crash after graduation, and the AI pilot.
+Nothing gets trained or chosen here, all of it is used as it is in the repository. Only the pilot also shows what it would do if it could learn during that day, like in the running bot.
 
 The numbers go into FOLDER/result.json. The trades themselves stay where they are, because the archive's license doesn't allow to publish them.
 """
@@ -22,6 +22,7 @@ from typing import Any
 
 import numpy as np
 
+from pilot.earn import earned
 from pilot.look import SENSES
 from pilot.past import LOOKS_AT, START, STEP, score, shipped
 from pilot.train import SETTINGS, prepare, unpack, walk
@@ -118,6 +119,8 @@ def verdicts(r: Row) -> list[tuple[str, bool | None, str]]:
     old, both, crash, ai = r["radar"]["old"], r["radar"]["both"], r["second crash"], r["pilot"]
     share = crash["emptied"] / crash["graduates"] if "emptied" in crash else None
     ships, during = ai["ships"].get("average"), ai.get("during", {}).get("average")
+    results = np.array(ai["ships"].get("results", []), float)
+    bets = results[earned(results)] if len(results) else results
     return [
         ("1. Both radars together get at least 0.85", both["mean"] >= 0.85, f"{both['mean']:.3f}"),
         ("2. They're at most 0.02 worse than the old one alone", round(old["mean"] - both["mean"], 3) <= 0.02, f"{both['mean']:.3f}, the old one {old['mean']:.3f}"),
@@ -126,7 +129,8 @@ def verdicts(r: Row) -> list[tuple[str, bool | None, str]]:
         ("5. Holding from minute 3 to 9 loses at least 5%", None if share is None else crash["through"]["mean"] <= -5, "too few" if share is None else f"{crash['through']['mean']:+.1f}% ({crash['through']['low']:+.0f} to {crash['through']['high']:+.0f})"),
         ("6. The AI that ships loses money, but less than 15%", None if ships is None else -15 < ships < 0, "too few" if ships is None else f"{ships:+.1f}% ({ai['ships']['low']:+.0f} to {ai['ships']['high']:+.0f}, {ai['ships']['trades']} purchases)"),
         ("7. If it learns during that day it's between -8% and +3%", None if during is None else -8 <= during <= 3, "too few" if during is None else f"{during:+.1f}% ({ai['during']['low']:+.0f} to {ai['during']['high']:+.0f}, {ai['during']['trades']} purchases)"),
-        ("8. A random moment loses 8% to 13%", -13 <= ai["random"] <= -8, f"{ai['random']:+.1f}%")]
+        ("8. A random moment loses 8% to 13%", -13 <= ai["random"] <= -8, f"{ai['random']:+.1f}%"),
+        ("9. If the AI has to earn its bets, it bets on 1 in 5 purchases or less and loses at most 2 bets", None if len(results) < 2 else len(bets) <= len(results) / 5 and bets.sum() >= -200, "too few" if len(results) < 2 else f"{len(bets)} of {len(results)}, {bets.sum() / 100:+.1f} bets")]
 
 
 def tell(r: Row) -> str:
