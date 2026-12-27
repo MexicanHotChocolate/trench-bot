@@ -74,7 +74,7 @@ What it can do is know things. During that day it explained 26% of what happened
 
 My tests are a bit too hard on it, by the way. They assume 0.0005 SOL for the network with every order, but on that day half of all purchases paid 0.00009 or less. With 0.0001 the version that ships would have lost 8.0% instead of 8.8%, and the one that learns during the day 3.3% instead of 4.1%. So that's not the reason either. I left the training as it is, because something that loses money should rather buy too little.
 
-`python -m pilot.past FOLDER` repeats all of this. If there's a day in `data/past`, the bot learns from it too.
+`python -m pilot.past FOLDER` repeats all of this, and `python -m tools.new_day FOLDER` is the quick test for any other day. If there's a day in `data/past`, the bot learns from it too.
 
 ## What would $20 have become?
 

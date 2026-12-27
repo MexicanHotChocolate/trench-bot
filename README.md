@@ -102,7 +102,7 @@ So **it doesn't make money yet**. The +23.6% looked great, but most of it came f
 
 It isn't stupid, though. During the day in October it knew 26% of what would happen to a coin, and it avoids most of the bad ones. But everybody else is fast as well, and what's left of its advantage is about as big as the fees. I think that's the real result here, and I only found it because I kept testing my own good news. [How it works, how I found out, and what didn't help](docs/pilot.md). `python -m pilot.stress` shows who paid for the profit, and `python -m pilot.account 0.33` what $20 would have become.
 
-You can train it on that day too: pick 5 in `start.bat`.
+You can do the same with any other day: pick 5 in `start.bat`. It tests both radars, the second crash and the AI on a day nobody has looked at. My next one is December 26, and [what I expect](paper/predictions_december_26.md) is already written down.
 
 ## The second crash
 

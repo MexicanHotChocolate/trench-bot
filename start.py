@@ -15,12 +15,13 @@ from pathlib import Path
 HOME = Path(__file__).resolve().parent
 PAST = HOME / "data" / "past"
 A_DAY = "https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample/tree/main/data"
+ANOTHER = "https://pumpdata.fun/pump-fun-bulk-data/free-day"
 MENU = {
     "look": "Look around: the whole app with recorded coins, nothing runs",
     "bot": "Start the bot and its app. Fake money, real market",
     "report": "How is the bot doing? Everything on one page",
     "stress": "Is the AI's profit real? The hard test",
-    "past": "Let the AI learn from a whole past day",
+    "past": "Test everything on a whole past day, and let the bot learn from it",
     "luck": "Were my own trades good or just lucky?",
 }
 
@@ -54,19 +55,17 @@ def run(*arguments: str) -> int:
 
 
 def past(ask: Callable[[str], str]) -> int:
-    days = sorted(d for d in PAST.glob("*") if any(d.glob("*.parquet")))
+    days = sorted(d for d in PAST.glob("*") if any(d.rglob("*.parquet")))
     if not days:
-        print(f"You need a day first. This one is free, 1.5 GB in four files:\n  {A_DAY}\nPut them into {PAST / '2026-10-15'} and come back.")
+        print(f"You need a day first. This one is free, 1.5 GB in four files:\n  {A_DAY}\nPut them into {PAST / '2026-10-15'} and come back.\n"
+              f"Any other day costs an email address, the first one is free:\n  {ANOTHER}\nUnzip it into {PAST / 'YEAR-MONTH-DAY'}.")
         return 1
     if not works(python(), "import pyarrow"):
         if not yes(ask, "Reading it needs pyarrow (30 MB, stays in .venv). Install it?"):
             return 1
         subprocess.run([str(python()), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "pyarrow"], check=True)
-    day = str(days[-1])
-    if not any((days[-1] / "coins").glob("coins_*.npz")) and (failed := run("-m", "tools.past_day", day)):
-        return failed
-    print("Now it learns from that day and trades coins it doesn't know. That takes about 20 minutes.")
-    return run("-m", "pilot.past", day)
+    print(f"This is about {days[-1].name}. It takes 10 to 15 minutes. After that the bot learns from this day by itself.")
+    return run("-m", "tools.new_day", str(days[-1]))
 
 
 def yes(ask: Callable[[str], str], question: str) -> bool:
