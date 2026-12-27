@@ -70,7 +70,7 @@ def pilot() -> Pilot | None:
 class Watch:
     """The trades of one coin since its launch."""
 
-    __slots__ = ("asked", "born", "creator", "heard", "highest", "kept", "last", "last_slot", "late", "promise", "rows", "slots", "sold", "started", "tokens", "wallets", "whole")
+    __slots__ = ("answers", "asked", "before", "born", "creator", "heard", "highest", "kept", "last", "last_slot", "late", "promise", "rows", "slots", "sold", "started", "tokens", "wallets", "whole")
 
     def __init__(self, creator: bytes, born_slot: int = 0) -> None:
         self.creator, self.last_slot = creator, born_slot
@@ -88,6 +88,8 @@ class Watch:
         self.last: float | None = None
         self.highest = 0.0
         self.promise: float | None = None  # the growth the pilot expected when it was last asked
+        self.before: float | None = None  # what the pilot said the time before: it has to want a coin twice in a row
+        self.answers: list[tuple[int, float, float, np.ndarray | None]] = []  # (trades by then, what the nets answered, what was remembered) every time the pilot asked: it learns from them later
 
     def trade(self, wallet: bytes, is_buy: bool, sol: float, tokens: int, slot: int, progress: float, app: int = 0) -> None:
         if len(self.rows) >= MOST:
@@ -115,6 +117,7 @@ class Watch:
             return
         heard, self.heard, self.late = sorted(self.heard, key=lambda t: t[4]), [], False
         self.tokens, self.sold, self.rows, self.wallets, self.slots, self.last_slot = {}, set(), [], [], [], self.born
+        self.answers = []  # they were about another order of trades
         for trade in heard:
             self.trade(*trade)
 
@@ -128,13 +131,18 @@ class Watch:
             self.highest = max(self.highest, self.last or 0.0)
         return self.last
 
-    def worth(self) -> float | None:
-        """Does buying right now pay? Above zero means yes. None with too few trades, with a hole in them, or after a crash."""
+    def worth(self, remembered: np.ndarray | None = None) -> float | None:
+        """Does buying right now pay? Above zero means yes. None with too few trades, the first time it's asked, with a hole in the trades, or after a crash."""
         self.settle()
         model, flies = radar(), pilot()
         if model is None or flies is None or not self.whole or self.kept or len(self.rows) < FIRST:
             return None
         raw = np.array(self.rows)
-        edge = flies.edge(raw, opinion_now(model.nets, raw))
-        self.promise = edge + flies.needs
-        return edge
+        said = opinion_now(model.nets, raw)
+        self.answers.append((len(raw), float(said[0]), float(said[1]), remembered))
+        now = flies.edge(raw, said, remembered)
+        before, self.before = self.before, now
+        if before is None:
+            return None
+        self.promise = min(before, now) + flies.needs
+        return min(before, now)

@@ -24,7 +24,7 @@ from typing import Any
 
 import numpy as np
 
-from pilot.model import OWN, Pilot
+from pilot.model import OWN, Pilot, twice
 from pilot.train import (
     LEAST_TRADES,
     Coin,
@@ -40,7 +40,8 @@ from radar.grow import _end_with, _swap
 from radar.predict import Radar
 
 MIN_NEW = 500  # coins since the last round: an hour or two of pump.fun
-MOST = 4000  # the newest ones: enough to learn from, and it still fits into a laptop
+MOST = 20_000  # the newest ones: two or three days of listening
+SMALL_PC_GB, MOST_THERE = 3.0, 6000  # with less free memory than that it learns from fewer
 TEST_SHARE, LEAST_BUYS = 0.25, 30
 SURE = 0.8  # the new pilot must be ahead in this share of re-drawn tests
 HISTORY = "pilot_history.json"
@@ -60,8 +61,14 @@ def new_coins(folder: Path) -> int:
     for path in folder.glob("coins_*.npz"):
         if path.stat().st_mtime > since:
             d = read([path])
-            many += int((d["from_birth"] & (d["trades"] >= LEAST_TRADES) & (d["start"] > since)).sum()) if d else 0
+            many += int((d["from_birth"] & (d["trades"] >= LEAST_TRADES) & (d["start"] > since)).sum()) if "from_birth" in d else 0
     return many
+
+
+def _most() -> int:
+    import psutil
+
+    return MOST if psutil.virtual_memory().available > SMALL_PC_GB * 1e9 else MOST_THERE
 
 
 def collected(folder: Path, most: int = MOST) -> list[Coin]:
@@ -75,7 +82,7 @@ def collected(folder: Path, most: int = MOST) -> list[Coin]:
 
 def duel(old: Pilot, new: Pilot, coins: list[Coin]) -> dict[str, Any]:
     """Both trade the same coins. A coin without a purchase is a zero, so buying nothing beats losing."""
-    made = [first_buys(coins, [p.edges(c["x"]) for c in coins], 0.0) for p in (old, new)]
+    made = [first_buys(coins, [twice(p.edges(c["x"])) for c in coins], 0.0) for p in (old, new)]
     grew = [np.where(np.isnan(m), 0.0, growth(np.nan_to_num(m))) for m in made]
     drawn = np.random.default_rng(0).integers(0, len(coins), (1000, len(coins)))
     ahead = float(((grew[1] - grew[0])[drawn].mean(1) > 0).mean())
@@ -90,7 +97,8 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say:
         say(f"Not enough yet: {fresh} new coins, it takes {MIN_NEW}.")
         return None
     began = time.time()
-    coins = sorted((load() if base is None else base) + collected(folder), key=lambda c: c["start"])[-MOST:]
+    most = _most()
+    coins = sorted((load() if base is None else base) + collected(folder, most), key=lambda c: c["start"])[-most:]
     try:
         radar = Radar.newest(folder)
     except Exception:  # its own weights are damaged: the ones it came with are always there
@@ -109,7 +117,7 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say:
         trial = folder / "pilot_trial.npz"
         new.save(trial)
         won = _swap(trial, folder / OWN)
-    entry = {"ts": int(time.time()), "coins": cut, "tested_on": len(coins) - cut, **result, "used": won, "until": min(int(began), coins[-1]["start"]), "took_s": round(time.time() - began)}
+    entry = {"ts": int(time.time()), "senses": new.meta.get("senses", ""), "coins": cut, "tested_on": len(coins) - cut, **result, "used": won, "until": min(int(began), coins[-1]["start"]), "took_s": round(time.time() - began)}
     part = folder / (HISTORY + ".part")
     part.write_text(json.dumps([*history(folder), entry][-500:]), encoding="utf-8")
     part.replace(folder / HISTORY)
