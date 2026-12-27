@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -110,59 +110,93 @@ def recordings(path: Path = COINS) -> list[dict[str, Any]]:
     return sorted(out, key=lambda c: c["start"])
 
 
-def play(rule: Rule, record: dict[str, Any], delay: int = DELAY) -> Trade | None:
-    """One coin, at most one trade in it."""
-    coin, slots, first = Coin(), record["slot"], record["slot"][0]
-    bought: dict[int, int] = {}
-    sold: set[int] = set()
-    seen: set[int] = set()
-    waiting, due, entered, start = "", -1, 0.0, None
-    last = len(slots) - 1
+class Player:
+    """One launch, trade by trade: what a rule sees, and what its orders really get. Recorded launches (play) and live ones (road/live.py) both go through
+    here, so a rule can't behave differently when it counts. At most one trade per coin."""
 
-    def done(k: int) -> Trade:
-        return Trade(record["number"], entered, (slots[k] - first) * SLOT_S, _result(START_SOL + PER_PERCENT * record["progress"][k], coin._tokens), record["crash"] is not None and k >= record["crash"], record["start"])
+    def __init__(self, rule: Rule, delay: int = DELAY) -> None:
+        self.rule, self.delay, self.coin = rule, delay, Coin()
+        self.waiting = ""  # "buy" or "sell" while an order is on its way
+        self.due = 0  # the last block that still comes before it
+        self.entered = 0.0
+        self.result: float | None = None  # in %, once it has sold
+        self._first = self._slot = 0
+        self._start = 0.0
+        self._asked = 0  # trades there were when the order went out
+        self._bought: dict[int, int] = {}
+        self._sold: set[int] = set()
+        self._seen: set[int] = set()
 
-    for k, (slot, wallet, sol, progress, chance) in enumerate(zip(slots, record["wallet"], record["sol"], record["progress"], record["chance"], strict=True)):
-        x = START_SOL + PER_PERCENT * progress
-        start = start or x
-        coin.trades, coin.age, coin.progress, coin.price, coin.last_sol, coin._x = k + 1, (slot - first) * SLOT_S, progress, (x / start) ** 2, sol, x
-        coin.chance, coin.highest = chance, max(coin.highest, chance)
+    def trade(self, slot: int, wallet: int, sol: float, progress: float, chance: float | Callable[[], float] = 0.0) -> bool:
+        """Somebody traded. ``wallet``: 0 is the coin's creator. ``sol``: below zero for a sale. True when our own trade in this coin is over."""
+        if self.until(slot):
+            return True
+        c, x = self.coin, START_SOL + PER_PERCENT * progress
+        if not c.trades:
+            self._first, self._start = slot, x
+            c.creator_sol = max(0.0, sol)
+        self._slot = slot
+        c.trades, c.age, c.progress, c.price, c.last_sol, c._x = c.trades + 1, (slot - self._first) * SLOT_S, progress, (x / self._start) ** 2, sol, x
         if sol > 0:
-            bought[wallet] = bought.get(wallet, 0) + 1
-            coin.came_back += bought[wallet] == 2
-        elif wallet not in sold:
-            sold.add(wallet)
-            coin.sellers = len(sold)
-            coin.creator_sold |= wallet == 0
-        seen.add(wallet)
-        coin.wallets = len(seen)
-        if k == 0:
-            coin.creator_sol = max(0.0, sol)
-        coin._times.append(coin.age)
-        coin._buys.append(coin._buys[-1] + (sol > 0))
-        coin._sells.append(coin._sells[-1] + (sol <= 0))
-        coin._sol.append(coin._sol[-1] + sol)
-        if waiting:
-            if k < due:
-                continue
-            if waiting == "sell":
-                return done(k)
-            coin.holding, coin._tokens, coin._bought, entered, waiting = True, _buy(x), coin.age, coin.age, ""
-        coin.held = coin.age - coin._bought if coin.holding else 0.0
-        if k + 1 < FIRST:
-            continue
-        said = rule(coin)
+            self._bought[wallet] = self._bought.get(wallet, 0) + 1
+            c.came_back += self._bought[wallet] == 2
+        elif wallet not in self._sold:
+            self._sold.add(wallet)
+            c.sellers = len(self._sold)
+            c.creator_sold |= wallet == 0
+        self._seen.add(wallet)
+        c.wallets = len(self._seen)
+        c._times.append(c.age)
+        c._buys.append(c._buys[-1] + (sol > 0))
+        c._sells.append(c._sells[-1] + (sol <= 0))
+        c._sol.append(c._sol[-1] + sol)
+        c.chance = chance() if callable(chance) else chance
+        c.highest = max(c.highest, c.chance)
+        if not self.waiting:
+            self._ask()
+        return False
+
+    def until(self, slot: int) -> bool:
+        """Block ``slot`` has come, so orders that were due before it are in. Everybody who traded until then came first. True when our trade is over."""
+        while self.waiting and slot > self.due:
+            c, order, self.waiting = self.coin, self.waiting, ""
+            if order == "sell":
+                self.result = _result(c._x, c._tokens)
+                return True
+            c.holding, c._tokens, c._bought, self.entered = True, _buy(c._x), c.age, c.age
+            if c.trades > self._asked:  # something has happened since the order went out
+                self._ask()
+        return False
+
+    def end(self) -> None:
+        """Nobody trades this coin anymore. If we're still in, we get the last price anybody paid."""
+        if not self.until(1 << 62) and self.coin.holding:
+            self.result = _result(self.coin._x, self.coin._tokens)
+
+    def _ask(self) -> None:
+        c = self.coin
+        c.held = c.age - c._bought if c.holding else 0.0
+        if c.trades < FIRST:
+            return
+        said = self.rule(c)
         if said not in (None, "buy", "sell"):
             raise RuleError(f'A rule returns "buy", "sell" or nothing, this one returned {said!r}.')
-        if said == ("sell" if coin.holding else "buy"):
-            due = bisect_right(slots, slot + delay) - 1  # everybody who trades in these blocks comes before us
-            if due == k:  # nobody did
-                if said == "sell":
-                    return done(k)
-                coin.holding, coin._tokens, coin._bought, entered = True, _buy(x), coin.age, coin.age
-            else:
-                waiting = said
-    return done(last) if coin.holding else None  # still in at the end: sold at the last price anybody paid
+        if said == ("sell" if c.holding else "buy"):
+            self.waiting, self.due, self._asked = said, self._slot + self.delay, c.trades
+
+
+def play(rule: Rule, record: dict[str, Any], delay: int = DELAY) -> Trade | None:
+    """One recorded coin, at most one trade in it."""
+    player = Player(rule, delay)
+    for trade in zip(record["slot"], record["wallet"], record["sol"], record["progress"], record["chance"], strict=True):
+        if player.trade(*trade):
+            break
+    else:
+        player.end()
+    if player.result is None:
+        return None
+    coin = player.coin
+    return Trade(record["number"], player.entered, coin.age, player.result, record["crash"] is not None and coin.trades > record["crash"], record["start"])
 
 
 def gamblers(trades: Sequence[Trade]) -> float:
