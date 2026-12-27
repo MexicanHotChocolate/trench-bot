@@ -68,7 +68,7 @@ I tested it on 871 newer coins it had never seen, and 44 of them crashed:
 
 The alarm rang in 37 of the 44 crashes, typically 59 seconds before, and it's set so that on average at most 5% of normal coins ever set it off. The level moves with the market, and there's a proof in the paper that this keeps the promise in the long run.
 
-It has weak spots too. 43 of the 44 crashes came within about an hour after the coins it learned from. It mostly knows recipes, and of the 7 crashes with a new one it only caught 2. And its warning alone doesn't make money, but together with everything else it's what the [AI pilot](#the-ai-pilot) trades on. More about it in [`radar/`](radar/README.md).
+It has weak spots too. 43 of the 44 crashes came within about an hour after the coins it learned from. It mostly knows recipes, and of the 7 crashes with a new one it only caught 2. I also tested it on a whole day two months earlier, with 420 crashes, and there the 0.95 was **only 0.75**. Back then the people behind it didn't buy big at launch. So it has to keep learning, and the bot does that. And its warning alone doesn't make money, but together with everything else it's what the [AI pilot](#the-ai-pilot) trades on. More about it in [`radar/`](radar/README.md).
 
 ![The radar screen of the app: a list of coins with their chance of a crash. Seven of eight crashes were warned about, typically 44 seconds before](images/radar.png)
 

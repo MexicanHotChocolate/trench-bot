@@ -33,6 +33,7 @@ HERE = Path(__file__).parent
 SPLIT = 1_798_042_800  # 2026-12-23 09:20 in Denver
 LENGTH, HEAD, WIDTH, LAYERS = 96, 16, 64, 2  # it sees the first 16 trades of a coin and the last 80
 FIRST = 8  # no opinion before this many trades
+NO_APP = 255  # nobody wrote down which app these trades came from (tools/past_day.py)
 PRETRAIN, STEPS, DROP, DECAY, BLOCKS = 600, 400, 0.2, 0.1, 4
 CRASH, WALLET = 0, 1  # the questions: will this coin crash? does this trade's wallet belong to the person who will crash it?
 SHARES = (1.0, 0.5)  # how much each question counts while learning
@@ -61,7 +62,8 @@ def unpack(d: dict[str, np.ndarray]) -> list[Coin]:
         if b - a < FIRST:
             continue
         wallet, progress = d["wallet"][a:b], d["progress"][a:b] / 100
-        raw = raw_trades(wallet, d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, progress, d["app"][a:b])
+        app = d["app"][a:b]
+        raw = raw_trades(wallet, d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, progress, np.where(app == NO_APP, 0, app))
         crew = np.zeros(b - a, np.float32)
         if d["crash"][i]:
             later = np.flatnonzero(d["gap"][b + 1:stop] > 0)  # everybody who sold in the block of the crash

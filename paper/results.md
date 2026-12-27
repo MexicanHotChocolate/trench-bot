@@ -17,6 +17,23 @@ So it's real: more than every fourth coin gets emptied in its first 15 minutes, 
 
 But I have to be careful with the clock. Here I have every single trade, so I could look second by second instead of every 30 seconds. Then the danger begins at about minute 2, stays the same until minute 11, and goes down after that. Around the end of BOOST (minute 4.5 to 6) there were 39 crashes where 27 would be normal. By luck that happens in 1.7% of all cases, and I picked that window after looking. So "they wait until pump.fun's money is used up" is still only a suspicion.
 
+## December 27, 2026: the crash radar on a day it never saw
+
+The same day in October also has 420 crowd crashes (I had recorded 121), in 12,210 coins. The radar only learned from the morning of December 23. How often does it give a crash the higher number?
+
+| After | My newer recordings | The same without the app | October 15 | October 15, only the launch buy |
+|---|---|---|---|---|
+| 8 trades | 0.95 | 0.95 | 0.71 | 0.34 |
+| 15 trades | 0.95 | 0.95 | 0.75 | 0.29 |
+| 30 trades | 0.96 | 0.95 | 0.79 | 0.26 |
+| 60 trades | 0.96 | 0.96 | 0.81 | 0.25 |
+
+(0.5 is guessing. Nobody wrote down the app of the October trades, so the third column shows that the missing number isn't the reason.)
+
+The last column is why. In December whoever crashed a coin had bought a lot of it at launch. In October it was the other way around, they bought less than everybody else. The radar had learned the December recipe, and only the part of a crash that's always the same helped it in October. After 60 trades that's quite a bit.
+
+I had guessed that it knows recipes and not people, and that a new recipe is its weak spot. Now it's measured. The bot learns from every day it gets, also from this one (`python -m paper.experiments.october FOLDER` repeats the test).
+
 ## December 26, 2026: the second crash on coins from other days
 
 The [rules](predictions_history.md) were written before I looked. I drew random coins that graduated between December 12 and 22. The data limit stopped me at 75 coins with a normal pool, from all eleven days. They are in `graduates_history.json`, and `python -m tools.after_report paper/graduates_history.json` prints the numbers.

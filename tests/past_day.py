@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,7 @@ from pilot import grow
 from pilot.look import NAMES, SEEN
 from pilot.memory import NAMES as MEMORY
 from pilot.train import prepare, unpack
+from radar import grow as radar_grow
 from radar.collect import pack, read
 from tools import past_day as pd
 
@@ -69,7 +71,15 @@ def check_past_day(check: Check) -> None:
         np.savez_compressed(file, **pack([c for _, c in coins]))
         ready = prepare(unpack(read([file])), None)
         mine, more = len(grow.known(Path(tmp) / "nothing")), len(grow.known(Path(tmp)))
+        learned = radar_grow.known(Path(tmp))
     check("past day: the bot learns from it too, as soon as it's there", more == mine + 3)
+    late = [c for c in learned if c["start"] < 2_000_000]
+    check("past day: the radar as well, and it doesn't stumble over the missing app", len(late) == 3 and sum(c["crash"] for c in late) == 1 and all((c["ids"][:, 9] == 0).all() for c in late) and max(c["crew"].sum() for c in late) == 35)
+    home = Path(__file__).resolve().parents[1]
+    r = json.loads((home / "paper" / "results" / "october.json").read_text(encoding="utf-8"))
+    text, readme = ((home / n).read_text(encoding="utf-8") for n in ("paper/results.md", "README.md"))
+    lines = [f"| {n} trades | {r['december'][n]['score']:.2f} | {r['december_no_app'][n]['score']:.2f} | {r['october'][n]['score']:.2f} | {r['october'][n]['launch_buy_alone']:.2f} |" for n in ("8", "15", "30", "60")]
+    check("past day: the pages say what the radar really got in October", all(line in text for line in lines) and f"with {r['october']['all_crashes']} crashes, and there the 0.95 was **only {r['october']['15']['score']:.2f}**" in readme and f"in {r['october']['coins']:,} coins" in text)
     x = np.concatenate([c["x"] for c in ready])
     held = x[:, NAMES.index("creator still holds")]
     check("past day: the pilot can learn from it, and what nobody wrote down stays unknown", len(ready) == 3 and np.isnan(x[:, NAMES.index("share from apps")]).all() and np.isnan(x[:, SEEN:SEEN + 2]).all() and np.isfinite(x[:, :5]).all() and x.shape[1] == SEEN + 2 + len(MEMORY))

@@ -39,7 +39,7 @@ from pilot.train import (
     unpack,
 )
 from radar.collect import read
-from radar.grow import _end_with, _swap, trouble, watched
+from radar.grow import PAST, _end_with, _swap, trouble, watched
 from radar.predict import Radar
 
 MIN_NEW = 500  # coins since the last round: an hour or two of pump.fun
@@ -48,7 +48,6 @@ SMALL_PC_GB, MOST_THERE = 3.0, 6000  # with less free memory than that it learns
 TEST_SHARE, LEAST_TEST = 0.25, 400  # the newest coins are the test: half of what the bot heard itself, at least so many, but never more than this share of all
 SURE = 0.8  # the new pilot must know more in this share of re-drawn tests
 HISTORY = "pilot_history.json"
-PAST = Path(__file__).resolve().parents[1] / "data" / "past"
 TROUBLE = "pilot_trouble.txt"
 
 

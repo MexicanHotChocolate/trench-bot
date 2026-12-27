@@ -35,6 +35,7 @@ MOST_CRASHES = 1500  # the newest ones: these people change their tricks, and ol
 SURE = 0.8  # the new model must win in this share of re-drawn tests
 HISTORY = "history.json"
 TROUBLE = "trouble.txt"
+PAST = Path(__file__).resolve().parents[1] / "data" / "past"
 
 
 def history(folder: Path) -> list[dict[str, Any]]:
@@ -90,6 +91,15 @@ def collected(folder: Path) -> list[Coin]:
     return coins
 
 
+def known(folder: Path = PAST) -> list[Coin]:
+    """What it can learn from before the bot has heard anything itself: the recordings, and every past day somebody put there (tools/past_day.py). The
+    recipes change. On a day two months earlier the radar only got 0.75 instead of 0.95, because back then nobody bought big at launch."""
+    coins = load()
+    for day in sorted(folder.glob("*/coins")):
+        coins += collected(day)
+    return coins
+
+
 def _load(folder: Path) -> Radar:
     """The model in use."""
     try:
@@ -140,7 +150,7 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
         say(f"Not enough yet: {fresh} new crashes, it takes {MIN_NEW}.")
         return None
     began = time.time()
-    coins = choose((load() if base is None else base) + collected(folder))
+    coins = choose((known() if base is None else base) + collected(folder))
     marks = [c["start"] for c in coins if c["crash"] and c["born"]]
     test = max(MIN_TEST, int(len(marks) * TEST_SHARE))
     if len(marks) - test < 2 * BLOCKS:

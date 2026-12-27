@@ -26,10 +26,9 @@ import numpy as np
 
 from pilot.look import HOLD_S, moments
 from pilot.memory import NAMES, Memory
-from pilot.train import NO_APP
 from playground.engine import SLOT_S
 from radar.collect import pack
-from radar.train import FIRST
+from radar.train import FIRST, NO_APP
 from radar.watch import MOST
 
 WSOL = "So11111111111111111111111111111111111111112"

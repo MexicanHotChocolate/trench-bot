@@ -1,0 +1,106 @@
+{
+ "december": {
+  "8": {
+   "crashes": 44,
+   "others": 827,
+   "score": 0.952,
+   "low": 0.932,
+   "high": 0.97,
+   "launch_buy_alone": 0.926
+  },
+  "15": {
+   "crashes": 44,
+   "others": 628,
+   "score": 0.952,
+   "low": 0.927,
+   "high": 0.973,
+   "launch_buy_alone": 0.906
+  },
+  "30": {
+   "crashes": 44,
+   "others": 438,
+   "score": 0.957,
+   "low": 0.938,
+   "high": 0.975,
+   "launch_buy_alone": 0.88
+  },
+  "60": {
+   "crashes": 43,
+   "others": 316,
+   "score": 0.96,
+   "low": 0.941,
+   "high": 0.979,
+   "launch_buy_alone": 0.873
+  }
+ },
+ "december_no_app": {
+  "8": {
+   "crashes": 44,
+   "others": 827,
+   "score": 0.949,
+   "low": 0.927,
+   "high": 0.969,
+   "launch_buy_alone": 0.926
+  },
+  "15": {
+   "crashes": 44,
+   "others": 628,
+   "score": 0.949,
+   "low": 0.924,
+   "high": 0.973,
+   "launch_buy_alone": 0.906
+  },
+  "30": {
+   "crashes": 44,
+   "others": 438,
+   "score": 0.955,
+   "low": 0.936,
+   "high": 0.973,
+   "launch_buy_alone": 0.88
+  },
+  "60": {
+   "crashes": 43,
+   "others": 316,
+   "score": 0.959,
+   "low": 0.94,
+   "high": 0.98,
+   "launch_buy_alone": 0.873
+  }
+ },
+ "october": {
+  "8": {
+   "crashes": 420,
+   "others": 4000,
+   "score": 0.71,
+   "low": 0.694,
+   "high": 0.728,
+   "launch_buy_alone": 0.338
+  },
+  "15": {
+   "crashes": 420,
+   "others": 4000,
+   "score": 0.746,
+   "low": 0.731,
+   "high": 0.764,
+   "launch_buy_alone": 0.292
+  },
+  "30": {
+   "crashes": 420,
+   "others": 4000,
+   "score": 0.79,
+   "low": 0.773,
+   "high": 0.811,
+   "launch_buy_alone": 0.259
+  },
+  "60": {
+   "crashes": 377,
+   "others": 4000,
+   "score": 0.812,
+   "low": 0.793,
+   "high": 0.834,
+   "launch_buy_alone": 0.25
+  },
+  "coins": 12210,
+  "all_crashes": 420
+ }
+}

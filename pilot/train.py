@@ -31,7 +31,7 @@ from pilot.memory import NAMES as MEMORY
 from pilot.model import Pilot, Trees, twice
 from radar.events import raw_trades, tokens
 from radar.predict import Radar
-from radar.train import BLOCKS, FIRST, SPLIT
+from radar.train import BLOCKS, FIRST, NO_APP, SPLIT
 
 HERE = Path(__file__).parent
 COINS = HERE.parent / "radar" / "coins.npz"
@@ -42,7 +42,6 @@ SHARE = 0.2  # of all coins it buys at most: chosen on the older coins
 PICKIER = (0.06, 0.03)  # what a pickier bot would have made, for whoever sets one up (trainer/tournament.py)
 SEEDS, LEAST_TRADES = 3, 12
 PICK = 3000  # the newest coins, they decide what it looks at
-NO_APP = 255  # nobody wrote down which app the trades came from (tools/past_day.py)
 SOMEBODY = 3.0  # SOL: below that, far too many people launch with the same amount
 THREADS = min(4, os.cpu_count() or 1)  # more only get in each other's way
 Coin = dict[str, Any]
