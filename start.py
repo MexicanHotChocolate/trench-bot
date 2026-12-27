@@ -1,7 +1,8 @@
 """The one thing you need to know: double-click start.bat, or run  python start.py
 
-The first time it makes its own Python folder (.venv) and installs what the bot needs, about a minute or two. After that it asks what you want to do.
-You can also say it right away:  python start.py look | bot | report | stress | past | luck FILE
+The first time it makes its own Python folder (.venv) and installs what the bot needs (about 100 MB), which takes a few minutes. After that it asks what you want to do.
+You can also say it right away:  python start.py look | bot | report | stress | past | luck FILE | numbers
+And  python start.py setup  only installs it.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ MENU = {
     "stress": "Is the AI's profit real? The hard test",
     "past": "Test everything on a whole past day, and let the bot learn from it",
     "luck": "Were my own trades good or just lucky?",
+    "numbers": "Does it make money? The honest answer",
 }
 
 
@@ -45,7 +47,7 @@ def set_up() -> None:
     wanted = hashlib.sha256((HOME / "requirements.txt").read_bytes()).hexdigest()
     done = HOME / ".venv" / ".requirements.sha256"  # run_trench_bot.bat looks at the same file
     if not done.exists() or done.read_text(encoding="utf-8", errors="replace").strip() != wanted:
-        print("Installing what the bot needs. This takes a minute or two, only the first time ...", flush=True)
+        print("Installing what the bot needs. About 100 MB, so this takes a few minutes, but only the first time ...", flush=True)
         subprocess.run([str(python()), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(HOME / "requirements.txt")], check=True)
         done.write_text(wanted, encoding="utf-8")
 
@@ -73,6 +75,11 @@ def yes(ask: Callable[[str], str], question: str) -> bool:
 
 
 def do(what: str, rest: list[str], ask: Callable[[str], str] = input) -> int:
+    if what == "setup":  # main() has done it already
+        print("It's ready. Next:  python start.py numbers  or just  python start.py")
+        return 0
+    if what == "numbers":
+        return run("-m", "tools.numbers")
     if what == "look":
         return run("-m", "tools.demo")
     if what == "bot":
