@@ -41,6 +41,7 @@ TEACH_S = (20.0, HOLD_S, 45.0)
 SHARE = 0.2  # of all coins it buys at most: chosen on the older coins
 PICKIER = (0.06, 0.03)  # what a pickier bot would have made, for whoever sets one up (trainer/tournament.py)
 SEEDS, LEAST_TRADES = 3, 12
+PICK = 3000  # the newest coins, they decide what it looks at
 NO_APP = 255  # nobody wrote down which app the trades came from (tools/past_day.py)
 SOMEBODY = 3.0  # SOL: below that, far too many people launch with the same amount
 THREADS = min(4, os.cpu_count() or 1)  # more only get in each other's way
@@ -232,7 +233,9 @@ def first_buys(coins: Sequence[Coin], said: Sequence[np.ndarray], level: float) 
 
 
 def fit(coins: list[Coin], say: Callable[[str], None] = print) -> Pilot:
-    """A finished pilot from prepared coins. What it looks at and how picky it is gets decided on blocks of time it did not learn from."""
+    """A finished pilot from prepared coins. What it looks at and how picky it is gets decided on blocks of time it did not learn from. With a lot of coins
+    the newest ones decide that, otherwise it would take hours."""
+    everything, coins = coins, coins[-PICK:]
     block = np.arange(len(coins)) * BLOCKS // len(coins)
     senses, said, tried = pick_senses(coins, say)
     said = [twice(s) for s in said]
@@ -253,9 +256,9 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print) -> Pilot:
     always = float(np.mean([c["y"].mean() for c in coins]))
     say(f"held out: {len(r)} purchases in {len(coins)} coins, {r.mean():+.1f}% on average (range {r.mean() - 1.96 * r.std() / len(r) ** 0.5:+.1f} to {r.mean() + 1.96 * r.std() / len(r) ** 0.5:+.1f}), "
         f"at a random moment it would be {always:+.1f}%")
-    meta = {"level": round(level, 5), "made": int(time.time()), "coins": len(coins), "since": coins[0]["start"], "until": coins[-1]["start"], "names": NAMES, "senses": senses, "columns": columns, "tried": tried, "pickier": pickier, "held_out": {"trades": int((~np.isnan(made)).sum()), "average": round(float(r.mean()), 3),
+    meta = {"level": round(level, 5), "made": int(time.time()), "coins": len(everything), "since": everything[0]["start"], "until": coins[-1]["start"], "names": NAMES, "senses": senses, "columns": columns, "tried": tried, "pickier": pickier, "held_out": {"trades": int((~np.isnan(made)).sum()), "average": round(float(r.mean()), 3),
             "growth": round(float(growth(r).mean()), 3), "random": round(always, 2), "blocks": [round(float(np.nanmean(made[block == b])), 1) if (~np.isnan(made[block == b])).any() else None for b in range(BLOCKS)]}}
-    pilot = Pilot(meta, _learn(coins, columns, settings=settings))
+    pilot = Pilot(meta, _learn(everything, columns, settings=settings))
     pilot.held_out = _listed(coins, made)
     return pilot
 

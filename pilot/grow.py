@@ -1,8 +1,11 @@
 """The pilot keeps learning from every coin the bot hears.  python -m pilot.grow
 
 It doesn't need to buy a coin to learn from it. The recording says what every possible purchase in it would have made, so an hour of listening teaches as
-much as thousands of trades. After ``MIN_NEW`` new coins it learns again. The newest quarter of the coins is kept away from the new pilot, then the old and
-the new one both trade exactly those. The new one only takes over if an account grows faster with it, and not just by luck.
+much as thousands of trades. After ``MIN_NEW`` new coins it learns again. The newest coins are kept away from the new pilot, then the old and the new one
+both say what happens in exactly those. The new one only takes over if it clearly knows more, and if an account doesn't clearly shrink with it.
+
+It used to be about the money alone. But a good pilot buys in maybe 2 of 100 coins, so a test had a handful of purchases and luck decided. What it knows
+gets measured at every moment of every coin.
 
 What a recording can't say is how the bot's own orders really end (pilot/reality.py). The bot starts this by itself (trainer/tournament.py).
 """
@@ -42,9 +45,10 @@ from radar.predict import Radar
 MIN_NEW = 500  # coins since the last round: an hour or two of pump.fun
 MOST = 20_000  # the newest ones: two or three days of listening
 SMALL_PC_GB, MOST_THERE = 3.0, 6000  # with less free memory than that it learns from fewer
-TEST_SHARE, LEAST_BUYS = 0.25, 30
-SURE = 0.8  # the new pilot must be ahead in this share of re-drawn tests
+TEST_SHARE, LEAST_TEST = 0.25, 400  # the newest coins are the test: half of what the bot heard itself, at least so many, but never more than this share of all
+SURE = 0.8  # the new pilot must know more in this share of re-drawn tests
 HISTORY = "pilot_history.json"
+PAST = Path(__file__).resolve().parents[1] / "data" / "past"
 TROUBLE = "pilot_trouble.txt"
 
 
@@ -81,14 +85,29 @@ def collected(folder: Path, most: int = MOST) -> list[Coin]:
     return sorted(coins, key=lambda c: c["start"])[-most:]
 
 
+def known(folder: Path = PAST) -> list[Coin]:
+    """What it can learn from before the bot has heard anything itself: the recordings, and every past day somebody put there (tools/past_day.py). With the
+    day in October it knew three times as much about people it had never seen."""
+    coins = load()
+    for day in sorted(folder.glob("*/coins")):
+        coins += unpack(d) if (d := read(sorted(day.glob("coins_*.npz")))) else []
+    return coins
+
+
 def duel(old: Pilot, new: Pilot, coins: list[Coin]) -> dict[str, Any]:
-    """Both trade the same coins. A coin without a purchase is a zero, so buying nothing beats losing."""
-    made = [first_buys(coins, [twice(p.edges(c["x"])) for c in coins], 0.0) for p in (old, new)]
+    """Both look at the same coins. ``wiser``: how sure it is that the new one knows more about them. And both trade them: a coin without a purchase is a
+    zero, so buying nothing beats losing. ``sure`` and ``poorer``: how sure it is that an account grows faster or slower with the new one."""
+    said = [[p.edges(c["x"]) for c in coins] for p in (old, new)]
+    usual = float(np.mean([c["target"].mean() for c in coins]))
+    wrong = np.array([[float(((c["target"] - s - p.needs) ** 2).mean()) for c, s in zip(coins, own, strict=True)] for p, own in zip((old, new), said, strict=True)])
+    clueless = float(np.mean([((c["target"] - usual) ** 2).mean() for c in coins]))
+    made = [first_buys(coins, [twice(s) for s in own], 0.0) for own in said]
     grew = [np.where(np.isnan(m), 0.0, growth(np.nan_to_num(m))) for m in made]
     drawn = np.random.default_rng(0).integers(0, len(coins), (1000, len(coins)))
-    ahead = float(((grew[1] - grew[0])[drawn].mean(1) > 0).mean())
+    richer, wiser = (grew[1] - grew[0])[drawn].mean(1), float(((wrong[0] - wrong[1])[drawn].mean(1) > 0).mean())
     average = [round(float(np.nanmean(m)), 2) if (~np.isnan(m)).any() else 0.0 for m in made]
-    return {"trades": [int((~np.isnan(m)).sum()) for m in made], "average": average, "growth": [round(float(g.sum()), 2) for g in grew], "sure": round(ahead, 2)}
+    return {"trades": [int((~np.isnan(m)).sum()) for m in made], "average": average, "growth": [round(float(g.sum()), 2) for g in grew], "sure": round(float((richer > 0).mean()), 2),
+            "poorer": round(float((richer < 0).mean()), 2), "knows": [round(100 * (1 - float(w.mean()) / max(1e-9, clueless)), 1) for w in wrong], "wiser": round(wiser, 2)}
 
 
 def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say: Callable[[str], None] = print) -> dict[str, Any] | None:
@@ -99,13 +118,15 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say:
         return None
     began = time.time()
     most = _most()
-    coins = sorted((load() if base is None else base) + collected(folder, most), key=lambda c: c["start"])[-most:]
+    heard = collected(folder, most)
+    before = sorted(known() if base is None else base, key=lambda c: c["start"])
+    coins = sorted(before[-max(1, most - len(heard)):] + heard, key=lambda c: c["start"])  # what the bot heard itself always counts, however old the rest is
     try:
         radar = Radar.newest(folder)
     except Exception:  # its own weights are damaged: the ones it came with are always there
         radar = Radar.load()
     prepare(coins, radar, workers)
-    cut = int(len(coins) * (1 - TEST_SHARE))
+    cut = len(coins) - min(int(len(coins) * TEST_SHARE), max(LEAST_TEST, len(heard) // 2))
     try:
         old = Pilot.newest(folder)
     except Exception:
@@ -113,7 +134,7 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say:
     new = fit(coins[:cut], say)
     new.pickier = old.pickier  # reality counts for both
     result = duel(old, new, coins[cut:])
-    won = result["growth"][1] > result["growth"][0] and result["sure"] >= SURE and result["trades"][1] >= LEAST_BUYS
+    won = result["wiser"] >= SURE and result["poorer"] < SURE
     if won:
         trial = folder / "pilot_trial.npz"
         new.save(trial)
@@ -131,7 +152,8 @@ def stumbled(folder: Path) -> str:
 
 
 def tell(r: dict[str, Any]) -> str:
-    return (f"The AI pilot {'learned something new' if r['used'] else 'trained, but the old one stays'}: on the newest {r['tested_on']:,} coins the old one made {r['average'][0]:+.1f}% on {r['trades'][0]} purchases, "
+    knows = f"it knows {r['knows'][1]:.1f}% of what happens in the newest {r['tested_on']:,} coins, the old one {r['knows'][0]:.1f}%. " if "knows" in r else f"on the newest {r['tested_on']:,} coins: "
+    return (f"The AI pilot {'learned something new' if r['used'] else 'trained, but the old one stays'}: {knows}The old one made {r['average'][0]:+.1f}% on {r['trades'][0]} purchases there, "
             f"the new one {r['average'][1]:+.1f}% on {r['trades'][1]}")
 
 

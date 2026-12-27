@@ -588,7 +588,8 @@ def _learning(check: Check, pilot: Pilot) -> None:
         for i in range(n):
             x = np.full((4, len(NAMES)), 0.0)
             x[:, 0] = rng.normal(size=4)
-            out.append({"x": x, "y": 25 * x[:, 0] - 10 + rng.normal(0, 5, 4), "at": np.arange(4), "start": int(time.time()) - 10**6 + i, "crash": False, "trades": 20})
+            y = 25 * x[:, 0] - 10 + rng.normal(0, 5, 4)
+            out.append({"x": x, "y": y, "target": growth(y), "at": np.arange(4), "start": int(time.time()) - 10**6 + i, "crash": False, "trades": 20})
         return out
 
     def knows(sign: float) -> Pilot:
@@ -600,6 +601,7 @@ def _learning(check: Check, pilot: Pilot) -> None:
     clever, clueless = knows(1.0), knows(-1.0)
     better, worse, equal = grow.duel(clueless, clever, fresh), grow.duel(clever, clueless, fresh), grow.duel(clever, clever, fresh)
     check("pilot: in the duel the better one wins, the worse one and an equal one don't", better["sure"] == 1.0 and better["growth"][1] > better["growth"][0] and worse["sure"] == 0.0 and equal["sure"] == 0.0)
+    check("pilot: knowing more is enough to win, also if there are hardly any purchases to compare", better["wiser"] == 1.0 and better["knows"][1] > better["knows"][0] and worse["wiser"] == 0.0 and equal["wiser"] == equal["poorer"] == 0.0 and worse["poorer"] == 1.0)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         real = {n: getattr(grow, n) for n in ("prepare", "fit", "collected", "new_coins")}

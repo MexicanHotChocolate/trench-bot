@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pilot import grow
 from pilot.look import NAMES, SEEN
 from pilot.memory import NAMES as MEMORY
 from pilot.train import prepare, unpack
@@ -60,8 +61,12 @@ def check_past_day(check: Check) -> None:
     coins = [found[k] for k in range(3)]
     pd.remember(t, coins)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        np.savez_compressed(Path(tmp) / "coins_000.npz", **pack([c for _, c in coins]))
-        ready = prepare(unpack(read([Path(tmp) / "coins_000.npz"])), None)
+        file = Path(tmp) / "2026-10-15" / "coins" / "coins_000.npz"
+        file.parent.mkdir(parents=True)
+        np.savez_compressed(file, **pack([c for _, c in coins]))
+        ready = prepare(unpack(read([file])), None)
+        mine, more = len(grow.known(Path(tmp) / "nothing")), len(grow.known(Path(tmp)))
+    check("past day: the bot learns from it too, as soon as it's there", more == mine + 3)
     x = np.concatenate([c["x"] for c in ready])
     held = x[:, NAMES.index("creator still holds")]
     check("past day: the pilot can learn from it, and what nobody wrote down stays unknown", len(ready) == 3 and np.isnan(x[:, NAMES.index("share from apps")]).all() and np.isnan(x[:, SEEN:SEEN + 2]).all() and np.isfinite(x[:, :5]).all() and x.shape[1] == SEEN + 2 + len(MEMORY))

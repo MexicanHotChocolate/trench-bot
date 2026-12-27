@@ -29,9 +29,9 @@ def python() -> Path:
     return HOME / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
 
-def works(exe: Path) -> bool:
+def works(exe: Path, code: str = "") -> bool:
     try:
-        return subprocess.run([str(exe), "-c", ""], capture_output=True, check=False).returncode == 0
+        return subprocess.run([str(exe), "-c", code], capture_output=True, check=False).returncode == 0
     except OSError:
         return False
 
@@ -58,7 +58,7 @@ def past(ask: Callable[[str], str]) -> int:
     if not days:
         print(f"You need a day first. This one is free, 1.5 GB in four files:\n  {A_DAY}\nPut them into {PAST / '2026-10-15'} and come back.")
         return 1
-    if subprocess.run([str(python()), "-c", "import pyarrow"], capture_output=True, check=False).returncode:
+    if not works(python(), "import pyarrow"):
         if not yes(ask, "Reading it needs pyarrow (30 MB, stays in .venv). Install it?"):
             return 1
         subprocess.run([str(python()), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "pyarrow"], check=True)
