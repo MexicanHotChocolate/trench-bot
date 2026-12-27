@@ -1,0 +1,159 @@
+"""Teaches the pilot when buying pays.  python -m pilot.train  (about three minutes on a laptop; needs scikit-learn)
+
+Every moment in every recorded coin is a trade that could have been made. So one coin teaches hundreds of answers, and nothing has to be bought to find out:
+what one could know at that moment (pilot/look.py), what the crash radar's AI thought of it, and what buying there and selling 30 seconds later made, with
+all fees and late orders. Trees learn to predict that from the first two.
+
+They don't learn the plain result but how much an account grows that puts 30% into it. A plain average loves one trade that makes 900%, somebody with
+real money doesn't. On the older coins that was better, and so was asking the radar (docs/pilot.md has the numbers).
+
+It must never be scored with an opinion of the radar on a coin the radar learned from. Each of its nets skipped one block of time, so that one is asked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from collections.abc import Callable, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from pilot.look import NAMES, moments, numbers, opinions, results
+from pilot.model import Pilot, Trees
+from radar.events import raw_trades, tokens
+from radar.predict import Radar
+from radar.train import BLOCKS, FIRST, SPLIT
+
+HERE = Path(__file__).parent
+COINS = HERE.parent / "radar" / "coins.npz"
+STAKE = 0.3  # the share of the account in the growth it learns
+SHARE = 0.2  # of all coins it buys at most: chosen on the older coins
+SEEDS, LEAST_TRADES = 3, 12
+Coin = dict[str, Any]
+
+
+def unpack(d: dict[str, np.ndarray]) -> list[Coin]:
+    """Every coin that was heard from its first trade on, oldest first. ``raw`` has all its trades, also the crash, and ``at`` the moments before that."""
+    coins, stops = [], np.cumsum(d["trades"])
+    for i in np.flatnonzero(d["from_birth"]):
+        a, b = int(stops[i] - d["trades"][i]), int(stops[i])
+        if b - a < LEAST_TRADES:
+            continue
+        raw = raw_trades(d["wallet"][a:b], d["sol"][a:b], d["gap"][a:b], d["part"][a:b] / 1000, d["progress"][a:b] / 100, d["app"][a:b])
+        at = moments(raw)
+        at = at[at < d["before"][i]]
+        if len(at):
+            coins.append({"raw": raw, "at": at, "start": int(d["start"][i]), "crash": bool(d["crash"][i]), "trades": int(d["before"][i])})
+    return sorted(coins, key=lambda c: c["start"])
+
+
+def load(path: Path = COINS) -> list[Coin]:
+    with np.load(path) as z:
+        return unpack({k: z[k] for k in z.files})
+
+
+def _blocks(starts: np.ndarray, marks: Sequence[int], blocks: int) -> np.ndarray:
+    return np.searchsorted([marks[len(marks) * k // blocks] for k in range(1, blocks)], starts, "right")
+
+
+def _ask(job: tuple[list[Any], list[Coin]]) -> list[np.ndarray]:
+    nets, coins = job
+    return [opinions(nets, tokens(c["raw"][:c["trades"]]), c["at"]) for c in coins]
+
+
+def prepare(coins: list[Coin], radar: Radar, workers: int = 4) -> list[Coin]:
+    """Adds what the pilot sees (``x``) and what came out (``y``). The radar's opinion is left out where it could have learned the coin itself."""
+    older = [c for c in coins if c["start"] <= radar.meta["until"]]
+    fair = not radar.own and radar.meta["until"] < SPLIT  # the one that came with the code: which net skipped which coins is known
+    marks = sorted(c["start"] for c in older if c["crash"] and c["trades"] >= FIRST)
+    jobs: list[tuple[list[Any], list[Coin]]] = []
+    if fair and len(marks) >= BLOCKS:
+        block = _blocks(np.array([c["start"] for c in older]), marks, BLOCKS)
+        jobs += [([radar.nets[b]], [c for c, own in zip(older, block, strict=True) if own == b]) for b in range(BLOCKS)]
+    fresh = [c for c in coins if c["start"] > radar.meta["until"]]
+    jobs += [(radar.nets, fresh[k::workers]) for k in range(workers) if fresh[k::workers]]
+    for c in coins:
+        c["x"] = np.c_[numbers(c["raw"], c["at"]), np.full((len(c["at"]), 2), np.nan)]
+        c["y"] = results(c["raw"], c["at"])
+    with ProcessPoolExecutor(workers) as pool:
+        for (_, group), said in zip(jobs, pool.map(_ask, jobs), strict=True):
+            for c, o in zip(group, said, strict=True):
+                c["x"][:, -2:] = o
+    return coins
+
+
+def growth(result: np.ndarray, stake: float = STAKE) -> np.ndarray:
+    return 100 * np.log1p(stake * np.clip(result, -100, 1000) / 100)
+
+
+def _learn(coins: Sequence[Coin], seeds: int = SEEDS) -> Trees:
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    x, y = np.concatenate([c["x"] for c in coins]), growth(np.concatenate([c["y"] for c in coins]))
+    weight = np.concatenate([np.full(len(c["at"]), 1 / len(c["at"])) for c in coins])  # every coin counts the same, however long it lived
+    return Trees.of([HistGradientBoostingRegressor(max_iter=150, learning_rate=0.05, max_leaf_nodes=12, min_samples_leaf=300, l2_regularization=20, max_features=0.5, early_stopping=False, random_state=s)
+                     .fit(x, y, sample_weight=weight / weight.mean()) for s in range(seeds)])
+
+
+def first_buys(coins: Sequence[Coin], said: Sequence[np.ndarray], level: float) -> np.ndarray:
+    """The result of each coin's first moment that is worth it, NaN for a coin that never had one."""
+    out = np.full(len(coins), np.nan)
+    for i, (c, s) in enumerate(zip(coins, said, strict=True)):
+        good = np.flatnonzero(s >= level)
+        if len(good):
+            out[i] = c["y"][good[0]]
+    return out
+
+
+def fit(coins: list[Coin], say: Callable[[str], None] = print) -> Pilot:
+    """A finished pilot from prepared coins. How picky it is gets decided on blocks of time it did not learn from."""
+    block = np.arange(len(coins)) * BLOCKS // len(coins)
+    said: list[np.ndarray] = [np.zeros(0)] * len(coins)
+    for b in range(BLOCKS):
+        trees = _learn([c for c, own in zip(coins, block, strict=True) if own != b])
+        for i in np.flatnonzero(block == b):
+            said[i] = trees(coins[i]["x"])
+    level = max(0.0, float(np.quantile([s.max() for s in said], 1 - SHARE)))  # and never something it expects to lose on
+    made = first_buys(coins, said, level)
+    r = made[~np.isnan(made)]
+    always = float(np.mean([c["y"].mean() for c in coins]))
+    say(f"held out: {len(r)} purchases in {len(coins)} coins, {r.mean():+.1f}% on average (range {r.mean() - 1.96 * r.std() / len(r) ** 0.5:+.1f} to {r.mean() + 1.96 * r.std() / len(r) ** 0.5:+.1f}), "
+        f"at a random moment it would be {always:+.1f}%")
+    meta = {"level": round(level, 5), "made": int(time.time()), "coins": len(coins), "since": coins[0]["start"], "until": coins[-1]["start"], "names": NAMES, "held_out": {"trades": len(r), "average": round(float(r.mean()), 3),
+            "growth": round(float(growth(r).mean()), 3), "random": round(always, 2), "blocks": [round(float(np.nanmean(made[block == b])), 1) if (~np.isnan(made[block == b])).any() else None for b in range(BLOCKS)]}}
+    return Pilot(meta, _learn(coins))
+
+
+def judge(pilot: Pilot, coins: Sequence[Coin]) -> dict[str, Any]:
+    """Its purchases in coins it has never seen."""
+    made = first_buys(coins, [pilot.edges(c["x"]) for c in coins], 0.0)
+    r = made[~np.isnan(made)]
+    if not len(r):
+        return {"coins": len(coins), "trades": 0}
+    half = 1.96 * float(r.std()) / len(r) ** 0.5
+    return {"coins": len(coins), "trades": len(r), "won": round(float((r > 0).mean()), 3), "average": round(float(r.mean()), 2), "low": round(float(r.mean()) - half, 2), "high": round(float(r.mean()) + half, 2),
+            "typical": round(float(np.median(r)), 2), "without_best": round(float(np.sort(r)[:-1].mean()), 2) if len(r) > 1 else 0.0, "growth": round(float(growth(r).mean()), 3), "random": round(float(np.mean([c["y"].mean() for c in coins])), 2)}
+
+
+def main() -> None:
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--judge", action="store_true", help="learn on the older coins only and score it on the newer ones, without saving")
+    only_judge, began = parser.parse_args().judge, time.time()
+    coins = prepare(load(), Radar.load())
+    print(f"{len(coins):,} coins, {sum(len(c['at']) for c in coins):,} moments, ready after {time.time() - began:.0f} s", flush=True)
+    if only_judge:
+        pilot = fit([c for c in coins if c["start"] < SPLIT])
+        print(json.dumps({**pilot.meta["held_out"], "newer coins": judge(pilot, [c for c in coins if c["start"] >= SPLIT])}, indent=1))
+    else:
+        fit(coins).save(HERE / "weights.npz")
+        print(f"saved pilot/weights.npz, {(HERE / 'weights.npz').stat().st_size / 1000:.0f} KB, after {time.time() - began:.0f} s")
+
+
+if __name__ == "__main__":
+    main()
