@@ -50,7 +50,7 @@ from math_engine.worker import RUG_MODEL_PATH
 from pilot import grow as pilot_grow
 from pilot import reality as pilot_reality
 from pilot.model import Pilot
-from radar.grow import MIN_NEW, history, new_crashes
+from radar.grow import MIN_NEW, history, new_crashes, trouble
 from radar.watch import HOME as RADAR_HOME
 from rpc.helius_client import SolanaRpc
 from strategies.params import clamp_params, initial_population
@@ -1532,7 +1532,7 @@ class TrainerService:
                 code = await job.wait()
                 rounds = pilot_grow.history(RADAR_HOME)
                 if code or rounds[-1:] == before:
-                    logger.warning("AI pilot: training ended without a result (code %s)", code)
+                    logger.warning("AI pilot: training ended without a result (code %s) %s", code, pilot_grow.stumbled(RADAR_HOME))
                     continue
                 self.status["pilot"]["round"] = rounds[-1]
                 logger.info("%s", pilot_grow.tell(rounds[-1]))
@@ -1553,7 +1553,7 @@ class TrainerService:
                 code = await job.wait()
                 rounds = history(RADAR_HOME)
                 if code or rounds[-1:] == before:  # (not by counting: the history keeps only the last 500)
-                    logger.warning("Crash radar: training ended without a result (code %s)", code)
+                    logger.warning("Crash radar: training ended without a result (code %s) %s", code, trouble(RADAR_HOME))
                     continue
                 await self._tell_radar(rounds[-1])
             except Exception:

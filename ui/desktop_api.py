@@ -1707,10 +1707,10 @@ class DesktopApi:
         from pilot.model import OWN, REALITY, Pilot
         from radar.watch import HOME
 
-        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN, HOME / grow.HISTORY, HOME / REALITY)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
+        files = [p.stat().st_mtime if p.exists() else 0.0 for p in (HOME / OWN, HOME / grow.HISTORY, HOME / REALITY, HOME / grow.TROUBLE)] + [max((p.name for p in HOME.glob("coins_*.npz")), default="")]
         if files != self._pilot_files:
             pilot, rounds = Pilot.newest(HOME), grow.history(HOME)
-            self._pilot_facts = {"coins": pilot.meta["coins"], "senses": pilot.meta.get("senses", ""), "own": files[0] > 0, "rounds": len(rounds), "last": rounds[-1] if rounds else None, "needed": grow.MIN_NEW, "waiting": self._pilot_facts.get("waiting"),
+            self._pilot_facts = {"coins": pilot.meta["coins"], "senses": pilot.meta.get("senses", ""), "own": files[0] > 0, "rounds": len(rounds), "last": rounds[-1] if rounds else None, "stumbled": grow.stumbled(HOME), "needed": grow.MIN_NEW, "waiting": self._pilot_facts.get("waiting"),
                                  "reality": orjson.loads((HOME / REALITY).read_bytes()) if files[2] else None}
             self._pilot_files = files
             threading.Thread(target=lambda facts=self._pilot_facts: facts.update(waiting=grow.new_coins(HOME)), daemon=True).start()

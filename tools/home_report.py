@@ -45,7 +45,7 @@ def trouble(folder: Path = LOG_DIR) -> list[str]:
 
 def radar() -> list[str]:
     from radar.collect import read
-    from radar.grow import history
+    from radar.grow import history, trouble
     from radar.watch import HOME
 
     files = sorted(HOME.glob("coins_*.npz"))
@@ -56,6 +56,8 @@ def radar() -> list[str]:
         lines.append(f"The alarm has {100 * float(alarm['share']):.1f}% to give away (it starts with 5%, below 0% it stays silent).")
     except (OSError, ValueError, KeyError):
         pass
+    if why := trouble(HOME):
+        lines.append(f"The last training stumbled: {why}")
     rounds = history(HOME)
     lines += [f"Training on {datetime.datetime.fromtimestamp(r['ts']):%B %d, %H:%M}: score {r['old']:.3f} to {r['new']:.3f}"
               + (f", warns of {r['caught'][1]:.0%} instead of {r['caught'][0]:.0%}" if "caught" in r else "") + (", the new model took over." if r["used"] else ", the old one stays.") for r in rounds[-5:]]
@@ -71,6 +73,8 @@ def pilot(database: Path) -> list[str]:
     lines = [f"It learned from {flies.meta['coins']:,} coins{' that the bot heard itself' if (HOME / 'pilot.npz').exists() else ' (the ones it came with)'}, and {grow.new_coins(HOME):,} new ones wait for the next round (it takes {grow.MIN_NEW}). It looks at {flies.meta.get('senses', 'the coin and the radar')}."]
     if database.exists():
         lines.append(reality.tell(reality.check(reality.trades(database, int(1000 * flies.meta.get("made", 0))))))
+    if why := grow.stumbled(HOME):
+        lines.append(f"The last training stumbled: {why}")
     return lines + [f"Training on {datetime.datetime.fromtimestamp(r['ts']):%B %d, %H:%M}: {grow.tell(r)}" for r in grow.history(HOME)[-5:]]
 
 

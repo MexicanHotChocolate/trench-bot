@@ -16,6 +16,7 @@ import json
 import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ NORMAL_PER_CRASH = 12  # nearly all coins just die, more of them teach nothing n
 MOST_CRASHES = 1500  # the newest ones: these people change their tricks, and old ones make the model slow to follow
 SURE = 0.8  # the new model must win in this share of re-drawn tests
 HISTORY = "history.json"
+TROUBLE = "trouble.txt"
 
 
 def history(folder: Path) -> list[dict[str, Any]]:
@@ -181,6 +183,29 @@ def _end_with(parent: int) -> None:
     os._exit(1)
 
 
+def watched(folder: Path, name: str, work: Callable[[], Any]) -> int:
+    """Training runs in its own process and nobody sees its screen. If it stumbles, this file says why, and it's empty again after the next good round."""
+    path = folder / name
+    try:
+        work()
+    except Exception:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{time.strftime('%Y-%m-%d %H:%M')}\n{traceback.format_exc()}", encoding="utf-8")
+        raise
+    if path.exists():
+        path.write_text("", encoding="utf-8")
+    return 0
+
+
+def trouble(folder: Path, name: str = TROUBLE) -> str:
+    """Why the last training stumbled, in one line. Empty if it didn't."""
+    try:
+        lines = (folder / name).read_text(encoding="utf-8").strip().splitlines()
+    except OSError:
+        return ""
+    return f"{lines[-1].strip()} ({lines[0]})" if lines else ""
+
+
 def main() -> int:
     from radar.watch import HOME
 
@@ -192,8 +217,7 @@ def main() -> int:
         threading.Thread(target=_end_with, args=(options.parent,), daemon=True).start()
     import psutil
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)  # never slow down the bot
-    grow(HOME, workers=options.workers)
-    return 0
+    return watched(HOME, TROUBLE, lambda: grow(HOME, workers=options.workers))
 
 
 if __name__ == "__main__":

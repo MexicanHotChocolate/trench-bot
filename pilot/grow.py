@@ -36,7 +36,7 @@ from pilot.train import (
     unpack,
 )
 from radar.collect import read
-from radar.grow import _end_with, _swap
+from radar.grow import _end_with, _swap, trouble, watched
 from radar.predict import Radar
 
 MIN_NEW = 500  # coins since the last round: an hour or two of pump.fun
@@ -45,6 +45,7 @@ SMALL_PC_GB, MOST_THERE = 3.0, 6000  # with less free memory than that it learns
 TEST_SHARE, LEAST_BUYS = 0.25, 30
 SURE = 0.8  # the new pilot must be ahead in this share of re-drawn tests
 HISTORY = "pilot_history.json"
+TROUBLE = "pilot_trouble.txt"
 
 
 def history(folder: Path) -> list[dict[str, Any]]:
@@ -125,6 +126,10 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, say:
     return entry
 
 
+def stumbled(folder: Path) -> str:
+    return trouble(folder, TROUBLE)
+
+
 def tell(r: dict[str, Any]) -> str:
     return (f"The AI pilot {'learned something new' if r['used'] else 'trained, but the old one stays'}: on the newest {r['tested_on']:,} coins the old one made {r['average'][0]:+.1f}% on {r['trades'][0]} purchases, "
             f"the new one {r['average'][1]:+.1f}% on {r['trades'][1]}")
@@ -141,8 +146,7 @@ def main() -> int:
         threading.Thread(target=_end_with, args=(options.parent,), daemon=True).start()
     import psutil
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)  # never slow down the bot
-    grow(HOME, workers=options.workers)
-    return 0
+    return watched(HOME, TROUBLE, lambda: grow(HOME, workers=options.workers))
 
 
 if __name__ == "__main__":
