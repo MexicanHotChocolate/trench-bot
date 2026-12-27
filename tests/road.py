@@ -1,0 +1,92 @@
+"""road/: everybody takes the same exam, nobody can pass it by luck or by looking ahead, and an AI you train plays exactly like a rule. Called by tests/offline_checks.py."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import shutil
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from luck.engine import Trades
+from playground import engine
+from road import exam, learn
+
+Check = Callable[[str, bool], None]
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _record(sol: list[float], gaps: list[int]) -> dict:
+    x = np.cumsum(sol)
+    return {"number": 7, "start": 0, "slot": np.cumsum([0, *gaps]).tolist(), "wallet": list(range(len(sol))), "sol": sol, "progress": (100 * x / 85.005).tolist(), "chance": [0.0] * len(sol), "crash": None}
+
+
+def _trades(r: list[float], day_s: float = 86_400 / 10) -> Trades:
+    at = np.arange(len(r)) * day_s
+    return Trades(np.array(r, float), at, at + 60, [str(k) for k in range(len(r))], ["all"] * len(r))
+
+
+def _said(main: Callable[[list[str]], int], *arguments: str) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        return main(list(arguments)), out.getvalue()
+
+
+def check_road(check: Check) -> None:
+    good = [12.0, 9.0, -6.0, 15.0, -4.0] * 60  # 300 trades in 30 days, +5.2% on average
+    live, test = exam.of_trades("x", _trades(good), live=True), exam.of_trades("x", _trades(good))
+    check("exam: somebody who's really good passes all six gates, but only if it was live", live.ready and test.passed == 5 and test.gates[5].passed is None and not test.ready)
+    check("exam: 30 tries make the proof 30 times harder", exam.of_trades("x", _trades(good), tried=30).gates[4].seen.endswith("(it takes 3,000)"))
+    lucky = exam.of_trades("x", _trades([-5.0] * 97 + [900.0, 800.0, 700.0]), live=True)
+    check("exam: three lucky trades don't get anybody through", lucky.average > 15 and lucky.gates[2].passed is False and lucky.gates[4].passed is False and not lucky.ready)
+    faded = exam.of_trades("x", _trades([30.0] * 60 + [-5.0] * 60), live=True)
+    check("exam: who only won in the first half fails the second gate", faded.average > 0 and faded.gates[1].passed is False)
+    short, thin = exam.of_trades("x", _trades(good, 600), live=True), exam.of_trades("x", _trades(good[:20], 86_400), live=True)
+    check("exam: two days aren't live enough, and 20 trades aren't enough for anything", short.gates[5].passed is False and thin.gates[0].passed is False and thin.gates[5].passed is False)
+    empty = exam.grade("x", [], [], 1.0)
+    check("exam: a bot that never buys passes nothing", empty.passed == 0 and "NOT READY" in exam.tell(empty))
+
+    # an AI's purchases have to cost the same as a rule's, also with late orders and at the end of a coin
+    coins, same = engine.recordings()[::23], True
+    for record in coins:
+        for k in (7, 20, 45, len(record["slot"]) - 1):
+            if 7 <= k < len(record["slot"]):
+                for delay in (engine.DELAY, exam.LATE):
+                    rule = lambda c, k=k: "buy" if c.trades == k + 1 else "sell" if c.holding and c.held > 30 else None  # noqa: E731
+                    same &= engine.play(rule, record, delay) == learn.outcome(record, k, 30.0, delay)
+    check("train: what it learns from is exactly what a rule would have made", same)
+    grows = _record([5.0] + [0.5] * 60, [3] * 60)
+    changed = {**grows, "sol": grows["sol"][:30] + [-0.1] * 31, "progress": grows["progress"][:30] + [1.0] * 31}
+    look = learn.module(learn.EXAMPLE).look
+    (at, x), (at2, x2) = learn.moments(look, grows), learn.moments(look, changed)
+    early = at < 30
+    check("train: what an AI sees never depends on what comes later", early.sum() > 5 and np.array_equal(at, at2) and np.array_equal(x[early], x2[early]) and not np.array_equal(x[~early], x2[~early]))
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        own = Path(tmp) / "own.py"
+        shutil.copyfile(learn.EXAMPLE, own)
+        untrained = _said(exam.main, str(own))
+        shutil.copyfile(learn.trained(learn.EXAMPLE), learn.trained(own))
+        copied = exam.of_rule(own)
+        own.write_text(own.read_text(encoding="utf-8").replace("coin.trades,", "coin.trades * 2,"), encoding="utf-8")
+        stale = _said(exam.main, str(own))
+        own.write_text("def look(coin):\n    return [1] * (1 + coin.trades % 2)\n", encoding="utf-8")
+        uneven = _said(learn.main, str(own))
+        own.write_text("def look(coin):\n    return [coin.nothing]\n", encoding="utf-8")
+        broken = _said(learn.main, str(own))
+        own.write_text("HOLD = 10\n\n\ndef look(coin):\n    return [coin.price, coin.wallets, coin.recent(5).sol]\n", encoding="utf-8")
+        done = _said(learn.main, str(own))
+        after = _said(exam.main, str(own), "--tried", "3")
+    check("train: without training, or changed since then, it says what to do", untrained[0] == stale[0] == 1 and "hasn't learned anything yet" in untrained[1] and "has changed since it was trained" in stale[1])
+    check("train: a mistake in the file is said in words", uneven[0] == broken[0] == 1 and "same amount of numbers" in uneven[1] and "AttributeError" in broken[1])
+    check("train: a new AI learns in one go and can take the exam", done[0] == 0 and "looks at 3 numbers" in done[1] and "always sells after 10 s" in done[1] and after[0] == 0 and "of 6" in after[1] and "(it takes 300)" in after[1])
+
+    board = exam.everybody()
+    page = (ROOT / "README.md").read_text(encoding="utf-8")
+    first = next(c for c in board if c.who == "first_ai")
+    check("exam: the table in the README is what comes out", exam.table(board) in page)
+    check("exam: copying an example doesn't change its result", copied.gates == first.gates and first.average > 10 and first.gates[2].passed is False)
+    check("exam: nobody has passed so far, and the README says so", not any(c.ready for c in board) and "Nobody has passed it yet" in page)
