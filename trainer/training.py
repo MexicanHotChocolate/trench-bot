@@ -872,7 +872,8 @@ class TrainingCoordinator:
     async def _stake_review(self, s: Session, bots: dict[str, dict[str, Any]]) -> str:
         """Money follows results: each bot's share of the paper wallet from its live record of training trades over the last
         RECORD_HOURS (star 0.40, normal 0.25, weak 0.15 SOL); a drainer sits out until it is replaced at the next evolution. And only a
-        bot whose record is proof bets the normal size (paper_ledger.py)."""
+        bot whose record is proof bets the normal size (paper_ledger.py). The AI pilots also have to be up in their last trades (pilot/earn.py)."""
+        from pilot.earn import may_bet
         from trainer.paper_ledger import PROOF_HOURS, RECORD_HOURS, TIER_STAKES, proof, set_proof, set_stake
 
         tiers = await self._live_tiers()
@@ -884,6 +885,8 @@ class TrainingCoordinator:
         for bot_id in bots:
             own = [(roi, (opened, closed)) for _net, roi, opened, closed in long_record.get(bot_id, ())] + [(0.0, (int(opened or 0), math.inf)) for b, opened in still_open if b == bot_id]
             result = proof([roi for roi, _ in own], [when for _, when in own])
+            if result["proven"] and bots[bot_id].get("strategy") == "pilot":
+                result["proven"] = may_bet([roi for roi, (_, closed) in own if closed < math.inf])
             set_proof(bot_id, result)
             if result["proven"] != bool((ledger["bots"].get(bot_id) or {}).get("proven")):
                 proved.append(f"{bot_id} {'proved itself and bets the normal size' if result['proven'] else 'bets small again'}")

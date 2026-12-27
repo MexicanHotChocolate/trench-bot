@@ -160,6 +160,8 @@ def _bots(check: Callable[[str, bool], None], rng: np.random.Generator) -> None:
         bots, said = asyncio.run(_review(Path(folder)))
     check("prove it first: in the trainer the same results are a proof one after the other, and none when 60 trades were open at once",
           bots["Bot_01"]["proven"] is True and bots["Bot_02"]["proven"] is False and bots["Bot_01"]["proof"]["trades"] == bots["Bot_02"]["proof"]["trades"] == 180 and "Bot_01 proved itself" in said)
+    check("prove it first: an AI pilot with a proof bets small again when its last 50 trades went wrong, long before the proof itself is gone",
+          bots["Bot_04"]["proven"] is True and bots["Bot_03"]["proven"] is False and bots["Bot_03"]["proof"]["money"] == bots["Bot_04"]["proof"]["money"] >= 100)
     check("prove it first: this test leaves the real paper ledger alone", was == (PAPER_LEDGER.read_bytes() if PAPER_LEDGER.exists() else None))
 
 
@@ -178,15 +180,16 @@ async def _review(folder: Path) -> tuple[dict[str, Any], str]:
         async with aiosqlite.connect(folder / "bot.sqlite3") as db:
             columns = await (await db.execute("PRAGMA table_info(positions_ledger)")).fetchall()
             trades = [("Bot_01", (400 - k) * 60_000, 30_000, k, "CLOSED_TP") for k in range(180)] + [("Bot_02", (400 - k // 60) * 60_000, 40_000, k, "CLOSED_TP") for k in range(180)] + [("Bot_01", 1000, None, 0, "OPEN")]
+            trades += [(bot, (400 - k) * 60_000, 30_000, k, "CLOSED_TP") for bot in ("Bot_03", "Bot_04") for k in range(180)] + [(bot, (200 - k) * 60_000, 30_000, -1, "CLOSED_SL") for bot in ("Bot_03", "Bot_04") for k in range(50)]
             for n, (bot, ago, held, k, status) in enumerate(trades):
-                row = {"position_id": f"p{n}", "bot_id": bot, "entry_signal_ts_ms": now - ago, "closed_ts_ms": now - ago + held if held else None, "net_realized_pnl_lamports": (40, 40, -30)[k % 3] * 10**6, "entry_spend_lamports": 10**8,
+                row = {"position_id": f"p{n}", "bot_id": bot, "entry_signal_ts_ms": now - ago, "closed_ts_ms": now - ago + held if held else None, "net_realized_pnl_lamports": ((40, 40, -30)[k % 3] if k >= 0 else -1) * 10**6, "entry_spend_lamports": 10**8,
                        "status": status, "strategy_type": "final_stretch", "venue": "PUMPFUN", "execution_mode": "PAPER_SIMULATE_TX"}
                 row.update({c[1]: "x" if "TEXT" in c[2].upper() else 0 for c in columns if c[3] and c[4] is None and c[1] not in row and not c[5]})
                 await db.execute(f"INSERT INTO positions_ledger ({','.join(row)}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
             coach = object.__new__(training.TrainingCoordinator)
             coach.svc = SimpleNamespace(conn=db, settings=SimpleNamespace(min_position_sol=0.08))
             coach._reload_engine = lambda *_a: None
-            said = await coach._stake_review(SimpleNamespace(notes=[], log=lambda *_a: None), {"Bot_01": {}, "Bot_02": {}})
+            said = await coach._stake_review(SimpleNamespace(notes=[], log=lambda *_a: None), {"Bot_01": {}, "Bot_02": {}, "Bot_03": {"strategy": "pilot"}, "Bot_04": {"strategy": "final_stretch"}})
         return paper_ledger.read_paper_ledger(path)["bots"], said
     finally:
         for (module, name), function in real.items():
