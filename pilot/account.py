@@ -18,6 +18,7 @@ import numpy as np
 from luck.engine import gamblers
 
 PURCHASES = Path(__file__).parent / "purchases.json"  # written by pilot/train.py: the held-out purchases of the version that ships
+OCTOBER = Path(__file__).parent / "october.json"  # written by pilot/past.py: the same version on a day it had never seen
 NETWORK = 0.00005  # SOL for one purchase and its sale, as the bot pays it: fee, priority and tip
 LOCKED = 0.00207  # SOL that every open coin locks until it is sold
 LEAST_BET = 0.01  # SOL
@@ -71,12 +72,18 @@ def report(purchases: dict[str, Any], start: float, share: float) -> str:
     return "\n".join([*lines, "This is a test on recordings and with fake money. It says nothing about tomorrow, and it's no advice to try it with real money."])
 
 
+def everything() -> dict[str, Any]:
+    """The hardest test first."""
+    october = json.loads(OCTOBER.read_text(encoding="utf-8"))["the version that ships"]
+    return {"A whole day in October it had never seen": {"results": october["results"]}, **json.loads(PURCHASES.read_text(encoding="utf-8"))}
+
+
 def main() -> int:
     ask = argparse.ArgumentParser(prog="python -m pilot.account", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("sol", type=float, nargs="?", default=0.2)
     ask.add_argument("--share", type=float, default=10.0, help="how much of the account goes into every purchase, in %%")
     a = ask.parse_args()
-    print(report(json.loads(PURCHASES.read_text(encoding="utf-8")), a.sol, a.share / 100))
+    print(report(everything(), a.sol, a.share / 100))
     return 0
 
 

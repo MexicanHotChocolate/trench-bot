@@ -440,7 +440,7 @@ def _harder(check: Check, coins: list[Coin]) -> None:
 
 
 def _page(check: Check, pilot: Pilot) -> None:
-    from pilot.account import PURCHASES, many
+    from pilot.account import PURCHASES, many, play
 
     home, flat = Path(__file__).resolve().parents[1], lambda t: " ".join(t.split())
     page, readme = (flat((home / p).read_text(encoding="utf-8")) for p in ("docs/pilot.md", "README.md"))
@@ -448,7 +448,12 @@ def _page(check: Check, pilot: Pilot) -> None:
     strict = f"{new['trades']} purchases, {new['average']:+.1f}% on average (range {new['low']:+.0f}% to {new['high']:+.0f}%), and {new['without_best']:+.1f}% without the best one"
     rows = [f"| {r['promise']} | {r['trades']} | {r['average']:+.1f}% (±{r['range']:.0f}) | {r['without_best_3']:+.1f}% |" for r in walked]
     check("pilot: its page says what came out for the version that ships", strict in page and all(r in page for r in rows) and pilot.meta["senses"].removesuffix(", carefully") in page)
-    check("pilot: the README says the same", f"{new['average']:+.1f}%" in readme and f"{walked[0]['average']:+.1f}%" in readme)
+    october = json.loads((home / "pilot" / "october.json").read_text(encoding="utf-8"))
+    ships, during, strangers, back = (october[k] for k in ("the version that ships", "always learned from the past, normal", "always learned from the past, strangers only, normal", "learned from that day, trades my recordings, normal"))
+    check("pilot: the README says what it made in my recordings, and what it lost on a day it had never seen", f"{walked[0]['average']:+.1f}% ({walked[0]['trades']} purchases" in readme and f"**{ships['average']:+.1f}%** ({ships['trades']} purchases, range {ships['low']:.0f}% to {ships['high']:.0f}%)" in readme
+          and f"{during['average']:+.1f}% ({during['trades']} purchases" in readme and f"{october['coins']:,} coins" in readme)
+    check("pilot: so does its page", all(f"| {r['trades']} | {r['average']:+.1f}% | {r['low']:+.1f} to {r['high']:+.1f} | {r['row_up']:.0%} |" in page for r in (ships, during, strangers, back)) and f"{october['moments']:,} more moments" in page
+          and f"A random moment lost {-october['random']['that day']:.1f}%" in page and abs(np.mean(ships["results"]) - ships["average"]) < 0.06 and len(ships["results"]) == ships["trades"])
     bought = json.loads(PURCHASES.read_text(encoding="utf-8"))
     live = next(v["results"] for k, v in bought.items() if k.startswith("Always"))
     twenty = many(np.array(live), 0.33, 0.1)
@@ -465,7 +470,9 @@ def _page(check: Check, pilot: Pilot) -> None:
             np.allclose(test, live, atol=0.006), f"The AI bought {own.sum()} of these coins and made {test[own].mean():+.1f}%" in page,
             f"the other {(~own).sum()} purchases made {test[~own].mean():+.1f}%, and 50 in a row end in profit in only {stress.ends_up(test[~own]):.0%}" in page, f"Without their coins it's {test[~own].mean():+.1f}%" in readme, f"not only which coin, it's {stress.ends_up(test, people):.0%}" in page]
     check("stress: the page says what the command says, also the part about the one person", all(ok) and all(f"| {a} | {b} |" in page for a, b in zip(told["0"], told["1"], strict=True)))
-    check("account: the page says what $20 would have become", len(live) == walked[0]["trades"] and f"usually {twenty['typical']:.2f} SOL" in page and f"1 in 10 below {twenty['bad']:.2f}" in page and f"cut in half on the way in {twenty['halved']:.0%}" in page)
+    there, drawn = play(np.array(ships["results"]), 0.33, 0.1), many(np.array(ships["results"]), 0.33, 0.1)
+    check("account: the page says what $20 would have become on that day", f"In October 0.33 SOL became {there['end']:.3f}" in page and f"only 1 in {round(1 / drawn['up'], -2):.0f} ended higher" in page)
+    check("account: and in my recordings", len(live) == walked[0]["trades"] and f"usually {twenty['typical']:.2f} SOL" in page and f"1 in 10 below {twenty['bad']:.2f}" in page and f"cut in half on the way in {twenty['halved']:.0%}" in page)
 
 
 def _walks(check: Check) -> None:
