@@ -74,7 +74,9 @@ So it can take slow orders and bad prices. What it can't take is losing one pers
 
 Somebody launched 21 coins on the morning of the 23rd, from 13 wallets, and put exactly 19.98 SOL into every one of them. In some of them a second wallet then put in up to 60 SOL and the price went up about four times within half a minute. The AI bought 7 of these coins and made +212.4% on average. **Without that person the other 78 purchases made +6.6%, and 50 in a row end in profit in only 61%.** If I count it as luck who shows up, and not only which coin, it's 82% (88% if it promised at least 1).
 
-I like this number a lot less than the +23.6%, but it's the more honest one. The bot has to find the next person like that when this one stops.
+It gets worse. I ran the real-life test again, but this time it never got to learn from that person's coins: 62 purchases, -5.9%. And when it never learned from anybody whose coins it then had to trade (same launch amount, 3 SOL or more), it made 103 purchases with -2.6%. A random moment loses 10.7%, so it does know something about strangers, but not enough to pay the fees. **Most of what it earned, it had learned by heart about one person.**
+
+That can still work, because the bot learns again every hour or two and these people launch coin after coin. But then it has to find the next one in time, and I can't test that with a few recorded hours. It needs days of listening.
 
 ## What didn't help
 

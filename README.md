@@ -94,7 +94,7 @@ It doesn't have to trade to learn. After a coin is over I know every trade in it
 | **The whole bot with the AI, in a recorded hour it didn't know** | **+32.2%** (92 trades in 30 coins) |
 | **The AI, always learning from the past like the running bot** | **+23.6%** (85 purchases, range +0% to +47%) |
 
-That looks good, but **it's not proven**. Only about every third purchase wins, and it's all from a few recorded hours. Most of the profit even comes from one single person, who launched coin after coin with exactly 19.98 SOL. Without their coins it's +6.6% (`python -m pilot.stress` shows that, and what slow orders and bad prices do). [My own luck tool](luck/README.md) says it could still be luck, and that 40 to 90 more trades like these would settle it. [How it works, what $20 would have become, and what didn't help](docs/pilot.md). What has to happen on new coins is [written down](paper/predictions_pilot_2.md).
+That looks good, but **it's not proven**. Only about every third purchase wins, and it's all from a few recorded hours. Most of the profit even comes from one single person, who launched coin after coin with exactly 19.98 SOL. Without their coins it's +6.6% (`python -m pilot.stress` shows that, and what slow orders and bad prices do), and if the AI never learned from that person at all, it loses 5.9%. [My own luck tool](luck/README.md) says it could still be luck, and that 40 to 90 more trades like these would settle it. [How it works, what $20 would have become, and what didn't help](docs/pilot.md). What has to happen on new coins is [written down](paper/predictions_pilot_2.md).
 
 ## The second crash
 
