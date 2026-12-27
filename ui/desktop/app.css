@@ -296,7 +296,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--text); }
 .progress-cell { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; min-width: 140px; }
 
 /* radar */
-#radar-learned dd { font-size: 13.5px; font-weight: 500; letter-spacing: 0; }
+#radar-learned dd, #pilot-learned dd { font-size: 13.5px; font-weight: 500; letter-spacing: 0; }
 #radar-table .sub.pos { color: var(--pos); }
 #radar-table .sub.warn { color: var(--warn); }
 .radar-wait { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
