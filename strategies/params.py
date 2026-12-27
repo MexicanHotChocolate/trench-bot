@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 ParamKind = Literal["float", "int", "bool"]
-STRATEGIES: tuple[str, ...] = ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "social_scout", "launch_ride")
+STRATEGIES: tuple[str, ...] = ("final_stretch", "wallet_convergence", "second_leg", "cex_momentum", "social_scout", "launch_ride", "pilot")
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +200,17 @@ PARAM_SPACES: dict[str, tuple[ParamSpec, ...]] = {
         _p("position_size_pct", 10.0, 3.0, 25.0),
         _p("slippage_bps", 1500, 300, 3000, "int"),  # the price runs while the order is on its way
         _p("exit_on_dev_sell", False, kind="bool", sigma=0.0),  # the crash is one block: reacting to it changes nothing
+        _p("reflex_sell_pct_supply", 25.0, 2.0, 25.0, sigma=0.0),
+        _p("dd_size_cut_pct", 15.0, 5.0, 50.0),
+    ),
+    # The AI decides (strategies/pilot.py). Evolution must not touch what it learned with: how long it holds, and that there is no tight stop
+    "pilot": (
+        _p("extra_edge", 0.0, 0.0, 5.0),  # how much pickier than the pilot itself this bot is
+        _p("hold_s", 30, 15, 60, "int", sigma=0.0),
+        _p("stop_loss_pct", 95.0, 30.0, 95.0, sigma=0.0),
+        _p("position_size_pct", 10.0, 3.0, 25.0),
+        _p("slippage_bps", 1500, 300, 3000, "int"),
+        _p("exit_on_dev_sell", False, kind="bool", sigma=0.0),
         _p("reflex_sell_pct_supply", 25.0, 2.0, 25.0, sigma=0.0),
         _p("dd_size_cut_pct", 15.0, 5.0, 50.0),
     ),
