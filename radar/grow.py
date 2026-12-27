@@ -26,10 +26,21 @@ import numpy as np
 from radar.collect import read
 from radar.guarantee import rings, set_alarm
 from radar.predict import OWN_WEIGHTS, Radar, shipped_stamp
-from radar.train import BLOCKS, STEPS, Coin, examples, fit, load, ranking, save, unpack
+from radar.train import (
+    BLOCKS,
+    HERE,
+    Coin,
+    examples,
+    fit,
+    load,
+    many_steps,
+    ranking,
+    save,
+    unpack,
+)
 
 MIN_NEW = 40  # crashes since the last round: an hour or two of pump.fun
-TEST_SHARE, MIN_TEST = 0.25, 15  # the newest crashes, which only judge
+TEST_SHARE, MIN_TEST = 0.25, 15  # the newest crashes only judge: half of the new ones, at least so many, but never more than this share of all
 NORMAL_PER_CRASH = 12  # nearly all coins just die, more of them teach nothing new
 MOST_CRASHES = 1500  # the newest ones: these people change their tricks, and old ones make the model slow to follow
 SURE = 0.8  # the new model must win in this share of re-drawn tests
@@ -92,12 +103,13 @@ def collected(folder: Path) -> list[Coin]:
 
 
 def known(folder: Path = PAST) -> list[Coin]:
-    """What it can learn from before the bot has heard anything itself: the recordings, and every past day somebody put there (tools/past_day.py). The
-    recipes change. On a day two months earlier the radar only got 0.75 instead of 0.95, because back then nobody bought big at launch."""
-    coins = load()
-    for day in sorted(folder.glob("*/coins")):
-        coins += collected(day)
-    return coins
+    """What it can learn from before the bot has heard anything itself: my recordings, the day in October that comes with the code, and every other past day
+    somebody put into data/past (tools/past_day.py). The recipes change, so every other day helps."""
+    coins = [c for day in sorted(folder.glob("*/coins")) for c in collected(day)]
+    october = load(HERE / "october.npz")
+    if not any(october[0]["start"] <= c["start"] <= october[-1]["start"] for c in coins):
+        coins += october
+    return load() + coins
 
 
 def _load(folder: Path) -> Radar:
@@ -152,13 +164,13 @@ def grow(folder: Path, base: list[Coin] | None = None, *, workers: int = 2, step
     began = time.time()
     coins = choose((known() if base is None else base) + collected(folder))
     marks = [c["start"] for c in coins if c["crash"] and c["born"]]
-    test = max(MIN_TEST, int(len(marks) * TEST_SHARE))
+    test = max(MIN_TEST, min(int(len(marks) * TEST_SHARE), fresh // 2))
     if len(marks) - test < 2 * BLOCKS:
         say("Not enough older crashes to learn from yet.")
         return None
     learn_on, judge_on = [c for c in coins if c["start"] < marks[-test]], [c for c in coins if c["start"] >= marks[-test]]
     many = sum(c["crash"] for c in learn_on)
-    meta, nets = fit(learn_on, say, workers, steps or int(STEPS * min(2.5, max(1.0, many / 100))), invent=True)
+    meta, nets = fit(learn_on, say, workers, steps or many_steps(many), invent=True)
     path = folder / OWN_WEIGHTS
     in_use, trial = _load(folder), folder / "trial.npz"
     save(trial, meta, nets)

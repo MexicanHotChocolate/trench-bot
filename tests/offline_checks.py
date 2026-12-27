@@ -2554,6 +2554,7 @@ def main() -> int:
     from tests.past_day import check_past_day
     from tests.pilot import check_pilot
     from tests.playground import check_playground
+    from tests.radar_days import check_days, check_round, check_words
     from tests.radar_simple import check_simple
     from tests.start import check_start
     from tests.traders import check_ahead, check_traders
@@ -2567,6 +2568,9 @@ def main() -> int:
     check_graduates(check)
     check_history(check)
     check_simple(check)
+    check_days(check)
+    check_round(check)
+    check_words(check)
     check_playground(check)
     check_luck(check)
     check_pilot(check)
