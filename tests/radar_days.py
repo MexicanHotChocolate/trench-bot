@@ -100,7 +100,7 @@ def check_words(check: Check) -> None:
     """What the pages say about the two radars is what the test said."""
     home = Path(__file__).resolve().parents[1]
     r = json.loads((home / "paper" / "results" / "two_days.json").read_text(encoding="utf-8"))
-    text, readme, page = ((home / n).read_text(encoding="utf-8") for n in ("paper/results.md", "README.md", "radar/README.md"))
+    text, readme, page = ((home / n).read_text(encoding="utf-8") for n in ("paper/results.md", "docs/findings.md", "radar/README.md"))
     days, tries = ("my newer recordings", "the end of October 15"), ("alone", "together", "equally_loud")
     rows = [f"| {n} | " + " | ".join(f"{x:.3f}" for d in days for x in (r["alone"][d]["moments"][n]["old"], r["alone"][d]["moments"][n]["new"], r["equally_loud"][d]["moments"][n]["new"])) + " |" for n in r["alone"][days[0]]["moments"]]
     worse = [r[k][days[0]]["mean"]["old"] - r[k][days[0]]["mean"]["new"] for k in tries]

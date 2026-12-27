@@ -194,7 +194,7 @@ def _written(check: Callable[[str, bool], None]) -> None:
     last = [c["last_minute"] for c in boost["coins"]]
     check("results: pump.fun's own buying is the one that was measured", f"{boost['with']} of {boost['graduates']} graduates have one new wallet" in text and f"every {boost['middle']['every']:.0f} seconds" in text
           and f"about {boost['middle']['buys']:.0f} times" in text and f"around {boost['middle']['sol']:g} SOL together" in text and min(last) > 4.8 and max(last) < 5.5)
-    page, readme = ((home / name).read_text(encoding="utf-8") for name in ("radar/index.html", "README.md"))
+    page, readme = ((home / name).read_text(encoding="utf-8") for name in ("radar/index.html", "docs/findings.md"))
     check("results: the page, the README and the app say the same numbers", f"I checked {len(mine) + len(random)} of them from 13 days. {len(both)} lost most" in page and page.count('r="11" fill="var(--red)"') == len(both)
           and f"{whole['emptied']} of {len(day)} graduates got emptied, and minute 3 to 9 cost {-whole['through']['mean']:.1f}%" in readme and f"{len(gone[1])} of those {len(random)} coins got emptied" in readme and f"lost {-cost['mean']:.1f}% on average" in readme
           and f"{len(both)} of {len(mine) + len(random)} graduates I checked" in (home / "ui/desktop/app.js").read_text(encoding="utf-8"))
