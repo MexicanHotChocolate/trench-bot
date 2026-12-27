@@ -1,97 +1,107 @@
-# Trench Bot
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="Trench Bot" height="64"></picture></p>
 
-[![tests](https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+<p align="center">A training ground for trading bots. Train one, or bring your own,<br>and find out if it's ready for real money <i>before</i> it costs you any.</p>
 
-![218 wallets buy a brand new coin. 186 of them sell in the same moment, most likely one person](radar/crash.svg)
+<p align="center"><a href="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml"><img src="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT"></a> <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+"></p>
 
-This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 of them sold in the same fifth of a second. That's most likely one person with a lot of wallets. I built a small AI model that tries to see this coming, a bot that lets this AI trade with fake money and learns from every coin it hears, and a place where you can test your own trading rules on real launches.
+![The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, nobody is at the end yet](images/road.svg)
 
-## Start here
+Every trading bot looks great in its own backtest. Mine made +23.6% per trade, and I was super happy. Then I tested it on a day it had never seen, and it lost 8.8%. Most of the profit had come from one single person, and the AI had learned them by heart.
 
-**The easy way:** [download it](https://github.com/MexicanHotChocolate/trench-bot/archive/refs/heads/main.zip), unzip it and double-click `start.bat` (on Linux or a Mac: `python start.py`). It installs what it needs into its own folder and asks what you want to do. You need [Python 3.12 or newer](https://www.python.org/downloads/).
+I think nearly everybody who builds a bot, trains one, buys one or trades by hand runs into this, and most people find out with real money. So this is what I wish I'd had: one road from the first idea to a bot that may trade real money, with six gates on the way that don't let you fool yourself.
+
+At the end of it is the final bot. **It doesn't exist yet.** I'm training mine in here, everything in this repo is part of that, and you can train yours on the same road. Everybody takes the same exam. Nobody has passed it yet, me included.
+
+## Where do you start?
+
+| You... | Do this | You need |
+|---|---|---|
+| **want to train your own AI** | `python start.py train` (it takes less than a minute) | Python |
+| **have a bot or a backtest**, for any market | `python start.py exam my_trades.csv` | Python |
+| **trade by hand** | the same with the trades you've exported, or open [this page](luck/index.html) and drop them in | Python, or only a browser |
+| **have an idea for a rule** | type it into [the playground](playground/index.html) and press Run | a browser |
+| **just want to look around** | `python start.py look`, or [guess if a crowd is real](radar/index.html), against my AI | Python, or only a browser |
+
+(Download the pages and open them, they run on your computer and upload nothing.)
+
+**The easy way:** [download everything](https://github.com/MexicanHotChocolate/trench-bot/archive/refs/heads/main.zip), unzip it and double-click `start.bat` (on Linux or a Mac: `python start.py`). It installs what it needs into its own folder and shows you a menu. You need [Python 3.12 or newer](https://www.python.org/downloads/). GitHub tries exactly that on fresh Windows, Mac and Linux computers after every change.
 
 **Or let your AI do it:** open the folder in Claude Code and type `/trench-bot`, in Codex type `$trench-bot`, and in Gemini CLI or Antigravity just say "set up trench-bot". It installs everything, asks before anything big, explains how it works and tells you honestly if it makes money. [This is what it gets told](.claude/skills/trench-bot/SKILL.md).
 
-Or pick one thing:
+No keys, no wallet, no sign-up.
 
-| I want to... | Do this | You need |
-|---|---|---|
-| **guess if a crowd is real**, against the AI | download [`radar/index.html`](radar/index.html) and open it | a browser |
-| **test my trading strategy** on 1,483 real launches | download [`playground/index.html`](playground/index.html) and open it, or in Python: `python -m playground playground/rules/take_profit.py` | a browser, or NumPy |
-| **find out if my bot is good or just lucky** (any bot, any market) | download [`luck/index.html`](luck/index.html), open it and drop in your trades, or in Python: `python -m luck trades.csv` | a browser, or NumPy |
-| **use the crash radar** in my own code | `pip install git+https://github.com/MexicanHotChocolate/trench-bot`, then `crash-radar --example` | NumPy |
-| **look up any coin** | `python -m radar.check COIN` or `python -m tools.graduate COIN` | the requirements |
-| **know if it makes money** | `python start.py numbers` | the requirements |
-| **see the whole app** with recorded coins | `python -m tools.demo` | the requirements |
-| **run small scripts** like a live list of new coins | [the cookbook](cookbook/README.md) | the requirements |
+## 1. Train it
 
-For everything that needs Python:
-
-```
-git clone https://github.com/MexicanHotChocolate/trench-bot
-cd trench-bot
-pip install -r requirements.txt
-```
-
-No keys, no wallet, no sign-up. Nothing in here can send a real transaction.
-
-## Does your strategy really work?
-
-![The playground: a rule on the left, and on the right what it made. The classic "out at +30% or -20%" loses 4% per trade](images/playground.png)
+Your AI is one small file. You only decide what it looks at:
 
 ```python
-# my_rule.py
-def rule(coin):
-    if coin.trades == 20 and coin.chance < 0.1:   # chance: what the crash radar thinks
-        return "buy"
-    if coin.holding and (coin.profit > 30 or coin.held > 60):
-        return "sell"
+# my_bots/my_ai.py
+HOLD = 30  # seconds until it sells again
+
+def look(coin):
+    now = coin.recent(10)
+    return [coin.trades, coin.price, coin.wallets, coin.sellers / coin.wallets, coin.chance, now.buys, now.sol]
 ```
 
-`python -m playground my_rule.py` plays it on real launches in a second or two, with all fees and with orders that arrive late. The [browser version](playground/index.html) does the same in JavaScript, and a test checks that both make exactly the same trades. It also counts how many rules you've tried, because with enough tries one always looks good. **So far every rule in there loses money, mine too.** If you beat it, [show me](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose). [How it works](playground/README.md)
+`python start.py train` plays it through 612 real pump.fun launches, works out what buying at every single moment would have made (with all fees, and with orders that arrive late), and learns from that. If you'd rather write a rule yourself, that works too: [the playground](playground/README.md) has everything you can use, and seven examples.
 
-## Is your bot good or just lucky?
+`coin.chance` is my [crash radar](docs/findings.md). It says how likely it is that one person with a lot of wallets is behind the whole crowd.
 
-![A page that judges a list of trades. For the luckiest of 50 coin flippers it says: this could be luck](images/luck.png)
+## 2. The exam
 
-Drop in the trades of any bot or backtest, and it tells you if the profit is real. A normal t-test is easy to fool: I made up 20 bots that flip coins and buy the same 30 memecoins, and it called 34% of those records good. Mine was fooled in 0.1%, and it has a proof that it's never more than 1%, no matter how wild the trades are. It also shows if all of the profit comes from a few lucky trades. My own bots don't pass. [How it works](luck/README.md)
+This is the first AI that `train` makes for you, on 871 launches it has never seen:
 
-## The crash radar
+```
+THE EXAM: first_ai
 
-After every trade it answers two questions: will one person crash this coin, and is this wallet one of theirs? It never sees a wallet address, only what the wallets do. It's four small transformers plus one simple formula (318,488 numbers together), written in plain NumPy, and it trains in 100 seconds on my laptop.
+  FAIL  1. Enough trades                    46 (it takes 50)
+  pass  2. Wins on coins it has never seen  +21.1% per trade on 871 launches
+  FAIL  3. Still wins without its best 3    -4.6%
+  pass  4. Survives a bad day               +17.8% with late orders and worse prices
+  FAIL  5. Can't be luck                    a gambler made 2.3 out of 1 (it takes 100)
+   -    6. Did it live                      a backtest can't show that
 
-I tested it on 871 newer coins it had never seen, and 44 of them crashed:
+NOT READY FOR REAL MONEY: 2 of 6
+Next: Let it trade more often, or for longer. With so few trades even a coin flip looks like a genius.
+```
 
-| After a coin's first 15 trades | Score (0.5 is guessing, 1 is perfect) |
++21% per trade on new coins! It would be easy to stop here and call it a winner. But take away its three best trades and it loses money.
+
+| Gate | What it stops |
 |---|---|
-| The radar, 318,488 numbers | 0.95 |
-| Simple counting, 113 numbers | 0.95 |
-| Boosted trees | 0.93 |
-| Only how much the creator bought | 0.91 |
+| 1. Enough trades | 12 trades and a big smile |
+| 2. Wins on coins it has never seen | an AI that has learned the past by heart |
+| 3. Still wins without its best 3 | one lucky coin that pays for everything |
+| 4. Survives a bad day | an edge that needs perfect prices and instant orders |
+| 5. Can't be luck | trying 100 versions until one looks good ([how it knows](luck/README.md)) |
+| 6. Did it live | every mistake a backtest can hide, on 14 different days |
 
-The alarm of this first radar rang in 37 of the 44 crashes, typically 59 seconds before, and it's set so that on average at most 5% of normal coins ever set it off. The level moves with the market, and there's a proof in the paper that this keeps the promise in the long run.
+It takes rules, AIs, and the trades of any other bot as CSV or JSON, like Freqtrade or TradingView write them. So far:
 
-It has weak spots too. 43 of the 44 crashes came within about an hour after the coins it learned from. It mostly knows recipes, and of the 7 crashes with a new one it only caught 2. I also tested it on a whole day two months earlier, with 420 crashes, and there the 0.95 was **only 0.75**. Back then the people behind it didn't buy big at launch. So now there are two radars, the first one and one that learned both days, and the higher warning counts. At the end of that day in October they get 0.97 together instead of 0.76, and on my recordings 0.92 instead of 0.95. Their alarm rings in 126 of the 140 crashes there, the first one alone in 10. On my recordings it's 32 of 44 instead of 37, so knowing two recipes costs a bit. By [the rule I had written down](paper/results.md) that failed twice before I used them anyway, because nobody knows which recipe comes next. The bot's own training starts with both days as well. And its warning alone doesn't make money, but together with everything else it's what the [AI pilot](#the-ai-pilot) trades on. More about it in [`radar/`](radar/README.md).
+| Who | Gates | Average per trade | Trades |
+|---|---|---|---|
+| first_ai | 2 of 6 | +21.1% | 46 |
+| follow_the_crowd | 1 of 6 | -3.1% | 408 |
+| my 20 bots with rules, live on paper | 1 of 6 | -3.7% | 1,847 |
+| take_profit | 1 of 6 | -4.0% | 590 |
+| buy_everything | 1 of 6 | -6.7% | 798 |
+| the AI pilot | 1 of 6 | -8.8% | 185 |
+| listen_to_the_radar | 1 of 6 | -10.3% | 359 |
+| real_crowds_only | 1 of 6 | -10.6% | 160 |
+| ride_the_scammer | 0 of 6 | -3.4% | 29 |
+| late_and_strong | 0 of 6 | -8.9% | 19 |
 
-![The radar screen of the app: a list of coins with their chance of a crash. Seven of eight crashes were warned about, typically 44 seconds before](images/radar.png)
+If you beat them, [show me](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose) and you're in the table.
 
-### What I found out about these crashes
+## 3. Let it trade live, with fake money
 
-I recorded 121 of them in less than four hours. Of 6,578 wallets that mostly took part in crashes, not one traded again the next evening (7% of the others did). This means a blacklist only helps for about ten minutes.
+`python start.py live my_bots/my_ai.py` lets your bot trade every new launch on pump.fun while it happens. It sees exactly what it saw in training (a test compares every trade), its orders arrive about a second late, and every trade goes into a file that you take back to the exam. It needs about 0.8 GB of internet per hour, so please not on a hotspot (I jammed a holiday Wi-Fi like that).
 
-It's also a pretty bad business. The curve pays what other people put in, minus what their coins are still worth, minus fees. In 64% of the crashes hardly anyone else had bought, and by most ways of counting the typical crash earned about nothing.
+My own bots do the same with a whole app around them: [how that works](docs/live.md).
 
-You can even check a crowd by hand, because in a real one people come back. After 60 trades at least two wallets had bought again in 73% of the normal coins, but only in 2% of the crash coins.
+## 4. The final bot
 
-And I found no sign that the order of the trades matters. If it doesn't, just counting them is enough (the proof is in the paper), and 113 numbers get almost as far as the big model.
-
-## The AI pilot
-
-The radar can say if a coin will crash. The pilot answers the question that matters: **does buying right now pay?** It looks at every coin on pump.fun twice a second, and when it says yes two times in a row, a bot buys on paper and sells 30 seconds later.
-
-It sees how fast a coin moves, who holds it and how much profit they're sitting on, and it remembers how every wallet and every creator did in the coins before. What of that it really uses gets decided in every training, on coins it hasn't learned from.
-
-It doesn't have to trade to learn. After a coin is over I know every trade in it, so it can work out what buying at any moment would have made, with all fees and late orders. After 500 new coins it trains again, and the new version has to beat the old one. If its paper trades end worse than it promised, it gets pickier, and it has to earn every bigger bet: [only while its last 50 coins are up](docs/pilot.md#it-has-to-earn-it). On the day in October that rule would have stopped every single one of its 185 bets.
+My AI looks at every coin on pump.fun twice a second and asks one question: **does buying right now pay?** After 500 new coins it trains again, and the new version has to beat the old one. It has to earn every bigger bet: [only while its last 50 coins are up](docs/pilot.md#it-has-to-earn-it). On that day in October this rule would have stopped every single one of its 185 bets.
 
 | Average per purchase, all fees | |
 |---|---|
@@ -105,69 +115,40 @@ So **it doesn't make money yet**. The +23.6% looked great, but most of it came f
 
 It isn't stupid, though. During the day in October it knew 26% of what would happen to a coin, and it avoids most of the bad ones. But knowing what's bad isn't enough. I gave it orders that take 0.2 seconds, a second AI that decides when to sell, and no fees at all, and its favorite coins still only end up around zero. I think that's the real result here, and I only found it because I kept testing my own good news. [How it works, how I found out, and what didn't help](docs/pilot.md). `python -m pilot.stress` shows who paid for the profit, and `python -m pilot.account 0.33` what $20 would have become.
 
-All of my models are tiny. A big one that was pretrained on half the internet (1.7 billion numbers) is [ready to be taught](big/README.md) as soon as I'm back at a real graphics card, and it has to beat the small ones and its own twin with random numbers.
+What's next: more days (I've [written](paper/predictions_december_26.md) [down](paper/predictions_december_26_more.md) what I expect from December 26 before I have the data), and [a much bigger model](big/README.md) as soon as I'm back at a real graphics card.
 
-You can do the same with any other day: pick 5 in `start.bat`. It tests both radars, the second crash and the AI on a day nobody has looked at. My next one is December 26, and [what](paper/predictions_december_26.md) [I expect](paper/predictions_december_26_more.md) is already written down.
+**When does it trade real money?** When a bot has passed all six gates, and not a day earlier. Until then there's no code in this repo that could send a real transaction, and a test makes sure of that. Then it will be your money and your decision. Passing means that the usual ways to fool yourself are ruled out. It doesn't mean that it wins tomorrow.
 
-## The second crash
+## What's in here, and what it's for
 
-When a coin fills its curve it "graduates" to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, usually in a single block. Almost all of them were from one morning, so I wrote down rules and then checked random coins from eleven other days, straight from the blockchain. **32 of those 75 coins got emptied in their first 15 minutes.** Someone who bought at minute 3 and sold at minute 9 lost 13.6% on average. Then I got every trade of a whole day in October: 211 of 776 graduates got emptied, and minute 3 to 9 cost 11.5%.
+| Part | Its job on the road |
+|---|---|
+| [`road/`](road) | the road itself: training, the exam, live trading |
+| [`playground/`](playground/README.md) | 1,483 real launches to train and test on |
+| [`radar/`](radar/README.md) | the crash radar, the best thing your AI can look at. Also on its own: `pip install git+https://github.com/MexicanHotChocolate/trench-bot` |
+| [`luck/`](luck/README.md) | gate 5: gamblers who bet on your trades. Without a real edge they get rich at most once in 100 times |
+| [`pilot/`](docs/pilot.md) | my own AI, the one that's supposed to become the final bot |
+| `strategies/`, `trainer/`, `execution/`, `ui/` | my 20 bots, how they learn from each other, the fake trades and the app ([as a pipeline](docs/pipeline.md)) |
+| [`paper/`](paper/README.md) | two papers, and predictions I made before I had the data |
+| [`cookbook/`](cookbook/README.md) | small scripts that do one thing each |
 
-![Every red dot is a pool that was emptied, at the minute after graduation when it happened. Most of them come after minute 4](radar/after.svg)
+## What I found out on the way
 
-I had also predicted an exact time window, minute 4.5 to 8, and that part failed. It's spread out more. But in both groups almost nothing happens between minute 1 and 4, and then it starts. I think I know why: for about five minutes pump.fun itself buys every fresh graduate, once every 11 seconds, with 17.6 SOL that it kept back (they call it BOOST). When that money is used up, the big holders sell. The buying is measured, the reason is still a guess, and the [test for it](paper/predictions_boost.md) is written down.
+![218 wallets buy a brand new coin. 186 of them sell in the same moment, most likely one person](radar/crash.svg)
 
-In my recordings the crash radar had rung for 8 of 12 coins that were emptied later, and only for 2 of 13 others. It never learned that a second crash exists.
+This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 of them sold in the same fifth of a second. That's most likely one person with a lot of wallets, and it happens all the time. There's also a second crash after a coin graduates, when everybody thinks it's safe.
 
-The bot reads the pool of every new graduate for 20 minutes and shows them with a clock in the app. `python -m tools.graduate COIN` does it for any coin, and [what came out](paper/results.md) has all results, also the bad ones.
-
-## The papers
-
-- [A Crowd of One](paper/a_crowd_of_one.pdf): who is behind these crashes, what they earn, how the radar works, the proofs, and everything that didn't work
-- [First in Line](paper/first_in_line.pdf): what speed is worth when you copy famous traders. First place in line makes 8%, third place already loses
-
-Before I had any new data I wrote down [five predictions](paper/predictions.md) about the radar and [four](paper/predictions_second_crash.md) about the second crash. If one of them turns out wrong, it stays there as wrong. The first check is in: [one passed and one failed](paper/results.md).
-
-## The bot
-
-The radar is part of a bot that paper trades brand new Solana memecoins and teaches itself which rules work. It hears every trade on pump.fun. Four of its 20 bots do what the [AI pilot](#the-ai-pilot) says, the others have different rules, and every night the worst ones get replaced by mixes of the best ones. For a fake trade it builds the same transaction a real one would use and runs the actual pump.fun program on a copy of the live blockchain state.
-
-**It loses money.** In two weeks of paper trading it was up 3.24 SOL at its best and ended at -6.33 SOL. I found out why and fixed a lot, so it should lose less now, but no bot has a proven profit.
-
-- [How it works, as a pipeline](docs/pipeline.md)
-- [Two weeks of paper trading](docs/two-weeks.md), with all 1,847 trades
+- [Everything about the crashes](docs/findings.md), and the two papers about them
 - [What didn't work](docs/what-failed.md), probably the most useful page
+- [How my AI works, and how its good result fell apart](docs/pilot.md)
+- [What I predicted, and what came out](paper/results.md), also when I was wrong
 
-![The app showing all 20 bots ranked by profit](images/app.png)
-
-### Run it
-
-You need Windows 11, Python 3.13 and a decent CPU. (Everything in the table at the top also runs on Linux and should run on a Mac.)
-
-1. Copy `.env.example` and name the copy `.env`
-2. Put in a free [Helius](https://helius.dev) key. It works without one, but the public data is slow
-3. Double-click `start.bat` and pick 2. That opens the app, and the app starts the bot (`run_trench_bot.bat` runs it without the app)
-4. After a day or two pick 3. It tells you if everything ran, if any bot is close to proof, and what the radar saw
-
-While it runs, Windows doesn't go to sleep on its own (only when plugged in, and you can switch that off). It makes its own empty wallet key to sign the fake trades. Don't put money in it.
-
-## Known problems
-
-- It loses money overall. The changes make it lose less, but I can't show that it wins
-- I only recorded less than four hours on two days. The people behind the crashes change their wallets all the time, so what works today can stop working
-- It uses a lot of internet, 0.5 to 1 GB an hour, because it listens to every trade on pump.fun. Don't run it on a hotspot or a slow holiday Wi-Fi (I jammed one that way). You can turn that off in Settings, but then it skips most coins. The free server also has holes: once a coin is a quarter of the way the bot heard 97 to 100% of its trades in my tests, but about 4 in 10 trades of tiny coins got lost. The bot notices that and doesn't judge those coins
-- There's a limit for how far the price would fall if a coin's big wallets sold at once. I don't know the right number yet, so it's off until you set one in Settings. `python -m tools.holder_report` says when it has seen enough coins to pick one
-- Some big wallets test their sale right before they dump, and the bot can see that. In 47 minutes of live coins the price halved within a minute on 4 of the 12 coins where that happened (normally it's about 5%). But most dumps come without a warning, and a few of those coins shot up afterwards, so selling on it did worse on average. It's off until you switch it on
-- Two weeks is a short test, and I've only run it on my own PC
+An AI assistant wrote most of the code. What to build, what to test and what not to believe was my part.
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 551 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 577 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
-## Please don't use this to trade real money
+This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 
-It lost money in my test, and most people lose money on these coins. I made this to learn, and it's not financial advice.
-
-## License
-
-MIT
+The code has the MIT license. The [two papers](paper/README.md) don't, please ask me before you publish a copy.
