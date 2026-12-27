@@ -80,17 +80,21 @@ And I found no sign that the order of the trades matters. If it doesn't, just co
 
 ## The AI pilot
 
-The radar can say if a coin will crash. The pilot answers the question that matters: **does buying right now pay?** It looks at every coin on pump.fun twice a second, asks the radar's network, and buys on paper when the answer is yes. 30 seconds later it sells.
+The radar can say if a coin will crash. The pilot answers the question that matters: **does buying right now pay?** It looks at every coin on pump.fun twice a second, and when it says yes two times in a row, a bot buys on paper and sells 30 seconds later.
 
-It doesn't have to trade to learn. After a coin is over I know every trade in it, so it can work out what buying at any moment would have made, with all fees and late orders. After 500 new coins it trains again, and the new version has to beat the old one on coins neither of them has seen. If its paper trades end worse than it promised, it gets pickier.
+It sees how fast a coin moves, who holds it and how much profit they're sitting on, and it remembers how every wallet and every creator did in the coins before. What of that it really uses gets decided in every training, on coins it hasn't learned from.
 
-| | Average per purchase, all fees |
+It doesn't have to trade to learn. After a coin is over I know every trade in it, so it can work out what buying at any moment would have made, with all fees and late orders. After 500 new coins it trains again, and the new version has to beat the old one. If its paper trades end worse than it promised, it gets pickier.
+
+| Average per purchase, all fees | |
 |---|---|
-| Buying at a random moment, on coins the pilot never saw | -10.7% |
-| **The AI pilot, on the same coins** | **+0.3%** (157 purchases, range -12% to +13%) |
-| For comparison: my 20 bots with rules in November, on other coins | -3.7% |
+| Buying at a random moment | -10.7% |
+| My 20 bots with rules, in November | -3.7% |
+| **The AI: learned from 520 coins, traded 747 newer ones** | **+8.5%** (100 purchases, range -10% to +27%) |
+| **The whole bot with the AI, in a recorded hour it didn't know** | **+32.2%** (92 trades in 30 coins) |
+| **The AI, always learning from the past like the running bot** | **+23.6%** (85 purchases, range +0% to +47%) |
 
-So it takes away the loss, but it's no profit yet. When I let the whole bot live through a recorded hour with it, it made 148 trades and lost 2.3% on each. It's only a few hours of recordings, and [my own luck tool](luck/README.md) says that this could still be luck. It seems to get better with more coins to learn from, and the bot now stores every coin it hears. I [wrote down what I expect](paper/predictions_pilot.md) before it made its first trade in the running bot. [How it works and what I tried](docs/pilot.md)
+That looks good, but **it's not proven**. Only about every third purchase wins, nearly all of the profit comes from a handful of coins, and it's all from a few recorded hours. [My own luck tool](luck/README.md) says it could still be luck, and that 40 to 90 more trades like these would settle it. [How it works, what $20 would have become, and what didn't help](docs/pilot.md). What has to happen on new coins is [written down](paper/predictions_pilot_2.md).
 
 ## The second crash
 
@@ -146,7 +150,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 444 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 469 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
