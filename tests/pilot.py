@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import math
 import re
@@ -18,7 +19,7 @@ import numpy as np
 from solders.pubkey import Pubkey
 
 import radar.watch as watch
-from pilot import grow, reality
+from pilot import grow, reality, train
 from pilot.look import (
     HOLD_S,
     LATE,
@@ -33,6 +34,8 @@ from pilot.train import Coin, first_buys, growth, load
 from playground.engine import PER_PERCENT, SLOT_S, START_SOL, _buy, _result
 from radar.events import tokens
 from radar.predict import Radar
+from radar.train import BLOCKS, SPLIT
+from radar.train import load as radar_coins
 
 Check = Callable[[str, bool], None]
 
@@ -73,6 +76,18 @@ def check_pilot(check: Check) -> None:
     ids, few = tokens(long["raw"]), long["at"][:: max(1, len(long["at"]) // 12)]
     check("pilot: the radar's opinion is the same for training and for right now", np.allclose(opinions(radar.nets, ids, few), [opinion_now(radar.nets, long["raw"][:k + 1]) for k in few], atol=1e-5))
 
+    asked: list[tuple[Any, list[Coin]]] = []
+    few_coins = [{**c, "at": c["at"][:1]} for c in load()]
+    real_pool, train.ProcessPoolExecutor = train.ProcessPoolExecutor, lambda _n: contextlib.nullcontext(SimpleNamespace(map=lambda _f, jobs: (asked.extend(jobs), [[np.zeros((1, 2))] * len(g) for _, g in jobs])[1]))
+    try:
+        train.prepare(few_coins, radar)
+    finally:
+        train.ProcessPoolExecutor = real_pool
+    learned = sorted((c for c in radar_coins() if c["born"] and c["start"] < SPLIT), key=lambda c: c["start"])
+    marks = [c["start"] for c in learned if c["crash"]]
+    edges = [marks[len(marks) * k // BLOCKS] for k in range(1, BLOCKS)]
+    check("pilot: about a coin the radar learned from it only asks the one net that never saw it", sum(len(g) for _, g in asked) == len(few_coins)
+          and all((len(nets) == 1 and nets[0] is radar.nets[int(np.searchsorted(edges, c["start"], "right"))]) if c["start"] < SPLIT else len(nets) == BLOCKS for nets, g in asked for c in g))
     pilot = Pilot.load()
     same = []
     old_model, old_pilot = watch.radar, watch.pilot
