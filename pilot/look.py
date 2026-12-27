@@ -9,6 +9,8 @@ from collections.abc import Sequence
 
 import numpy as np
 
+from pilot.memory import CREATOR, PEOPLE
+from pilot.memory import NAMES as MEMORY
 from playground.engine import PER_PERCENT, SLOT_S, START_SOL, _buy, _result
 from radar.events import tokens
 from radar.model import Transformer
@@ -20,7 +22,13 @@ HOLD_S = 30.0  # a purchase is sold again after this long. Learned selling was w
 WINDOWS_S = (2, 5, 10, 30, 60)
 NAMES = ("progress", "age", "wallets", "share that sold", "share that came back", "trades", "creator's SOL", "launch buy", "share of sales", "biggest trade", "typical buy", "spread of buys", "share from apps",
          "same block", "below its peak", "above its start", *(f"{what}, {s} s" for s in WINDOWS_S for what in ("SOL in", "SOL out", "buys", "new wallets", "price change")), "since the last trade", "since ten trades ago",
-         "radar: crash", "radar: one of a team")
+         "radar: crash", "radar: one of a team", *MEMORY)
+SEEN = len(NAMES) - len(MEMORY) - 2  # so many of them are about the coin itself
+_COIN, _RADAR = tuple(range(SEEN)), (SEEN, SEEN + 1)
+_PEOPLE, _HOLDERS = tuple(range(SEEN + 2, SEEN + 2 + PEOPLE)), tuple(range(SEEN + 2 + PEOPLE, len(NAMES)))
+_MAKER = tuple(SEEN + 2 + k for k in CREATOR)
+SENSES = {"the coin": _COIN, "the coin and the radar": _COIN + _RADAR, "the coin and its holders": _COIN + _HOLDERS, "the coin, the radar and the holders": _COIN + _RADAR + _HOLDERS,
+          "the coin, its holders and its creator": _COIN + _HOLDERS + _MAKER, "the coin, the radar, the holders and the creator": _COIN + _RADAR + _HOLDERS + _MAKER, "everything": tuple(range(len(NAMES)))}
 
 
 def moments(raw: np.ndarray) -> np.ndarray:
