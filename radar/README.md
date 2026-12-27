@@ -31,6 +31,7 @@ Give it the trades of a coin in the order of the chain, beginning with the creat
 
 ```
 python -m radar.train    # 100 seconds on my laptop, then about a minute to set the alarm
+python -m radar.train --both FILE    # the same with two days, see below
 python -m radar.judge    # how good it is on coins it never saw (scikit-learn for the forest)
 python -m radar.page     # puts the new model into the game
 python -m radar.grow     # what the bot does by itself: learn from the coins it collected
@@ -70,6 +71,21 @@ Crashes of one group resemble each other, so the ranges come from drawing whole 
 
 Of the wallets it marks right before a crash, 86% really sell in it (72% would be right by marking everybody), and it finds about half of them.
 
+## One recipe or two
+
+All of that is about my own recordings. On [a day two months earlier](../paper/results.md#december-27-2026-the-crash-radar-on-a-day-it-never-saw) it's a lot worse, because the people there had the opposite recipe. So I trained another one on both days (`paper/two_days.npz`), and also let both look together, where the higher warning counts:
+
+| | Old, December | New alone, December | Both, December | Old, October | New alone, October | Both, October |
+|---|---|---|---|---|---|---|
+| after 15 trades | 0.952 | 0.915 | 0.921 | 0.757 | 0.964 | 0.964 |
+| after 30 trades | 0.957 | 0.933 | 0.934 | 0.803 | 0.962 | 0.962 |
+| after 60 trades | 0.960 | 0.950 | 0.950 | 0.824 | 0.971 | 0.971 |
+| at 15% of the curve | 0.896 | 0.851 | 0.858 | 0.716 | 0.952 | 0.952 |
+| at 25% of the curve | 0.927 | 0.919 | 0.917 | 0.754 | 0.937 | 0.937 |
+| **average of the first three** | **0.956** | **0.933** | **0.935** | **0.795** | **0.966** | **0.966** |
+
+In October it's far better, on my recordings a bit worse. That bit is 0.003 and 0.001 more than the rule I had written down before, so the old one stays in here. But when the bot trains by itself, it begins with both days, and then the newest crashes decide.
+
 ## What it can't do
 
 - Make money, or tell when the crash comes. See the [paper](../paper/a_crowd_of_one.pdf)
@@ -97,6 +113,7 @@ board.py       the live screen in the app
 disguise.py    crashes that try to hide, for experiments
 radar.js       the same model for the browser, checked against Python
 coins.npz      2,560 recorded coins, 358,363 trades. No wallet addresses and no coin names
+october.npz    2,520 coins from October 15, 2026, 420 of them crashed (made from the free day of pumpdata.fun, CC BY 4.0)
 weights.npz    the trained model
 page.html, story.html, page.py    the game
 ```

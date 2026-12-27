@@ -2,6 +2,25 @@
 
 The predictions stay as they are. This page says what happened to them, and what I got wrong on the way.
 
+## December 27, 2026: can one radar know two recipes?
+
+The crash radar that ships only knows my recordings from December, and on October 15 it's a lot worse ([below](#december-27-2026-the-crash-radar-on-a-day-it-never-saw)). So I trained one on both days. Before that I [wrote down](predictions_radar_2.md) when it may replace the old one: at least 0.05 better on the end of the day in October, and at most 0.02 worse on my newer recordings. Neither of them learned from these coins.
+
+| | Old, December | New alone, December | Both, December | Old, October | New alone, October | Both, October |
+|---|---|---|---|---|---|---|
+| after 15 trades | 0.952 | 0.915 | 0.921 | 0.757 | 0.964 | 0.964 |
+| after 30 trades | 0.957 | 0.933 | 0.934 | 0.803 | 0.962 | 0.962 |
+| after 60 trades | 0.960 | 0.950 | 0.950 | 0.824 | 0.971 | 0.971 |
+| at 15% of the curve | 0.896 | 0.851 | 0.858 | 0.716 | 0.952 | 0.952 |
+| at 25% of the curve | 0.927 | 0.919 | 0.917 | 0.754 | 0.937 | 0.937 |
+| **average of the first three** | **0.956** | **0.933** | **0.935** | **0.795** | **0.966** | **0.966** |
+
+**It failed, twice.** In October it's far better. But on my recordings it's 0.023 worse, and I had only allowed 0.020. Then I [wrote down a second try](predictions_radar_3.md): both radars look at every coin and the higher warning counts. That was 0.021 worse. So close, but the rule is the rule, and a third try on the same coins wouldn't be worth anything. The old one stays.
+
+It makes sense that it has to pay for it. In December the people behind the crashes bought a lot at launch, in October less than everybody else. If a model believes in both, it has to be a bit more careful with each.
+
+What stays is the way it learns. Every day counts the same now, otherwise the day with 280 crashes drowns the one with 43 (0.942 instead of 0.930 on December coins it hadn't learned). And every day gets cut into blocks by itself, before that one of the four nets would have never seen December. The bot's own training starts with both days, and there new coins decide if the new one is better. `python -m paper.experiments.two_days` repeats the test, and `python -m radar.train --both FILE` trains the new one.
+
 ## December 27, 2026: the second crash on a whole day
 
 My tests so far had 61 and 75 coins. Then I found [every trade of October 15, 2026](https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample) (by pumpdata.fun, CC BY 4.0). On that day 776 coins graduated into a normal pool, and I looked at all of them with the same rules. They are in `graduates_october.json` without their addresses, and `python -m tools.after_report paper/graduates_october.json` prints this.
@@ -31,8 +50,6 @@ The same day in October also has 420 crowd crashes (I had recorded 121), in 12,2
 (0.5 is guessing. Nobody wrote down the app of the October trades, so the third column shows that the missing number isn't the reason.)
 
 The last column is why. In December whoever crashed a coin had bought a lot of it at launch. In October it was the other way around, they bought less than everybody else. The radar had learned the December recipe, and only the part of a crash that's always the same helped it in October. After 60 trades that's quite a bit.
-
-If it learns from both days, it gets 0.94 on the parts of them it didn't learn from, and still 0.91 to 0.96 on my newer recordings. So it isn't too small to know both recipes, it just had never seen the other one.
 
 I had guessed that it knows recipes and not people, and that a new recipe is its weak spot. Now it's measured. The bot learns from every day it gets, also from this one (`python -m paper.experiments.october FOLDER` repeats the test).
 
