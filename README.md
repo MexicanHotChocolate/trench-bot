@@ -4,7 +4,7 @@
 
 ![218 wallets buy a brand new coin. 186 of them sell in the same moment, most likely one person](radar/crash.svg)
 
-This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 of them sold in the same fifth of a second. That's most likely one person with a lot of wallets. I built a small AI model that tries to see this coming, a place where you can test your own trading rules on real launches, and a bot that only trades with fake money.
+This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 of them sold in the same fifth of a second. That's most likely one person with a lot of wallets. I built a small AI model that tries to see this coming, a bot that lets this AI trade with fake money and learns from every coin it hears, and a place where you can test your own trading rules on real launches.
 
 ## Start here
 
@@ -64,7 +64,7 @@ I tested it on 871 newer coins it had never seen, and 44 of them crashed:
 
 The alarm rang in 37 of the 44 crashes, typically 59 seconds before, and it's set so that on average at most 5% of normal coins ever set it off. The level moves with the market, and there's a proof in the paper that this keeps the promise in the long run.
 
-It has weak spots too. 43 of the 44 crashes came within about an hour after the coins it learned from. It mostly knows recipes, and of the 7 crashes with a new one it only caught 2. And it doesn't make money, it only warns. More about it in [`radar/`](radar/README.md).
+It has weak spots too. 43 of the 44 crashes came within about an hour after the coins it learned from. It mostly knows recipes, and of the 7 crashes with a new one it only caught 2. And its warning alone doesn't make money, but together with everything else it's what the [AI pilot](#the-ai-pilot) trades on. More about it in [`radar/`](radar/README.md).
 
 ![The radar screen of the app: a list of coins with their chance of a crash. Seven of eight crashes were warned about, typically 44 seconds before](images/radar.png)
 
@@ -77,6 +77,20 @@ It's also a pretty bad business. The curve pays what other people put in, minus 
 You can even check a crowd by hand, because in a real one people come back. After 60 trades at least two wallets had bought again in 73% of the normal coins, but only in 2% of the crash coins.
 
 And I found no sign that the order of the trades matters. If it doesn't, just counting them is enough (the proof is in the paper), and 113 numbers get almost as far as the big model.
+
+## The AI pilot
+
+The radar can say if a coin will crash. The pilot answers the question that matters: **does buying right now pay?** It looks at every coin on pump.fun twice a second, asks the radar's network, and buys on paper when the answer is yes. 30 seconds later it sells.
+
+It doesn't have to trade to learn. After a coin is over I know every trade in it, so it can work out what buying at any moment would have made, with all fees and late orders. After 500 new coins it trains again, and the new version has to beat the old one on coins neither of them has seen. If its paper trades end worse than it promised, it gets pickier.
+
+| | Average per purchase, all fees |
+|---|---|
+| Buying at a random moment, on coins the pilot never saw | -10.7% |
+| **The AI pilot, on the same coins** | **+0.3%** (157 purchases, range -12% to +13%) |
+| For comparison: my 20 bots with rules in November, on other coins | -3.7% |
+
+So it takes away the loss, but it's no profit yet. It's only a few hours of recordings, and [my own luck tool](luck/README.md) says that this could still be luck. It seems to get better with more coins to learn from, and the bot now stores every coin it hears. I [wrote down what I expect](paper/predictions_pilot.md) before it made its first trade in the running bot. [How it works and what I tried](docs/pilot.md)
 
 ## The second crash
 
@@ -99,7 +113,7 @@ Before I had any new data I wrote down [five predictions](paper/predictions.md) 
 
 ## The bot
 
-The radar is part of a bot that paper trades brand new Solana memecoins and teaches itself which rules work. It hears every trade on pump.fun, 20 bots with different rules decide when to buy and sell, and every night the worst ones get replaced by mixes of the best ones. For a fake trade it builds the same transaction a real one would use and runs the actual pump.fun program on a copy of the live blockchain state.
+The radar is part of a bot that paper trades brand new Solana memecoins and teaches itself which rules work. It hears every trade on pump.fun. Four of its 20 bots do what the [AI pilot](#the-ai-pilot) says, the others have different rules, and every night the worst ones get replaced by mixes of the best ones. For a fake trade it builds the same transaction a real one would use and runs the actual pump.fun program on a copy of the live blockchain state.
 
 **It loses money.** In two weeks of paper trading it was up 3.24 SOL at its best and ended at -6.33 SOL. I found out why and fixed a lot, so it should lose less now, but no bot has a proven profit.
 
@@ -132,7 +146,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 421 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 443 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
