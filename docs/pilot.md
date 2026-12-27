@@ -59,6 +59,23 @@ The more it promises, the better it gets, and that was the same in all eight ver
 
 That sounds great, but please don't read it as "I'll make money". It only means that *these* purchases in a few recorded hours would have been fine. Without the best five of them, 0.33 SOL would usually have ended at 0.32, so everything depends on catching a few big winners.
 
+## What if it goes worse, and who paid for it?
+
+My goal isn't to win most trades. It's that 50 trades in a row nearly always end in profit. `python -m pilot.stress` makes the same purchases again under worse conditions and counts how often that happens. The recorded purchases were only one draw of luck themselves, so they get drawn again too, otherwise it would look more certain than it is.
+
+| | It promised at least 0 | 50 in a row end up | It promised at least 1 | 50 in a row end up |
+|---|---|---|---|---|
+| As in the test, orders need 1 s | +23.6% | 90% | +38.9% | 94% |
+| Orders need 3 s | +17.2% | 82% | +32.4% | 90% |
+| Every price 5% worse | +11.5% | 73% | +25.3% | 86% |
+| 2 s, 2% worse, and a buy fails if the price ran 15% | +17.9% | 83% | +36.0% | 93% |
+
+So it can take slow orders and bad prices. What it can't take is losing one person.
+
+Somebody launched 21 coins on the morning of the 23rd, from 13 wallets, and put exactly 19.98 SOL into every one of them. In some of them a second wallet then put in up to 60 SOL and the price went up about four times within half a minute. The AI bought 7 of these coins and made +212.4% on average. **Without that person the other 78 purchases made +6.6%, and 50 in a row end in profit in only 61%.** If I count it as luck who shows up, and not only which coin, it's 82% (88% if it promised at least 1).
+
+I like this number a lot less than the +23.6%, but it's the more honest one. The bot has to find the next person like that when this one stops.
+
 ## What didn't help
 
 - A learned exit. It halved the losses of bad purchases, but made the good ones worse. So everything gets sold after 30 seconds

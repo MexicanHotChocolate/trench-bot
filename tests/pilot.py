@@ -18,7 +18,7 @@ import numpy as np
 from solders.pubkey import Pubkey
 
 import radar.watch as watch
-from pilot import grow, reality, train
+from pilot import grow, reality, stress, train
 from pilot.look import (
     HOLD_S,
     LATE,
@@ -140,6 +140,7 @@ def check_pilot(check: Check) -> None:
     _senses(check)
     _walks(check)
     _whole_round(check)
+    _harder(check, coins)
     _account(check)
     _in_the_app(check, pilot)
     _learning(check, pilot)
@@ -415,6 +416,22 @@ def _whole_round(check: Check) -> None:
         check("pilot: if learning crashes, the bot can say why, until it works again", why.startswith("KeyError: 'raw' (20") and fine == (0, "", ""))
 
 
+def _harder(check: Check, coins: list[Coin]) -> None:
+    """pilot/stress.py: the same purchases under worse conditions."""
+    some = [(c["raw"], int(k)) for c in coins[::60] for k in c["at"][::9]]
+    test = [float(results(raw, np.array([k]))[0]) for raw, k in some]
+    check("stress: without anything harder it's exactly the result of the test", np.allclose([stress.again(raw, k) for raw, k in some], test))
+    check("stress: worse prices cost money every time", all(stress.again(raw, k, worse=2) < t for (raw, k), t in zip(some, test, strict=True)))
+    raw = np.zeros((4, 10))
+    raw[:, 5], raw[:, 6] = (10, 10, 40, 100), (0, 3, 20, 100)  # the price jumps at block 20, and at block 100 the curve is full
+    check("stress: a late order pays the later price, and a buy can fail because of that", stress.again(raw, 0) > 3 * stress.again(raw, 0, late=20) > 0 and stress.again(raw, 0, most=15) is not None and stress.again(raw, 0, late=20, most=15) is None
+          and stress.again(raw, 0, full=0) < -99)
+    one_payer, alone = [90.0] * 6 + [-9.0] * 40, list(range(46))
+    together = [0] * 6 + list(range(1, 41))
+    check("stress: if one person paid for everything, that's far less certain than six lucky coins", stress.ends_up([1.0, 2.0]) == 1.0 and stress.ends_up(one_payer) == stress.ends_up(one_payer, alone) and stress.ends_up(one_payer, together) < stress.ends_up(one_payer) - 0.1
+          and stress.best_payer(one_payer, [float(g) for g in together])[1].sum() == 6 and stress.families([19.979, 19.98, 5]) == [19.98, 19.98, 5.0])
+
+
 def _page(check: Check, pilot: Pilot) -> None:
     from pilot.account import PURCHASES, many
 
@@ -428,6 +445,19 @@ def _page(check: Check, pilot: Pilot) -> None:
     bought = json.loads(PURCHASES.read_text(encoding="utf-8"))
     live = next(v["results"] for k, v in bought.items() if k.startswith("Always"))
     twenty = many(np.array(live), 0.33, 0.1)
+    where = next(v["bought"] for k, v in bought.items() if k.startswith("Always"))
+    raws = {c["row"]: c["raw"] for c in load()}
+    told, ok = {}, []
+    for least in ("0", "1"):
+        r = {n: np.array(stress.replay(where[least], raws, c)) for n, c in stress.HARDER.items()}
+        told[least] = [f"{r[n].mean():+.1f}% | {stress.ends_up(r[n], draws=stress.DRAWS):.0%}" for n in (list(r)[k] for k in (0, 2, 5, 7))]
+        test = next(iter(r.values()))
+        family = stress.families([raws[c][0, 1] for c, _ in where[least]])
+        _, own = stress.best_payer(test, family)
+        ok += [f"{stress.ends_up(test, family):.0%} if it promised at least 1" in page] if least == "1" else [
+            np.allclose(test, live, atol=0.006), f"The AI bought {own.sum()} of these coins and made {test[own].mean():+.1f}%" in page,
+            f"the other {(~own).sum()} purchases made {test[~own].mean():+.1f}%, and 50 in a row end in profit in only {stress.ends_up(test[~own]):.0%}" in page, f"Without their coins it's {test[~own].mean():+.1f}%" in readme, f"not only which coin, it's {stress.ends_up(test, family):.0%}" in page]
+    check("stress: the page says what the command says, also the part about the one person", all(ok) and all(f"| {a} | {b} |" in page for a, b in zip(told["0"], told["1"], strict=True)))
     check("account: the page says what $20 would have become", len(live) == walked[0]["trades"] and f"usually {twenty['typical']:.2f} SOL" in page and f"1 in 10 below {twenty['bad']:.2f}" in page and f"cut in half on the way in {twenty['halved']:.0%}" in page)
 
 
