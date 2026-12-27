@@ -246,7 +246,7 @@ def _listed(coins: Sequence[Coin], made: np.ndarray) -> dict[str, list[float]]:
 
 
 def write_purchases(pilot: Pilot, strict: dict[str, list[float]], walked: list[dict[str, Any]]) -> None:
-    (HERE / "purchases.json").write_text(json.dumps({"Learned from the older coins, traded the newer ones": strict, "Always learned from the past and traded what came next, like the bot": {"results": walked[0]["results"]},
+    (HERE / "purchases.json").write_text(json.dumps({"Learned from the older coins, traded the newer ones": strict, "Always learned from the past and traded what came next, like the bot": {"results": walked[0]["results"], "bought": {str(r["promise"]): r["bought"] for r in walked}},
                                                      "Every coin held out once (easier, it also learned from later coins)": pilot.held_out}), encoding="utf-8", newline="\n")
 
 
@@ -283,8 +283,13 @@ def _walked(coins: list[Coin], senses: str) -> list[dict[str, Any]]:
         r = np.sort(made[~np.isnan(made)])
         if len(r) > 5:
             rows.append({"promise": promise, "trades": len(r), "average": round(float(r.mean()), 1), "range": round(1.96 * float(r.std()) / len(r) ** 0.5, 1), "won": round(float((r > 0).mean()), 2), "without_best_3": round(float(r[:-3].mean()), 1),
-                         "without_best_5": round(float(r[:-5].mean()), 1), "results": [round(float(m), 2) for m in made if not np.isnan(m)]})
+                         "without_best_5": round(float(r[:-5].mean()), 1), "results": [round(float(m), 2) for m in made if not np.isnan(m)], "bought": _where(traded, said, promise)})
     return rows
+
+
+def _where(coins: Sequence[Coin], said: Sequence[np.ndarray], level: float) -> list[list[int]]:
+    """Which coins it bought (the row in radar/coins.npz) and after which trade, for pilot/stress.py."""
+    return [[c["row"], int(c["at"][good[0]])] for c, s in zip(coins, said, strict=True) if len(good := np.flatnonzero(s >= level))]
 
 
 def main() -> None:
@@ -303,7 +308,7 @@ def main() -> None:
     pilot = fit(coins)
     pilot.meta["newer"] = result
     walked = _walked(coins, pilot.meta["senses"])
-    pilot.meta["walk"] = [{k: v for k, v in row.items() if k != "results"} for row in walked]
+    pilot.meta["walk"] = [{k: v for k, v in row.items() if k not in ("results", "bought")} for row in walked]
     for row in pilot.meta["walk"]:
         print("always learning from the past:", json.dumps(row), flush=True)
     pilot.save(HERE / "weights.npz")
