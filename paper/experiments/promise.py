@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from paper.experiments.common import SLOT_S, coins, keep
+from paper.experiments.common import PAPER, SLOT_S, coins, keep
 from radar.guarantee import alarm_level, promise_kept, rings
 from radar.predict import Radar
 from radar.train import Coin
@@ -22,7 +22,7 @@ EVENING = 1_798_150_000  # the evening recording starts after this
 
 
 def lives(part: list[Coin]) -> list[tuple[np.ndarray, np.ndarray]]:
-    radar = Radar.load()
+    radar = Radar.load(PAPER)
     return [radar.life(c["raw"]) for c in part]
 
 
@@ -70,7 +70,7 @@ def main() -> None:
             tested = parts[b] & crash
             shift.append({"from": a, "to": b, "promise": promise, "false_alarms": float(rings(top[parts[b] & ~crash], level).mean()), "caught": float(rings(top[tested], level).mean()) if tested.sum() >= 5 else None, "level": level})
         print(f"level from the {a}, used in the {b}: " + ", ".join(f"{s['promise']:.0%} promised, {s['false_alarms']:.1%} kept" for s in shift[-len(PROMISES):] if s["promise"] in (0.05, 0.1)) + f"; crashes caught at 5%: {next(s['caught'] for s in shift[-len(PROMISES):] if s['promise'] == 0.05)}")
-    alarm, own_level = Radar.load().alarm, alarm_level(top[morning & ~crash], 0.05)
+    alarm, own_level = Radar.load(PAPER).alarm, alarm_level(top[morning & ~crash], 0.05)
     by_part = {"false_morning": float(rings(top[morning & ~crash], alarm).mean()), "false_evening": float(rings(top[~morning & ~crash], alarm).mean()),
                "caught_level_of_morning": float(rings(top[crash], own_level).mean())}
     print(f"the radar's alarm: {by_part['false_morning']:.1%} false in the morning, {by_part['false_evening']:.1%} in the evening; a level from the morning alone catches {by_part['caught_level_of_morning']:.0%}")

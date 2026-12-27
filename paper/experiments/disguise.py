@@ -11,7 +11,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-from paper.experiments.common import coins, keep
+from paper.experiments.common import PAPER, coins, keep
 from radar.disguise import disguise, pools
 from radar.predict import Radar
 
@@ -22,7 +22,7 @@ ROUNDS = 4
 def run(job: tuple[float, int]) -> tuple[float, float, float]:
     share, seed = job
     old, new = coins()
-    rng, radar = np.random.default_rng(seed), Radar.load()
+    rng, radar = np.random.default_rng(seed), Radar.load(PAPER)
     normal = pools([c for c in old if c["born"] and not c["crash"]])
     changed = [disguise(c, normal, share, rng) for c in new if c["crash"] and len(c["ids"]) >= 15]
     highest = np.array([radar.life(c["raw"], every=6)[1].max() for c in changed])

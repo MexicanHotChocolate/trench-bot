@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from paper.experiments.common import SLOT_S, coins, keep, spread
+from paper.experiments.common import PAPER, SLOT_S, coins, keep, spread
 from radar.predict import Radar
 from radar.train import HERE, Coin
 
@@ -22,7 +22,7 @@ def price(progress: np.ndarray) -> np.ndarray:
 
 
 def follow(part: list[Coin]) -> list[dict[str, Any]]:
-    radar, out = Radar.load(), []
+    radar, out = Radar.load(PAPER), []
     with np.load(HERE / "coins.npz") as f:
         z = {k: f[k] for k in ("trades", "progress", "gap", "before")}
     stops = np.cumsum(z["trades"])

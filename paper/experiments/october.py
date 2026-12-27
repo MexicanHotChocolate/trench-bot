@@ -1,8 +1,8 @@
 """Does the crash radar work on another day?  python -m paper.experiments.october FOLDER
 
-FOLDER is a day from python -m tools.past_day. The radar learned from December 23, 2026, and this is October 15. Nobody wrote down which app the October
-trades came from, so the test also runs on my own newer recordings without that number. Otherwise nobody could tell if a lower score comes from the day or
-from the missing number.
+FOLDER is a day from python -m tools.past_day. The first radar learned from December 23, 2026, and this is October 15. Nobody wrote down which app the
+October trades came from, so the test also runs on my own newer recordings without that number. Otherwise nobody could tell if a lower score comes from the
+day or from the missing number.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from paper.experiments.common import keep
+from paper.experiments.common import PAPER, keep
 from radar.collect import read
 from radar.events import raw_trades
 from radar.predict import Radar
@@ -23,7 +23,7 @@ OTHERS = 4000  # normal coins are enough at so many
 
 
 def scored(d: dict[str, np.ndarray], which: np.ndarray, app: bool) -> dict[str, dict[str, float]]:
-    radar, ends, out = Radar.load(), np.cumsum(d["trades"]), {}
+    radar, ends, out = Radar.load(PAPER), np.cumsum(d["trades"]), {}
     for n in AFTER:
         rng, coins = np.random.default_rng(0), which[d["before"][which] >= n]
         crash = d["crash"][coins].astype(bool)

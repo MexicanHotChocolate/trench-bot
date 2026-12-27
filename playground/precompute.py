@@ -14,7 +14,7 @@ OUT = Path(__file__).parent / "radar.npz"
 
 
 def think(part: list[Coin]) -> list[tuple[int, np.ndarray]]:
-    radar, out = Radar.load(), []
+    radar, out = Radar.load(Path(__file__).resolve().parents[1] / "paper" / "frozen.npz"), []  # always the same radar, otherwise the scores of old rules would change
     for c in part:
         said = np.zeros(len(c["raw"]), np.uint16)
         at, chance = radar.life(c["raw"])

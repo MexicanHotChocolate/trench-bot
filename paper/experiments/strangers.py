@@ -11,7 +11,7 @@ import json
 
 import numpy as np
 
-from paper.experiments.common import RESULTS, coins, keep, rivals
+from paper.experiments.common import PAPER, RESULTS, coins, keep, rivals
 from radar.predict import Radar
 from radar.train import MOMENTS, moment, ranking
 
@@ -23,7 +23,7 @@ def main() -> None:
     of = {int(k): v for k, v in json.loads((RESULTS / "groups.json").read_text(encoding="utf-8")).items()}
     known, tested = {of[c["row"]] for c in old if c["crash"]}, {of[c["row"]] for c in new if c["crash"]}
     print(f"{len(known)} groups in the older coins, {len(tested)} in the newer ones, in both: {len(known & tested)}")
-    radar, rng, rows = Radar.load(), np.random.default_rng(0), []
+    radar, rng, rows = Radar.load(PAPER), np.random.default_rng(0), []
     others = rivals(old)
     for name, trades, progress in MOMENTS:
         group, at = moment(new, trades, progress)
