@@ -39,6 +39,8 @@ To be fair, those newer coins weren't perfectly fresh anymore. I had tried two s
 
 The version that ships has learned from all of them. In the same kind of test as for the older coins it made 150 purchases in 1,267 coins with +13.4% on average (range -2 to +29), and a random moment made -10.2%. That test is easier than real life though, because it also learned from coins that came later.
 
+**In the real bot.** The numbers above come from a simple simulation. So I also let the whole bot live through a recorded hour that the pilot didn't know, with all its processes, its own order delays and its own database. The four pilot bots made 148 trades in 80 coins there, without a single error, and lost 2.3% per trade. That's worse than the +0.3%, but still inside the range. It had also promised too much, and in that hour its higher promises did no better than its lower ones. The reality check noticed that and would have made it a lot pickier. (That was the version before I fixed the limit, and I play the pump.fun program itself with the same formulas there, because there's no internet in a recording.)
+
 **Does more data help?** For this one it only ever learned from the last coins, and then traded the 170 that came right after them:
 
 | It learned from the last | Purchases | Average |

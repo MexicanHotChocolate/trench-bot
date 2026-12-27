@@ -90,7 +90,7 @@ It doesn't have to trade to learn. After a coin is over I know every trade in it
 | **The AI pilot, on the same coins** | **+0.3%** (157 purchases, range -12% to +13%) |
 | For comparison: my 20 bots with rules in November, on other coins | -3.7% |
 
-So it takes away the loss, but it's no profit yet. It's only a few hours of recordings, and [my own luck tool](luck/README.md) says that this could still be luck. It seems to get better with more coins to learn from, and the bot now stores every coin it hears. I [wrote down what I expect](paper/predictions_pilot.md) before it made its first trade in the running bot. [How it works and what I tried](docs/pilot.md)
+So it takes away the loss, but it's no profit yet. When I let the whole bot live through a recorded hour with it, it made 148 trades and lost 2.3% on each. It's only a few hours of recordings, and [my own luck tool](luck/README.md) says that this could still be luck. It seems to get better with more coins to learn from, and the bot now stores every coin it hears. I [wrote down what I expect](paper/predictions_pilot.md) before it made its first trade in the running bot. [How it works and what I tried](docs/pilot.md)
 
 ## The second crash
 
@@ -146,7 +146,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 443 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 444 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
