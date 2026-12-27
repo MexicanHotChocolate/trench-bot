@@ -94,11 +94,15 @@ It doesn't have to trade to learn. After a coin is over I know every trade in it
 |---|---|
 | Buying at a random moment | -10.7% |
 | My 20 bots with rules, in November | -3.7% |
-| **The AI: learned from 520 coins, traded 747 newer ones** | **+8.5%** (100 purchases, range -10% to +27%) |
-| **The whole bot with the AI, in a recorded hour it didn't know** | **+32.2%** (92 trades in 30 coins) |
-| **The AI, always learning from the past like the running bot** | **+23.6%** (85 purchases, range +0% to +47%) |
+| The AI in my recordings from December, always learning from the past | +23.6% (85 purchases, range +0% to +47%) |
+| **The same AI on a whole day it had never seen**, October 15 with 10,537 coins | **-8.8%** (185 purchases, range -15% to -3%) |
+| The AI if it can also learn during that day | -4.1% (174 purchases, range -9% to +1%) |
 
-That looks good, but **it's not proven**. Only about every third purchase wins, and it's all from a few recorded hours. Most of the profit even comes from one single person, who launched coin after coin with exactly 19.98 SOL. Without their coins it's +6.6% (`python -m pilot.stress` shows that, and what slow orders and bad prices do), and if the AI never learned from that person at all, it loses 5.9%. [My own luck tool](luck/README.md) says it could still be luck, and that 40 to 90 more trades like these would settle it. [How it works, what $20 would have become, and what didn't help](docs/pilot.md). What has to happen on new coins is [written down](paper/predictions_pilot_2.md).
+So **it doesn't make money yet**. The +23.6% looked great, but most of it came from one single person, who launched coin after coin with exactly 19.98 SOL. The AI had learned them by heart. Without their coins it's +6.6%, and if it never learned from that person at all, it loses 5.9%. On another day it's worse than my simple rules.
+
+It isn't stupid, though. During the day in October it knew 26% of what would happen to a coin, and it avoids most of the bad ones. But everybody else is fast as well, and what's left of its advantage is about as big as the fees. I think that's the real result here, and I only found it because I kept testing my own good news. [How it works, how I found out, and what didn't help](docs/pilot.md). `python -m pilot.stress` shows who paid for the profit, and `python -m pilot.account 0.33` what $20 would have become.
+
+You can train it on that day too: pick 5 in `start.bat`.
 
 ## The second crash
 
@@ -153,7 +157,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 469 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 497 checks without internet, and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 

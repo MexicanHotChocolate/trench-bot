@@ -18,6 +18,8 @@ flowchart LR
     H --> D
 ```
 
+**The short answer: it doesn't make money yet.** In my own recordings it made +23.6% per purchase. Then I got a whole day it had never seen, with ten times more coins, and there it lost 8.8%. Everything about that is [further down](#a-whole-day-it-had-never-seen).
+
 ## How it learns
 
 A bot that learns from its own trades is slow, because it makes maybe 50 a day. But after a coin is over, I know every trade in it. So I can work out what buying at *any* moment would have made, with all fees and with orders that arrive a second late. One coin gives me about 55 answers that way, and the bot doesn't have to buy anything for it.
@@ -53,9 +55,30 @@ The more it promises, the better it gets, and that was the same in all eight ver
 
 **In the real bot:** the tests above are a simple simulation. So I also let the whole bot live through a recorded hour, with all its processes, its own order delays and its own database, and with an AI that only knew the coins from before that hour. The four pilot bots made 92 trades in 30 coins, without an error and with +32.2% on average (+21.5% if every coin counts once, range -18% to +61%). The half with the higher promises made +52.7%, the other half +11.8%. The first version of the AI lost 2.3% per trade in the same hour. But three coins made nearly all of that profit, and one hour isn't much.
 
+## A whole day it had never seen
+
+Listening for a day takes a day and about 19 GB of internet. But every trade is still on the blockchain, and pumpdata.fun [gives away one complete day](https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample) (October 15, 2026, CC BY 4.0). `python -m tools.past_day` turns it into coins like the ones the bot hears itself, in about two minutes. On my own recordings that conversion gets 1,246 of 1,247 coins exactly right. So now I have 10,537 more coins and 687,411 more moments to learn from, from a day two months earlier.
+
+| October 15 | Purchases | Average | Range | 50 in a row end in profit |
+|---|---|---|---|---|
+| The version that ships, it never saw anything of that day | 185 | -8.8% | -15.1 to -2.6 | 10% |
+| Always learning from the past of that day | 174 | -4.1% | -9.3 to +1.0 | 23% |
+| The same, but never from the people it's asked about | 184 | -7.0% | -10.8 to -3.2 | 4% |
+| The other way around: learned from October, trades my recordings | 38 | -14.0% | -25.9 to -2.2 | 3% |
+
+A random moment lost 10.9% on that day. So my +23.6% was mostly one person, and the AI is far from making money.
+
+I tried a lot to change that, always on about 8,000 coins: eleven versions with bigger models, other goals and hold times from 10 seconds to 5 minutes, all memories together, and an own AI for the first minutes after graduation, where one loses only about 2% by buying blindly. None of them was surely above zero. The best ones end up around it.
+
+What it can do is know things. During that day it explained 26% of what happened to a coin. And if it starts with October, it knows 10.0% about strangers in December, without October only 3.4%. It just uses that to say no: it bought 30 times instead of 142. A purchase and a sale cost about 3 to 4% together, and its advantage is about that big.
+
+`python -m pilot.past FOLDER` repeats all of this. If there's a day in `data/past`, the bot learns from it too.
+
 ## What would $20 have become?
 
-`python -m pilot.account 0.33` plays the purchases from the training with a real balance (0.33 SOL are about $20): the network's fee for every order, the SOL that every open coin locks, and it stops when there's too little left for the next bet. In the real-life test 0.33 SOL became 1.72, in the strict one 0.58. The order of luck matters a lot with so little money, so it also draws the same purchases again 5,000 times: usually 1.64 SOL, 1 in 10 below 0.56, and it was cut in half on the way in 1% of them.
+About $3, if it had traded that day in October. `python -m pilot.account 0.33` plays the purchases with a real balance (0.33 SOL are about $20): the network's fee for every order, the SOL that every open coin locks, and it stops when there's too little left for the next bet. In October 0.33 SOL became 0.053, and of 5,000 tries with another order of luck only 1 in 500 ended higher than it began.
+
+In my recordings it looked completely different. In the real-life test 0.33 SOL became 1.72, in the strict one 0.58. The order of luck matters a lot with so little money, so it also draws the same purchases again 5,000 times: usually 1.64 SOL, 1 in 10 below 0.56, and it was cut in half on the way in 1% of them.
 
 That sounds great, but please don't read it as "I'll make money". It only means that *these* purchases in a few recorded hours would have been fine. Without the best five of them, 0.33 SOL would usually have ended at 0.32, so everything depends on catching a few big winners.
 
@@ -76,7 +99,7 @@ Somebody launched 21 coins on the morning of the 23rd, from 13 wallets, and put 
 
 It gets worse. I ran the real-life test again, but this time it never got to learn from that person's coins: 62 purchases, -5.9%. And when it never learned from anybody whose coins it then had to trade (same launch amount, 3 SOL or more), it made 103 purchases with -2.6%. A random moment loses 10.7%, so it does know something about strangers, but not enough to pay the fees. **Most of what it earned, it had learned by heart about one person.**
 
-That can still work, because the bot learns again every hour or two and these people launch coin after coin. But then it has to find the next one in time, and I can't test that with a few recorded hours. It needs days of listening.
+I hoped that it could still work, because the bot learns again every hour or two and these people launch coin after coin. So I looked for more coins to test that.
 
 ## What didn't help
 
@@ -89,7 +112,7 @@ What helped most: learning growth instead of the average (a plain average loves 
 
 ## What has to happen now
 
-The real test is the future, so I [wrote down](../paper/predictions_pilot_2.md) what I expect before this version heard a single new coin (and [here](../paper/predictions_pilot.md) is what I expected from the first one). The pilot bots bet a fifth of the normal size until their profit can't be luck.
+I [wrote down](../paper/predictions_pilot_2.md) what I expect before this version heard a single new coin (and [here](../paper/predictions_pilot.md) is what I expected from the first one). My first prediction there is an average above 0%, and after October I don't believe in it anymore. But it stays as it is. The pilot bots bet a fifth of the normal size until their profit can't be luck.
 
 - `python -m pilot.reality` compares its paper trades with its promises
 - `python -m tools.home_report` has a part about it, and about every round of learning

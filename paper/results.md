@@ -32,6 +32,8 @@ The same day in October also has 420 crowd crashes (I had recorded 121), in 12,2
 
 The last column is why. In December whoever crashed a coin had bought a lot of it at launch. In October it was the other way around, they bought less than everybody else. The radar had learned the December recipe, and only the part of a crash that's always the same helped it in October. After 60 trades that's quite a bit.
 
+If it learns from both days, it gets 0.94 on the parts of them it didn't learn from, and still 0.91 to 0.96 on my newer recordings. So it isn't too small to know both recipes, it just had never seen the other one.
+
 I had guessed that it knows recipes and not people, and that a new recipe is its weak spot. Now it's measured. The bot learns from every day it gets, also from this one (`python -m paper.experiments.october FOLDER` repeats the test).
 
 ## December 26, 2026: the second crash on coins from other days
