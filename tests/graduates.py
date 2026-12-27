@@ -195,6 +195,26 @@ def _written(check: Callable[[str, bool], None]) -> None:
           and f"{len(both)} of {len(mine) + len(random)} graduates I checked" in (home / "ui/desktop/app.js").read_text(encoding="utf-8"))
 
 
+def _mayhem(check: Callable[[str, bool], None]) -> None:
+    from paper.experiments.mayhem import buying, study
+
+    rng, made_up = np.random.default_rng(4), []
+    for _ in range(60):
+        coin, sol = [], 30.0
+        for k in range(200):
+            up = bool(rng.random() < 0.5) if k < 100 else not coin[-1][3]  # first a coin flip, then always the other side
+            sol *= 1.2 if up else 0.8
+            coin.append((5 * k, float(k), "agent", up, sol / 1.073e15, sol, 1.073e9, 0.1))
+        made_up.append(coin)
+    r = study(made_up, "agent")
+    still = [[(5 * k, float(k), "agent", True, 1.0, 30.0, 1.073e9, 50.0) for k in range(100)]]
+    check("mayhem: the study sees an agent with a pattern, and standing still costs exactly the fees", r["same_side"] < 0.3 and abs(r["buys"] - 0.5) < 0.02 and abs(buying(still, 30)["average"] - 100 * ((0.02 / 1.0125 * 0.9875 - 0.00005) / 0.02005 - 1)) < 0.3)
+    home = Path(__file__).resolve().parents[1]
+    text, found = (home / "docs" / "what-failed.md").read_text(encoding="utf-8"), json.loads((home / "paper" / "results" / "mayhem.json").read_text(encoding="utf-8"))
+    check("mayhem: the page says what was measured", f"{found['agent']:,} of its trades in {found['coins']:,} coins" in text and f"buys in {found['buys']:.1%} of the cases" in text and f"last time in {found['same_side']:.1%}" in text
+          and f"30 seconds later loses {-next(b['average'] for b in found['buying'] if b['hold'] == 30):.1f}%" in text)
+
+
 def _boost(check: Callable[[str, bool], None]) -> None:
     rng = np.random.default_rng(9)
     crowd = [(float(t), f"w{rng.integers(60)}", bool(rng.random() < 0.6), float(rng.exponential(0.6))) for t in np.sort(rng.uniform(0, 600, 900))]
@@ -210,6 +230,7 @@ def _report(check: Callable[[str, bool], None]) -> None:
     _price(check)
     _written(check)
     _boost(check)
+    _mayhem(check)
     rng = np.random.default_rng(3)
     clock, anytime = (judge(pools(_market(rng, 300, 0.25, lambda span=span: rng.uniform(*span)))) for span in ((4.6, 7.9), (0.5, 14.5)))
     check("after graduation: a real window is found, and crashes at any time are not mistaken for one",
