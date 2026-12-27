@@ -25,10 +25,16 @@ FRESH_S = 1.5  # an older opinion is about another price
 FULL_PCT = 95.0
 
 
+def opinion(crowd: Mapping[str, Any] | None, now: float) -> dict[str, float]:
+    """What the pilot says right now: ``edge`` (above zero means buy) and the growth it promises. Empty if it said nothing lately."""
+    said = crowd or {}
+    if said.get("edge") is None or now - float(said.get("edge_ts") or 0.0) > FRESH_S:
+        return {}
+    return {"edge": float(said["edge"]), "promise": float(said.get("promise") or 0.0)}
+
+
 def edge(ctx: TokenContext) -> float | None:
-    """What the pilot says about this moment, None if it said nothing lately."""
-    said = ctx.crowd or {}
-    return float(said["edge"]) if said.get("edge") is not None and ctx.now - float(said.get("edge_ts") or 0.0) <= FRESH_S else None
+    return opinion(ctx.crowd, ctx.now).get("edge")
 
 
 class PilotBot:

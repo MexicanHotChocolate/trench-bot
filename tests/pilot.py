@@ -166,7 +166,7 @@ def _bot(check: Check) -> None:
     from strategies.base import PositionView, TokenContext
     from strategies.explain import explain_entry, summarize
     from strategies.params import default_params
-    from strategies.pilot import PilotBot
+    from strategies.pilot import PilotBot, opinion
 
     bot, rules, now = PilotBot(), default_params("pilot"), 1_800_000_000.0
 
@@ -181,6 +181,8 @@ def _bot(check: Check) -> None:
     picky = {**rules, "extra_edge": 1.0}
     check("pilot bot: it buys when the AI says so just now, and only then", buys == [True] + [False] * 9 and bot.entry(ctx(), picky) is None and bot.entry(ctx(edge=1.2), picky) is not None)
     check("pilot bot: the app explains exactly what it does", all((summarize(explain_entry("pilot", c, p))[2] is None) == (bot.entry(c, p) is not None) for c in cases for p in (rules, picky)))
+    fresh = opinion({"edge": 0.4, "promise": 1.1, "edge_ts": now - 1}, now)
+    check("pilot bot: an opinion that is older than a second and a half doesn't count", fresh == {"edge": 0.4, "promise": 1.1} and opinion({"edge": 0.4, "edge_ts": now - 2}, now) == {} and opinion(None, now) == {})
     held = lambda ago, mark: PositionView("Bot_14", "m", "pilot", now - ago, 20.0, 100, 10, 10, 0, mark, 130, 0)  # noqa: E731
     out = [bot.exit(p, ctx(edge=None), rules) for p in (held(29, 60), held(30, 60), held(5, 4))]
     check("pilot bot: it sells after half a minute, and a normal dip doesn't scare it", out[0] is None and out[1].reason == "ride_over" and out[2].reason == "stop_loss" and bot.exit(held(3, 100), ctx(migrated=True), rules).reason == "migrated")

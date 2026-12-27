@@ -33,6 +33,7 @@ from config import DATA_DIR, Settings
 from db.schema import open_reader
 from strategies import council
 from strategies.explain import explain_entry, summarize
+from strategies.pilot import opinion as pilot_opinion
 from trainer.learning import EntryModel
 from trainer import creators
 from trainer.dump_model import DumpModel, live_features as dump_live_features
@@ -533,7 +534,7 @@ class MathWorker:
                     "obs": round(snap.observed_s, 1),
                     "ai": info.ai_score,
                     "mkt": self._market_roi(now),
-                    "edge": (info.crowd or {}).get("edge"),  # what the pilot thought of it, for every bot's trade: tools/pilot_report.py compares
+                    **pilot_opinion(info.crowd, now),  # with every bot's trade: what the pilot thought and promised at this very moment
                     # who is behind the coin at this moment, so the results can be judged by it later
                     "crowd": [info.crowd.get(k) for k in ("sellers_pct", "traders", "top_pct", "early_pct", "crew_pct", "radar_pct", "radar_top_pct")] if info.crowd is not None and info.crowd.get("born") else None,
                 },
