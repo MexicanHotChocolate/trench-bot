@@ -588,9 +588,9 @@ def _learning(check: Check, pilot: Pilot) -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         folder, database = Path(tmp), Path(tmp) / "bot.sqlite3"
         db = sqlite3.connect(database)
-        db.execute("CREATE TABLE positions_ledger (strategy_type TEXT, closed_ts_ms INTEGER, status TEXT, net_realized_roi_pct REAL, entry_holders_json TEXT)")
+        db.execute("CREATE TABLE positions_ledger (strategy_type TEXT, mint_or_symbol TEXT, closed_ts_ms INTEGER, status TEXT, net_realized_roi_pct REAL, entry_holders_json TEXT)")
         made = int(1000 * pilot.meta.get("made", 0)) + 5000
-        db.executemany("INSERT INTO positions_ledger VALUES (?, ?, ?, ?, ?)", [("pilot", made, "CLOSED_TIME", -10.0, json.dumps({"promise": 1.0, "edge": 0.2}))] * 200 + [("pilot", made, "REVERTED_ENTRY", -99.0, json.dumps({"promise": 1.0}))] * 50
+        db.executemany("INSERT INTO positions_ledger VALUES (?, 'x', ?, ?, ?, ?)", [("pilot", made, "CLOSED_TIME", -10.0, json.dumps({"promise": 1.0, "edge": 0.2}))] * 200 + [("pilot", made, "REVERTED_ENTRY", -99.0, json.dumps({"promise": 1.0}))] * 50
                        + [("final_stretch", made, "CLOSED_SL", -50.0, json.dumps({"promise": 1.0}))] * 50 + [("pilot", None, "OPEN", 0.0, json.dumps({"promise": 1.0}))])
         db.commit()
         db.close()

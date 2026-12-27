@@ -76,11 +76,42 @@ My tests are a bit too hard on it, by the way. They assume 0.0005 SOL for the ne
 
 `python -m pilot.past FOLDER` repeats all of this, and `python -m tools.new_day FOLDER` is the quick test for any other day. If there's a day in `data/past`, the bot learns from it too.
 
+## What if everything went perfectly?
+
+Maybe it's only the fees, or my slow orders, or that it always sells after 30 seconds. So I took all of that away, one after the other: orders that are in after a single block, a second AI that decides when to sell, and no fees at all. These are the roughly 800 purchases it promised most for, one in every tenth coin:
+
+| Orders need | Sells | All fees | The network almost for free | No fees at all |
+|---|---|---|---|---|
+| 0.2 s | after 30 s | -3.8% (±1.8) | -3.0% (±1.8) | -0.3% (±1.8) |
+| 0.2 s | when the AI says so | -3.4% (±0.7) | -2.6% (±0.7) | +0.0% (±0.8) |
+| 1.1 s | after 30 s | -4.7% (±1.7) | -4.0% (±1.7) | -1.3% (±1.7) |
+| 1.1 s | when the AI says so | -4.0% (±0.7) | -3.2% (±0.7) | -0.6% (±0.7) |
+
+So the second AI and faster orders both help a little, less than 1% each. But look at the last column. **Even if every trade was free, it would only end up around zero.** On that day it had no real advantage that the fees could eat. It's good at knowing what's bad, and that's it. The best 3% look the same (-2.7% to +0.8% without fees). For the best 1% it's anything from -5.2% to +4.1%, but that's only 81 purchases, and their ranges are just as wide. `python -m pilot.best_case FOLDER` repeats it.
+
+I also gave it new things to look at. That day has 7.9 million orders that failed, so I can see who wanted a coin and didn't get it, and the computing power of an order gives away which software sent it. Nothing: it knew 24.9% before and 25.1% after. And I searched 1,180 places where buying could pay (only young coins, only after a dip, only with few sellers, and so on, with hold times from 10 seconds to 5 minutes). 19 of them made money in the first half of the day. In the second half, none of those 19 did.
+
+## It has to earn it
+
+An AI that promises a profit 185 times and loses 8.8% shouldn't get to bet 185 times. There already was a brake for that: if its paper trades end worse than promised, it gets pickier. But when I looked closer, it forgot everything whenever the AI learned again, and that's every 500 coins, or about 15 purchases. If the AI learns during that day in October and trades like the bot does, it loses 11.4 bets without that brake and 10.9 with it. Now it never gets a clean record, and it's 8.6. Better, but still far from good.
+
+So there's a second, simpler rule in `pilot/earn.py`. It always trades small amounts on paper, and the normal size it has to earn: its last 50 coins have to be up, and that has to hold in 80% of 2,000 re-drawn tries, so one lucky coin isn't enough. This is what the rule would have changed, in bets won or lost:
+
+| | Every purchase | Only when it has earned it |
+|---|---|---|
+| October 15, a day it had never seen | 185 bets, -16.3 | 0 bets, +0.0 |
+| My recordings, the strict test | 100 bets, +8.5 | 31 bets, -2.4 |
+| My recordings, like in real life | 85 bets, +20.1 | 64 bets, +8.2 |
+
+It costs a lot when things go well, because the best trades often come early. But it would have saved everything on the bad day. I tried 27 versions of the rule (30 to 100 coins, 10 to 30 before it starts, 70 to 90%), and all of them say the same about October.
+
+It's a brake, not a proof. An AI without any advantage still gets through about one time in six. That's why a pilot bot needs both for the normal size: this, and a profit that [can't be luck](../luck/README.md). `python -m pilot.earn` shows the table and how your own bot is doing.
+
 ## What would $20 have become?
 
-About $3, if it had traded that day in October. `python -m pilot.account 0.33` plays the purchases with a real balance (0.33 SOL are about $20): the network's fee for every order, the SOL that every open coin locks, and it stops when there's too little left for the next bet. In October 0.33 SOL became 0.053, and of 5,000 tries with another order of luck only 1 in 500 ended higher than it began.
+About $3, if it had traded that day in October. `python -m pilot.account 0.33` plays the purchases with a real balance (0.33 SOL are about $20): the network's fee for every order, the SOL that every open coin locks, and it stops when there's too little left for the next bet. In October 0.33 SOL became 0.053, and of 5,000 tries with another order of luck only 1 in 500 ended higher than it began. If it had to earn its bets, it would still have the 0.33, because it never got to bet.
 
-In my recordings it looked completely different. In the real-life test 0.33 SOL became 1.72, in the strict one 0.58. The order of luck matters a lot with so little money, so it also draws the same purchases again 5,000 times: usually 1.64 SOL, 1 in 10 below 0.56, and it was cut in half on the way in 1% of them.
+In my recordings it looked completely different. In the real-life test 0.33 SOL became 1.72, in the strict one 0.58. The order of luck matters a lot with so little money, so it also draws the same purchases again 5,000 times: usually 1.64 SOL, 1 in 10 below 0.56, and it was cut in half on the way in 1% of them. With bets it has to earn, 0.33 SOL would have become 0.64 instead of 1.72.
 
 That sounds great, but please don't read it as "I'll make money". It only means that *these* purchases in a few recorded hours would have been fine. Without the best five of them, 0.33 SOL would usually have ended at 0.32, so everything depends on catching a few big winners.
 
@@ -105,7 +136,8 @@ I hoped that it could still work, because the bot learns again every hour or two
 
 ## What didn't help
 
-- A learned exit. It halved the losses of bad purchases, but made the good ones worse. So everything gets sold after 30 seconds
+- A learned exit, twice. In my recordings it halved the losses of bad purchases, but made the good ones worse. On the whole day in October it lost a bit less, but I can't tell that from luck. So everything gets sold after 30 seconds
+- Being faster. If it learns and trades with orders that need 0.2, 0.4 or 1.1 seconds it loses about 5% every time. Only 2 seconds are really worse (9%)
 - The radar's network alone, trained to answer "does this pay?" directly. It looked fine on the older coins and then lost 7% on the newer ones
 - Copying the settings from other people's models. I tried 24 versions with other tree sizes and speeds, and the ones I had were already near the top
 - Remembering how wallets and the market did, for now. It made the AI worse, because a few hours aren't enough to learn from that
@@ -114,7 +146,7 @@ What helped most: learning growth instead of the average (a plain average loves 
 
 ## What has to happen now
 
-I [wrote down](../paper/predictions_pilot_2.md) what I expect before this version heard a single new coin (and [here](../paper/predictions_pilot.md) is what I expected from the first one). My first prediction there is an average above 0%, and after October I don't believe in it anymore. But it stays as it is. The pilot bots bet a fifth of the normal size until their profit can't be luck.
+I [wrote down](../paper/predictions_pilot_2.md) what I expect before this version heard a single new coin (and [here](../paper/predictions_pilot.md) is what I expected from the first one). My first prediction there is an average above 0%, and after October I don't believe in it anymore. But it stays as it is. The pilot bots bet a fifth of the normal size until their profit can't be luck, and they go back to that when their last 50 trades go wrong.
 
 - `python -m pilot.reality` compares its paper trades with its promises
 - `python -m tools.home_report` has a part about it, and about every round of learning
