@@ -2555,6 +2555,7 @@ def main() -> int:
     from tests.pilot import check_pilot
     from tests.playground import check_playground
     from tests.radar_simple import check_simple
+    from tests.start import check_start
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
 
@@ -2570,6 +2571,7 @@ def main() -> int:
     check_luck(check)
     check_pilot(check)
     check_past_day(check)
+    check_start(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")

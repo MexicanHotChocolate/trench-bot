@@ -8,6 +8,10 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 
 ## Start here
 
+**The easy way:** [download it](https://github.com/MexicanHotChocolate/trench-bot/archive/refs/heads/main.zip), unzip it and double-click `start.bat` (on Linux or a Mac: `python start.py`). It installs what it needs into its own folder and asks what you want to do. You need [Python 3.12 or newer](https://www.python.org/downloads/).
+
+Or pick one thing:
+
 | I want to... | Do this | You need |
 |---|---|---|
 | **guess if a crowd is real**, against the AI | download [`radar/index.html`](radar/index.html) and open it | a browser |
@@ -133,9 +137,8 @@ You need Windows 11, Python 3.13 and a decent CPU. (Everything in the table at t
 
 1. Copy `.env.example` and name the copy `.env`
 2. Put in a free [Helius](https://helius.dev) key. It works without one, but the public data is slow
-3. Run `run_trench_bot.bat`
-4. For the app window: `.venv\Scripts\python -m ui.desktop_app`
-5. After a day or two: `.venv\Scripts\python -m tools.home_report` tells you if everything ran, if any bot is close to proof, and what the radar saw
+3. Double-click `start.bat` and pick 2. That opens the app, and the app starts the bot (`run_trench_bot.bat` runs it without the app)
+4. After a day or two pick 3. It tells you if everything ran, if any bot is close to proof, and what the radar saw
 
 While it runs, Windows doesn't go to sleep on its own (only when plugged in, and you can switch that off). It makes its own empty wallet key to sign the fake trades. Don't put money in it.
 

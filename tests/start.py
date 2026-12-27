@@ -1,0 +1,45 @@
+"""start.py: every number in the menu leads somewhere, and nothing big happens without asking. Called by tests/offline_checks.py."""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import start
+
+Check = Callable[[str, bool], None]
+
+
+def check_start(check: Check) -> None:
+    ran: list[tuple[str, ...]] = []
+    answers: list[str] = []
+    real = start.run, start.set_up, start.PAST
+    said = io.StringIO()
+
+    def ask(question: str) -> str:
+        said.write(question)
+        return answers.pop(0)
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, contextlib.redirect_stdout(said):
+        try:
+            start.run, start.set_up, start.PAST = (lambda *a: (ran.append(a), 0)[1]), (lambda: None), Path(tmp)
+            answers = ["1", "2", "y", "2", "n", "3", "4", "6", '"my trades.csv"', "nonsense", "q"]
+            start.main([], ask)
+            menu, ran = ran, []
+            before = said.getvalue()
+            missing = start.main(["past"], ask)
+            (Path(tmp) / "2026-10-15" / "coins").mkdir(parents=True)
+            (Path(tmp) / "2026-10-15" / "one.parquet").touch()
+            told = said.getvalue()[len(before):]
+            answers = ["n"]
+            start.main(["past"], ask)  # without pyarrow it asks first, with it it begins
+        finally:
+            start.run, start.set_up, start.PAST = real
+    modules = [a[1] for a in menu if a[0] == "-m"]
+    check("start: every number in the menu starts something that exists", len(menu) == 5 and all(importlib.util.find_spec(m) for m in modules) and menu[-1] == ("-m", "luck", "my trades.csv") and all(importlib.util.find_spec(m) for m in ("tools.past_day", "pilot.past")))
+    check("start: the bot only runs after a yes, and it says how much internet that takes", "0.8 GB" in before and sum(a in (("-m", "ui.desktop_app"), ("main.py",)) for a in menu) == 1)
+    check("start: without a past day it says where to get one", missing == 1 and "huggingface.co/datasets/pumpdatafun" in told and "1.5 GB" in told)
