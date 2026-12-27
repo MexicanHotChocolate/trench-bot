@@ -56,6 +56,10 @@ def check_past_day(check: Check) -> None:
     check("past day: 35 wallets that sell in one block are a crash, and nobody looks at the coin after that", b["crash"] and (b["before"], b["crew"]) == (36, 35) and b["asked_at"].max() <= 36 and not a["crash"])
     far = 100 * 12e9 / (12e9 + (pd.CURVE / 42e9 - pd.SET_ASIDE) * 42e9 / pd.SET_ASIDE)
     check("past day: the curve is as full as the bot would say", abs(a["progress"][20] / 100 - pd.progress(np.array([42e9]), np.array([pd.CURVE / 42e9]), np.array([12e9]))[0]) < 0.02 and abs(a["progress"][20] / 100 - far) < 0.02)
+    told = _trades([normal, asleep], [0, 80], [200_000, 60_000])
+    told.made = {0: (100, 997), 1: (4, int(told.slot[told.coin == 1][0]))}  # somebody else launched the first one, three blocks before
+    d, e = (c for _, c in pd.coins_of(told))
+    check("past day: if the files say who launched a coin, nobody has to guess", (d["creator"], d["wallet"][0], d["wallet"][1], d["gap"][0]) == (100, 1, 0, 3) and (e["creator"], e["wallet"][0], e["gap"][0]) == (4, 0, 0))
     old = _trades([normal], [0], [200_000])
     old.v_sol += 5e9
     check("past day: a coin from the day before is left out", not list(pd.coins_of(old)))

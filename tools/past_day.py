@@ -8,9 +8,12 @@ for the ones it heard itself. No address is kept. Afterwards:  python -m pilot.p
 With --graduates it only writes down the pools of all coins that graduated on that day, for python -m tools.after_report FILE. With --radar it only picks the
 coins for the crash radar: every crash and five normal coins for each of them, drawn from the whole day (that's radar/october.npz).
 
-Two things are missing in these files. Nobody wrote down which app a trade came from, so the pilot has to do without that number. And they don't say who
-launched a coin. In my recordings it was the first buyer in 87% of the coins, and a transaction that launches a coin and buys it takes more computing power
-than a normal buy. So the first buyer is the creator if theirs was that expensive, otherwise nobody is.
+Other days come from https://pumpdata.fun/pump-fun-bulk-data/free-day (one is free). Unzip them into FOLDER as they are, it finds the right files itself. Their
+license doesn't allow to publish the rows, so they stay in data/, which Git ignores.
+
+Nobody wrote down which app a trade came from, so the pilot has to do without that number. Who launched a coin stands in launches/. Without that file it has
+to guess: in my recordings it was the first buyer in 87% of the coins, and a transaction that launches a coin and buys it takes more computing power than a
+normal buy. So the first buyer is the creator if theirs was that expensive, otherwise nobody is.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import json
 import sys
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -58,9 +61,17 @@ class Trades:
     v_tok: np.ndarray
     real: np.ndarray
     units: np.ndarray
+    made: dict[int, tuple[int, int]] = field(default_factory=dict)  # coin: (who launched it, in which block), if the files say it
 
     def __len__(self) -> int:
         return len(self.ts)
+
+
+def files_with(folder: Path, *columns: str) -> list[Path]:
+    """All Parquet files in there that have these columns, wherever they are. A delivery has a folder for every table."""
+    import pyarrow.parquet as pq
+
+    return [p for p in sorted(folder.rglob("*.parquet")) if set(columns) <= set(pq.read_schema(p).names)]
 
 
 def day(folder: Path) -> Trades:
@@ -69,22 +80,26 @@ def day(folder: Path) -> Trades:
     import pyarrow.parquet as pq
 
     parts = []
-    for path in sorted(folder.glob("*.parquet")):
+    for path in files_with(folder, *COLUMNS, *FILTER):
         file = pq.ParquetFile(path)
         for k in range(file.num_row_groups):
             t = file.read_row_group(k, columns=COLUMNS + FILTER)
             keep = pc.and_(pc.and_(pc.equal(t["venue"], "curve"), pc.invert(t["failed"])), pc.and_(pc.equal(t["mayhem"], False), pc.equal(t["quote_mint"], WSOL)))
             parts.append(t.filter(keep).select(COLUMNS))
     if not parts:
-        raise FileNotFoundError(f"There are no .parquet files in {folder}")
+        raise FileNotFoundError(f"There are no .parquet files with trades in {folder}")
     t = pa.concat_tables(parts).combine_chunks()
 
-    def numbered(name: str) -> np.ndarray:
-        return t[name].combine_chunks().dictionary_encode().indices.to_numpy(zero_copy_only=False)
-
+    coin, wallet = (t[name].combine_chunks().dictionary_encode() for name in ("mint", "wallet"))
+    coins, wallets = ({name: k for k, name in enumerate(column.dictionary.to_pylist())} for column in (coin, wallet))
+    made = {}
+    for path in files_with(folder, "mint", "creator", "payer", "slot"):
+        for mint, creator, slot in zip(*(c.to_pylist() for c in pq.read_table(path, columns=["mint", "creator", "slot"]).columns), strict=True):
+            if mint in coins and creator is not None:
+                made[coins[mint]] = wallets.setdefault(creator, len(wallets)), slot
     plain = {c: t[c].to_numpy(zero_copy_only=False) for c in COLUMNS if c not in ("mint", "wallet", "side")}
-    return Trades(plain["ts"], plain["slot"], numbered("mint"), numbered("wallet"), pc.equal(t["side"], "buy").to_numpy(zero_copy_only=False), plain["sol_lamports"].astype(float), plain["token_amount"].astype(float),
-                  plain["r1"], plain["r2"], plain["r3"], np.nan_to_num(plain["compute_units"].astype(float)))
+    return Trades(plain["ts"], plain["slot"], coin.indices.to_numpy(zero_copy_only=False), wallet.indices.to_numpy(zero_copy_only=False), pc.equal(t["side"], "buy").to_numpy(zero_copy_only=False), plain["sol_lamports"].astype(float), plain["token_amount"].astype(float),
+                  plain["r1"], plain["r2"], plain["r3"], np.nan_to_num(plain["compute_units"].astype(float)), made)
 
 
 def progress(v_sol: np.ndarray, v_tok: np.ndarray, real: np.ndarray) -> np.ndarray:
@@ -125,7 +140,7 @@ def coins_of(t: Trades) -> Iterator[tuple[np.ndarray, dict[str, Any]]]:
         before = len(own) if crash is None else crash[0]
         if before < FIRST:
             continue
-        creator = int(wallet[0]) if t.units[k] >= LAUNCH_UNITS else None
+        creator, born = t.made.get(int(t.coin[k]), (int(wallet[0]) if t.units[k] >= LAUNCH_UNITS else None, int(slot[0])))
         number, held = {creator: 0}, {}
         part = np.zeros(len(own))
         for i, (w, b, amount) in enumerate(zip(wallet.tolist(), buy.tolist(), t.tokens[own].tolist(), strict=True)):
@@ -133,7 +148,7 @@ def coins_of(t: Trades) -> Iterator[tuple[np.ndarray, dict[str, Any]]]:
             had = held.get(w, 0.0)
             held[w] = had + (amount if b else -amount)
             part[i] = 0.0 if b else 1.0 if had <= 0 else min(1.0, amount / had)
-        full, gap = progress(t.v_sol[own], t.v_tok[own], t.real[own]), np.r_[0, np.diff(slot)]
+        full, gap = progress(t.v_sol[own], t.v_tok[own], t.real[own]), np.r_[max(0, slot[0] - born), np.diff(slot)]
         raw = np.zeros((before, 10))
         raw[:, 6] = np.cumsum(gap[:before])
         at = moments(raw)
@@ -196,7 +211,7 @@ def graduates(folder: Path) -> list[dict[str, Any]]:
     import pyarrow.parquet as pq
 
     parts, names = [], ["ts", "mint", "r1", "r2"]
-    for path in sorted(folder.glob("*.parquet")):
+    for path in files_with(folder, *names, "failed", "mayhem", "migration_pool", "quote_mint"):
         file = pq.ParquetFile(path)
         for k in range(file.num_row_groups):
             t = file.read_row_group(k, columns=[*names, "failed", "mayhem", "migration_pool", "quote_mint"])
@@ -222,21 +237,14 @@ def for_radar(d: dict[str, np.ndarray], normal: int = 5) -> dict[str, np.ndarray
     return {**{k: d[k][trades] for k in ("wallet", "sol", "gap", "part", "progress", "app")}, **{k: d[k][wanted] for k in ("trades", "before", "crash", "from_birth", "crew", "start")}}
 
 
-def main() -> int:
-    if len(sys.argv) == 4 and sys.argv[2] == "--radar":
-        d = for_radar(read(sorted((Path(sys.argv[1]) / "coins").glob("coins_*.npz"))))
-        np.savez_compressed(sys.argv[3], **d)
-        print(f"{len(d['trades']):,} coins, {int(d['crash'].sum())} of them crashed, saved in {sys.argv[3]}, {Path(sys.argv[3]).stat().st_size / 1e6:.1f} MB")
-        return 0
-    if len(sys.argv) == 4 and sys.argv[2] == "--graduates":
-        found = graduates(Path(sys.argv[1]))
-        Path(sys.argv[3]).write_text("[" + ",\n".join(json.dumps(g, separators=(",", ":")) for g in found) + "]\n", encoding="utf-8", newline="\n")
-        print(f"{len(found)} coins graduated on that day. What happened to them:  python -m tools.after_report {sys.argv[3]}")
-        return 0
-    if len(sys.argv) != 2:
-        print(__doc__)
-        return 2
-    folder, began = Path(sys.argv[1]), time.time()
+def save_graduates(folder: Path, file: Path) -> int:
+    found = graduates(folder)
+    file.write_text("[" + ",\n".join(json.dumps(g, separators=(",", ":")) for g in found) + "]\n", encoding="utf-8", newline="\n")
+    return len(found)
+
+
+def save_coins(folder: Path) -> None:
+    began = time.time()
     t = day(folder)
     print(f"{len(t):,} trades of normal coins, {len(np.unique(t.wallet)):,} wallets, after {time.time() - began:.0f} s", flush=True)
     coins = list(coins_of(t))
@@ -246,7 +254,21 @@ def main() -> int:
     (folder / "coins").mkdir(exist_ok=True)
     for k in range(0, len(found), PER_FILE):
         np.savez_compressed(folder / "coins" / f"coins_{k // PER_FILE:03}.npz", **pack(found[k:k + PER_FILE]))
-    print(f"{sum(c['answers'] for c in found):,} moments to learn from, saved in {folder / 'coins'} after {time.time() - began:.0f} s")
+    print(f"{sum(c['answers'] for c in found):,} moments to learn from, saved in {folder / 'coins'} after {time.time() - began:.0f} s", flush=True)
+
+
+def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[2] == "--radar":
+        d = for_radar(read(sorted((Path(sys.argv[1]) / "coins").glob("coins_*.npz"))))
+        np.savez_compressed(sys.argv[3], **d)
+        print(f"{len(d['trades']):,} coins, {int(d['crash'].sum())} of them crashed, saved in {sys.argv[3]}, {Path(sys.argv[3]).stat().st_size / 1e6:.1f} MB")
+    elif len(sys.argv) == 4 and sys.argv[2] == "--graduates":
+        print(f"{save_graduates(Path(sys.argv[1]), Path(sys.argv[3]))} coins graduated on that day. What happened to them:  python -m tools.after_report {sys.argv[3]}")
+    elif len(sys.argv) == 2:
+        save_coins(Path(sys.argv[1]))
+    else:
+        print(__doc__)
+        return 2
     return 0
 
 

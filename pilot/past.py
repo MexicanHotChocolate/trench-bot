@@ -37,7 +37,7 @@ from pilot.train import (
 )
 from radar.collect import read
 
-OUT = Path(__file__).parent / "october.json"
+OUT, OCTOBER = Path(__file__).parent / "october.json", "2026-10-15"  # the day the pages are about. Every other day gets its numbers into its own folder
 LOOKS_AT = "the coin and its holders"  # what the training picks, see pilot/weights.npz
 START, STEP = 2500, 500  # it begins to trade after so many coins (about five hours), and learns again after so many
 
@@ -97,8 +97,9 @@ def main() -> int:
         c["x"][:, NAMES.index("share from apps")] = np.nan
     print(f"{len(day):,} coins from that day, {len(home):,} from my recordings, after {time.time() - began:.0f} s", flush=True)
     out = {"day": time.strftime("%Y-%m-%d", time.gmtime(day[len(day) // 2]["start"])), "coins": len(day), "moments": sum(len(c["at"]) for c in day), **run(day, home)}
-    OUT.write_text(json.dumps(out) + "\n", encoding="utf-8", newline="\n")
-    print(f"saved {OUT.name} after {time.time() - began:.0f} s")
+    file = OUT if out["day"] == OCTOBER else Path(sys.argv[1]) / "past.json"
+    file.write_text(json.dumps(out) + "\n", encoding="utf-8", newline="\n")
+    print(f"saved {file} after {time.time() - began:.0f} s")
     return 0
 
 
