@@ -10,6 +10,8 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 
 **The easy way:** [download it](https://github.com/MexicanHotChocolate/trench-bot/archive/refs/heads/main.zip), unzip it and double-click `start.bat` (on Linux or a Mac: `python start.py`). It installs what it needs into its own folder and asks what you want to do. You need [Python 3.12 or newer](https://www.python.org/downloads/).
 
+**Or let your AI do it:** open the folder in Claude Code and type `/trench-bot`, in Codex type `$trench-bot`, and in Gemini CLI or Antigravity just say "set up trench-bot". It installs everything, asks before anything big, explains how it works and tells you honestly if it makes money. [This is what it gets told](.claude/skills/trench-bot/SKILL.md).
+
 Or pick one thing:
 
 | I want to... | Do this | You need |
@@ -19,6 +21,7 @@ Or pick one thing:
 | **find out if my bot is good or just lucky** (any bot, any market) | download [`luck/index.html`](luck/index.html), open it and drop in your trades, or in Python: `python -m luck trades.csv` | a browser, or NumPy |
 | **use the crash radar** in my own code | `pip install git+https://github.com/MexicanHotChocolate/trench-bot`, then `crash-radar --example` | NumPy |
 | **look up any coin** | `python -m radar.check COIN` or `python -m tools.graduate COIN` | the requirements |
+| **know if it makes money** | `python start.py numbers` | the requirements |
 | **see the whole app** with recorded coins | `python -m tools.demo` | the requirements |
 | **run small scripts** like a live list of new coins | [the cookbook](cookbook/README.md) | the requirements |
 
@@ -159,7 +162,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 542 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 551 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
