@@ -213,6 +213,7 @@ def _through_the_bot(check: Check) -> None:
     from chain.pump_state import TradeTick
     from math_engine.bonding_curve import CurveState
     from streams import universe as uni
+    from pilot.memory import Memory
     from streams.crowd import Crews
     from streams.feed_lag import FeedLag
     from streams.operators import Operators
@@ -235,6 +236,7 @@ def _through_the_bot(check: Check) -> None:
         svc.forgotten, svc.discovered, svc._tier_wake = {}, 0, asyncio.Event()
         svc.public_logs = NS(coins=set(), hears_market=True, watch_coin=nothing, unwatch_coin=nothing)
         svc.bus, svc._event, svc.jobs = NS(ticks=NS(publish=lambda _t: None)), lambda _k, _b: None, NS(start=lambda job: job.close())
+        svc.memory = Memory()
         svc.collector, svc.settings, svc._audit_queue = NS(over=lambda *_a: False), NS(has_helius=False), NS(put_nowait=lambda _m: None)
         mint, sol = Pubkey.new_unique(), 0.0
         wallets = [Pubkey.new_unique() for _ in range(45)]
@@ -252,6 +254,10 @@ def _through_the_bot(check: Check) -> None:
     coin = crashed["coins"][0]
     check("radar screen: the market process tells it about every trade and about the crash", coin["state"] == "crashed" and coin["sold"] == 45 and coin["symbol"] == "TEST" and coin["wallets"] == 46
           and 25 < coin["progress"] < 60 and coin["fell_to"] < 2 and crashed["hour"]["crashes"] == 1)
+    kept = svc.memory.coins[bytes(rec.mint)]
+    asyncio.run(svc._unfollow(rec))
+    check("memory: the market process tells it about every launch, trade, crash and end", kept.crash and kept.buyers == 46 and kept.creator == bytes(rec.creator) and not svc.memory.coins and svc.memory.creators[bytes(rec.creator)][2] == 1.0
+          and len(svc.memory.wallets) == 46 and sum(w.closed for w in svc.memory.wallets.values()) == 46)
     svc, rec, running = asyncio.run(life(False))
     asyncio.run(svc._set_tier(rec, uni.Tier.MIGRATED))
     graduated = svc.board.status()["coins"][0]["state"]

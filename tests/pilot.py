@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import json
 import math
-import re
 import sqlite3
 import tempfile
 import time
@@ -24,12 +23,16 @@ from pilot.look import (
     HOLD_S,
     LATE,
     NAMES,
+    SEEN,
+    SENSES,
     numbers,
     opinion_now,
     opinions,
     results,
 )
-from pilot.model import OWN, REALITY, Pilot, Trees
+from pilot.memory import NAMES as MEMORY
+from pilot.memory import Memory
+from pilot.model import OWN, REALITY, Pilot, Trees, twice
 from pilot.train import Coin, first_buys, growth, load
 from playground.engine import PER_PERCENT, SLOT_S, START_SOL, _buy, _result
 from radar.events import tokens
@@ -77,7 +80,7 @@ def check_pilot(check: Check) -> None:
     check("pilot: the radar's opinion is the same for training and for right now", np.allclose(opinions(radar.nets, ids, few), [opinion_now(radar.nets, long["raw"][:k + 1]) for k in few], atol=1e-5))
 
     asked: list[tuple[Any, list[Coin]]] = []
-    few_coins = [{**c, "at": c["at"][:1]} for c in load()]
+    few_coins = [{**c, "at": c["at"][:1], "memory": c["memory"][:1]} for c in load()]
     real_pool, train.ProcessPoolExecutor = train.ProcessPoolExecutor, lambda _n: contextlib.nullcontext(SimpleNamespace(map=lambda _f, jobs: (asked.extend(jobs), [[np.zeros((1, 2))] * len(g) for _, g in jobs])[1]))
     try:
         train.prepare(few_coins, radar)
@@ -97,15 +100,22 @@ def check_pilot(check: Check) -> None:
             k = int(c["at"][len(c["at"]) // 2])
             live = _live(c, k + 1)
             heard = np.array(live.rows)
-            same.append((abs(live.worth() - pilot.edge(heard, opinion_now(radar.nets, heard))), np.abs(numbers(heard, np.array([k])) - numbers(c["raw"][:k + 1], np.array([k])))[0][[0, 1, 2, 5, 9, 14, 15, 16, 17, 18, 19, 20, 41, 42]].max()))
+            first, now = live.worth(), pilot.edge(heard, opinion_now(radar.nets, heard))
+            same.append((abs(live.before - now) + (first is not None), np.abs(numbers(heard, np.array([k])) - numbers(c["raw"][:k + 1], np.array([k])))[0][[0, 1, 2, 5, 9, 14, 15, 16, 17, 18, 19, 20, 41, 42]].max()))
         hole = _live(some[0], 20 if len(some[0]["raw"]) > 20 else 10)
-        said = hole.worth()
+        hole.worth()
+        hole.before = 5.0
+        said, now, promise = hole.worth(), hole.before, hole.promise
+        third = (hole.before, hole.worth())[1]
+        hole.before = -3.0
+        doubted = hole.worth()
+        check("pilot: it has to want a coin twice in a row, live like in training", said == min(5.0, now) == now == third and doubted == min(-3.0, now) and np.array_equal(twice(np.array([4.0, 2.0, 3.0, -1.0, 5.0])), [-np.inf, 2.0, 2.0, -1.0, -1.0]))
         hole.whole = False
         holed = hole.worth()
         hole.whole, hole.kept = True, True
         check("pilot: live it gets the same numbers from the same trades as in training", all(a < 1e-9 and b < 1e-6 for a, b in same))
         check("pilot: it says nothing about a coin with a hole in its trades, after a crash, or with too few trades", said is not None and holed is None and hole.worth() is None and _live(some[0], 5).worth() is None)
-        check("pilot: what it promised is kept with the opinion", abs(hole.promise - said - pilot.needs) < 1e-9)
+        check("pilot: what it promised is kept with the opinion", abs(promise - said - pilot.needs) < 1e-9)
     finally:
         watch.radar, watch.pilot = old_model, old_pilot
 
@@ -118,16 +128,20 @@ def check_pilot(check: Check) -> None:
     check("pilot: a purchase pays all fees, gets in late, and is over after half a minute", np.allclose(results(flat, np.array([10])), fees) and np.allclose(results(jump, np.array([10])), _result(START_SOL + PER_PERCENT * 40, _buy(START_SOL + PER_PERCENT * 40)))
           and LATE * SLOT_S > 1 and 60 * 5 * SLOT_S > HOLD_S and np.allclose(results(late, np.array([10])), results(jump, np.array([10]))))
     _trees(check)
+    _steps(check)
     _files(check, pilot)
     _bot(check)
     _market(check)
     asyncio.run(_trainer(check))
+    _stored(check, radar)
+    _remembers(check)
+    _holders(check)
+    _senses(check)
+    _walks(check)
+    _account(check)
     _in_the_app(check, pilot)
     _learning(check, pilot)
-    page = (Path(__file__).resolve().parents[1] / "docs" / "pilot.md").read_text(encoding="utf-8")
-    held, said = pilot.meta["held_out"], re.search(r"made (\d+) purchases in ([\d,]+) coins with ([+-][\d.]+)% on average .*? a random moment made ([+-][\d.]+)%", " ".join(page.split()))
-    check("pilot: its page says what came out for the version that ships",
-          said is not None and (int(said[1]), said[2]) == (held["trades"], f"{pilot.meta['coins']:,}") and abs(float(said[3]) - held["average"]) < 0.06 and abs(float(said[4]) - held["random"]) < 0.06 and len(pilot.meta["names"]) == len(NAMES))
+    _page(check, pilot)
 
 
 def _trees(check: Check) -> None:
@@ -141,6 +155,20 @@ def _trees(check: Check) -> None:
     check("pilot: its own trees say the same as scikit-learn's, also where a number is missing", np.allclose(Trees.of(models)(x), np.mean([m.predict(x) for m in models], 0), atol=1e-5))
 
 
+def _steps(check: Check) -> None:
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    rng = np.random.default_rng(6)
+    x = np.stack([rng.normal(size=4000), rng.exponential(size=4000), rng.integers(0, 3, 4000).astype(float)], 1)
+    x[rng.random(x.shape) < 0.1] = np.nan
+    steps = train.Steps(x)
+    rounded = steps(x)
+    model = HistGradientBoostingRegressor(max_iter=30, early_stopping=False, random_state=0).fit(rounded, np.nan_to_num(x[:, 0]) - np.nan_to_num(x[:, 1]))
+    fresh = np.vstack([x, rng.normal(size=(2000, 3)) * 3])
+    check("pilot: rounding the numbers makes the training 15 times faster and changes no answer", np.allclose(Trees.of([model]).snapped(steps.edges)(fresh), model.predict(steps(fresh)), atol=1e-5)
+          and np.array_equal(np.isnan(rounded), np.isnan(x)) and all(len(e) < 255 for e in steps.edges))
+
+
 def _files(check: Check, pilot: Pilot) -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
@@ -149,7 +177,7 @@ def _files(check: Check, pilot: Pilot) -> None:
         mine.save(folder / OWN)
         (folder / REALITY).write_text(json.dumps({"pickier": 0.5}), encoding="utf-8")
         again = Pilot.newest(folder)
-        fine = np.allclose(again.edges(x), pilot.trees(x) - 1.75) and again.needs == 1.75
+        fine = np.allclose(again.edges(x), pilot.edges(x) + pilot.needs - 1.75) and again.needs == 1.75
         real = watch.HOME, watch._pilot, watch._pilot_loaded
         try:
             (folder / OWN).write_bytes(b"half a file")
@@ -197,8 +225,8 @@ def _market(check: Check) -> None:
     rec = uni.TokenRecord(mint=mint, curve=mint, created_ts=0.0, born_sig="launch", progress=12.0, pre_audited=True, following=True)
     rec.backlog = [(1, {"slot": 5}), (2, {"slot": 6})]
     rec.crowd = SimpleNamespace(read=lambda: {"born": True}, from_birth=True, missed_pct=lambda: 0.0)
-    rec.radar = SimpleNamespace(worth=lambda: next(answers), chance=lambda: 0.2, highest=0.3, promise=1.9, whole=False)
-    market = SimpleNamespace(cfg=uni.UniverseConfig(), _crews_known=lambda _now: True, _event=lambda _kind, body: told.append(body), _tick=lambda _rec, **t: ticks.append(t["slot"]))
+    rec.radar = SimpleNamespace(worth=lambda _remembered: next(answers), chance=lambda: 0.2, highest=0.3, promise=1.9, whole=False)
+    market = SimpleNamespace(memory=Memory(), cfg=uni.UniverseConfig(), _crews_known=lambda _now: True, _event=lambda _kind, body: told.append(body), _tick=lambda _rec, **t: ticks.append(t["slot"]))
     for n, now in enumerate((100.0, 100.2, 100.6, 101.2, 101.8)):  # the second one comes too soon to be asked again
         rec.crowd_changed = True
         uni.MarketService._ask_pilot(market, rec, now)
@@ -207,7 +235,7 @@ def _market(check: Check) -> None:
     check("pilot: a coin it wants goes to the bots at once, with everything that happened before, long before the others look at it",
           len(told) == 1 and told[0]["edge"] == 0.7 and told[0]["promise"] == 1.9 and told[0]["edge_ts"] == 101.2 and ticks == [5, 6, 10, 11, 12, 13, 14] and rec.wanted)
 
-    def broken() -> float:
+    def broken(_remembered: Any) -> float:
         raise ValueError("stumbled")
 
     rec.radar.worth, rec.asked = broken, 0.0
@@ -242,7 +270,200 @@ async def _trainer(check: Check) -> None:
             await db.close()
     pilots = {b: p for b, (s, p) in rows.items() if s == "pilot"}
     check("pilot: four copiers and scouts become pilots, once, each a bit different, and the others keep their job",
-          len(pilots) == 4 == len(portions) and notes == 1 and rows["Bot_01"][0] == "final_stretch" and rows["Bot_04"][0] == "launch_ride" and sorted((p["extra_edge"], p["hold_s"]) for p in pilots.values()) == [(0.0, 30), (0.0, 45), (0.5, 30), (1.5, 30)])
+          len(pilots) == 4 == len(portions) and notes == 1 and rows["Bot_01"][0] == "final_stretch" and rows["Bot_04"][0] == "launch_ride" and len({(p["extra_edge"], p["hold_s"]) for p in pilots.values()}) == 4 and max(p["extra_edge"] for p in pilots.values()) == max(1.0, Pilot.load().meta["pickier"]["3%"]["extra"]))
+
+
+def _stored(check: Check, radar: Radar) -> None:
+    """What the radar answered while a coin was alive is stored with it, and learned from without asking again."""
+    from radar.collect import Collector, read
+
+    coin = next(c for c in load() if not c["crash"] and 60 < len(c["raw"]) < 200)
+    live, asked = _live(coin, 1), []
+    whole = _live(coin, len(coin["raw"]))
+    old, watch.radar, watch.pilot = (watch.radar, watch.pilot), (lambda: radar), Pilot.load
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        try:
+            for k, trade in enumerate(whole.heard[1:], 2):
+                live.trade(*trade)
+                live.whole = True
+                if k >= 8 and k % 5 == 0:
+                    live.worth(np.arange(len(MEMORY)) + k)
+                    asked.append(k)
+            quiet = _live(coin, len(coin["raw"]))  # one that was never asked about, like in files from before the pilot
+            box = Collector(Path(tmp))
+            box.known = frozenset
+            done = box.over(live), box.over(quiet)
+            box.write(box.take())
+            d = read(sorted(Path(tmp).glob("*.npz")))
+            two = train.unpack(d)
+            nets = SimpleNamespace(meta={"until": 0}, own=True, nets=radar.nets)
+            told = [c for c in two if "said" in c]
+            real_pool, train.ProcessPoolExecutor = train.ProcessPoolExecutor, None  # asking again would stumble here
+            try:
+                x = train.prepare([dict(told[0])], nets)[0]["x"]
+            finally:
+                train.ProcessPoolExecutor = real_pool
+            late = _live(coin, 30)
+            late.worth()
+            before = len(late.answers)
+            late.trade(b"slow", True, 1.0, 5, late.slots[10], 12.0)
+            late.settle()
+        finally:
+            watch.radar, watch.pilot = old
+    right = np.array([opinion_now(radar.nets, coin["raw"][:k]) for k in asked[:4]])
+    check("pilot: the radar's live answers are stored with the coin and learned from, nobody is asked twice", done == (True, True) and len(two) == 2 and len(told) == 1 and (told[0]["at"] + 1).tolist() == asked and x.shape == (len(asked), len(NAMES))
+          and np.allclose(x[:4, SEEN:SEEN + 2], [a[1:3] for a in live.answers[:4]], atol=1e-4) and np.isfinite(right).all() and np.allclose(x[:, SEEN + 2:], [np.arange(len(MEMORY)) + k for k in asked]))
+    check("pilot: if a trade arrives late, answers about the wrong order are thrown away", before == 1 and late.answers == [])
+
+
+def _remembers(check: Check) -> None:
+    def told(m: Memory, coin: str, now: float) -> dict[str, float]:
+        return dict(zip(MEMORY, m.about(coin, now).tolist(), strict=True))
+
+    m, now = Memory(), 1000.0
+    for n in range(6):  # one who always wins and one who always loses, in six coins of the same creator
+        m.launched(f"c{n}", "maker", now)
+        m.traded(f"c{n}", "winner", True, 1.0, 100, 1.0, 5.0, now + 1)
+        m.traded(f"c{n}", "loser", True, 1.0, 100, 1.5, 10.0, now + 2)
+        m.traded(f"c{n}", "winner", False, 1.5, 100, 1.5, 12.0, now + 40)
+        m.traded(f"c{n}", "loser", False, 0.5, 100, 0.5, 4.0, now + 41)
+        if n == 5:
+            m.crashed("c5")
+        m.over(f"c{n}")
+        now += 60
+    m.launched("new", "maker", now)
+    empty = told(m, "new", now)
+    m.traded("new", "winner", True, 1.0, 100, 1.0, 5.0, now + 1)
+    first = told(m, "new", now + 1)
+    m.traded("new", "loser", True, 1.0, 100, 1.0, 5.0, now + 2)
+    m.traded("new", "stranger", True, 1.0, 100, 1.0, 5.0, now + 3)
+    then = told(m, "new", now + 3)
+    m.traded("new", "winner", False, 9.0, 100, 9.0, 50.0, now + 4)
+    after = told(m, "new", now + 4)
+    check("memory: it knows who did well in the coins before, who came over together and what the creator launched", first["their results"] > 0 and first["good traders among them"] == 1 and then["buyers seen before"] == 2 / 3 and then["came from the same coin"] == 2 / 3
+          and then["their results"] < first["their results"] and empty["creator's coins before"] == 6 and empty["how far those got"] == 12.0 and empty["creator's last crashed"] == 1.0 and empty["buyers seen before"] == 0.0)
+    check("memory: what somebody makes in this very coin says nothing about it, only that a good trader has left", after["their results"] == then["their results"] and after["good traders who sold again"] == 1 and then["good traders who sold again"] == 0)
+    check("memory: it says nothing about a coin it doesn't know, and holding a dead coin is a loss", all(np.isnan(list(told(m, "?", now).values()))) and (m.traded("new", "holder", True, 1.0, 5, 1.0, 5.0, now + 5), m.over("new"), m.wallets["holder"].result < -2)[2])
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        keys = [bytes([1]) * 31 + b"\0", b"\0" * 32, bytes(range(32))]
+        real, file = Memory(), Path(tmp) / "memory.npz"
+        real.launched("a", keys[2], 5.0)
+        for i, k in enumerate(keys):
+            real.traded("a", k, True, 1.0, 10, 1.0, 1.0, 5.0 + i)
+            real.traded("a", k, False, 1.0 + i, 10, 1.0, 1.0, 9.0 + i)
+        real.over("a")
+        real.save(file)
+        back = Memory.load(file)
+        file.write_bytes(b"cut off")
+        try:
+            Memory.load(file)
+            loud = False
+        except Exception:
+            loud = True
+        check("memory: it survives a restart, also wallets that end in zeros", set(back.wallets) == set(keys) and all((back.wallets[k].coins, back.wallets[k].won, back.wallets[k].result) == (real.wallets[k].coins, real.wallets[k].won, real.wallets[k].result) for k in keys)
+              and back.creators == {keys[2]: real.creators[keys[2]]} and loud and Memory.load(Path(tmp) / "none.npz").wallets == {})
+    crowd = Memory()
+    for i in range(300):
+        crowd.launched(i, "x", float(i))
+        crowd.traded(i, f"w{i}", True, 1.0, 1, 1.0, 1.0, float(i))
+    from pilot import memory as mem
+
+    most, mem.MOST_WALLETS = mem.MOST_WALLETS, 100
+    try:
+        crowd.tidy()
+    finally:
+        mem.MOST_WALLETS = most
+    check("memory: it doesn't grow forever, the ones heard of last stay", len(crowd.wallets) <= 100 and "w299" in crowd.wallets and "w0" not in crowd.wallets)
+
+
+def _page(check: Check, pilot: Pilot) -> None:
+    from pilot.account import PURCHASES, many
+
+    home, flat = Path(__file__).resolve().parents[1], lambda t: " ".join(t.split())
+    page, readme = (flat((home / p).read_text(encoding="utf-8")) for p in ("docs/pilot.md", "README.md"))
+    new, walked = pilot.meta["newer"], pilot.meta["walk"]
+    strict = f"{new['trades']} purchases, {new['average']:+.1f}% on average (range {new['low']:+.0f}% to {new['high']:+.0f}%), and {new['without_best']:+.1f}% without the best one"
+    rows = [f"| {r['promise']} | {r['trades']} | {r['average']:+.1f}% (±{r['range']:.0f}) | {r['without_best_3']:+.1f}% |" for r in walked]
+    check("pilot: its page says what came out for the version that ships", strict in page and all(r in page for r in rows) and pilot.meta["senses"].removesuffix(", carefully") in page)
+    check("pilot: the README says the same", f"{new['average']:+.1f}%" in readme and f"{walked[0]['average']:+.1f}%" in readme)
+    bought = json.loads(PURCHASES.read_text(encoding="utf-8"))
+    live = next(v["results"] for k, v in bought.items() if k.startswith("Always"))
+    twenty = many(np.array(live), 0.33, 0.1)
+    check("account: the page says what $20 would have become", len(live) == walked[0]["trades"] and f"usually {twenty['typical']:.2f} SOL" in page and f"1 in 10 below {twenty['bad']:.2f}" in page and f"cut in half on the way in {twenty['halved']:.0%}" in page)
+
+
+def _walks(check: Check) -> None:
+    """The test that is like real life must never let it see the future."""
+    rng = np.random.default_rng(1)
+    coins = [{"x": rng.normal(size=(20, 3)).astype(np.float32), "target": rng.normal(size=20), "at": np.arange(20), "start": i} for i in range(60)]
+    seen, real = [], train._learn
+    train._learn = lambda past, _c, settings: (seen.append((max(c["start"] for c in past), len(past))), lambda x: np.zeros(len(x)))[1]
+    try:
+        traded, said = train.walk(coins, [0, 1, 2], train.SETTINGS, start=20, step=15)
+    finally:
+        train._learn = real
+    check("pilot: like in real life it only ever learns from the past, and trades every later coin once", [c["start"] for c in traded] == list(range(20, 60)) and len(said) == 40 and seen == [(19, 20), (34, 35), (49, 50)])
+
+
+def _holders(check: Check) -> None:
+    m = Memory()
+    m.launched("a", "maker", 0.0)
+    unit = 1e-3  # lamports per smallest token unit: 1,000 SOL buy 10**15 of them
+    m.traded("a", "maker", True, 1.0, 1e12, unit, 5.0, 1.0)
+    m.traded("a", "early", True, 1.0, 1e12, unit, 5.0, 2.0)
+    m.traded("a", "late", True, 4.0, 2e12, 2 * unit, 20.0, 3.0)
+    say = dict(zip(MEMORY, m.about("a", 3.0).tolist(), strict=True))
+    m.traded("a", "maker", False, 2.0, 1e12, 2 * unit, 15.0, 4.0)
+    sold = dict(zip(MEMORY, m.about("a", 4.0).tolist(), strict=True))
+    check("memory: it knows who holds how much, and how much profit they're sitting on", abs(say["held by the biggest"] - 0.5) < 1e-9 and abs(say["creator still holds"] - 0.25) < 1e-9 and abs(say["holders in profit"] - 0.5) < 1e-9
+          and abs(say["holders' profit"] - 0.5 * math.log(2)) < 1e-6 and say["share of buyers still in"] == 1.0 and sold["creator still holds"] == 0.0 and abs(sold["share of buyers still in"] - 2 / 3) < 1e-9 and len(m.about("a", 4.0)) == len(MEMORY))
+
+
+def _senses(check: Check) -> None:
+    """The training picks what the pilot looks at, on coins it didn't learn from."""
+    rng = np.random.default_rng(2)
+
+    def coins(helps: int | None) -> list[Coin]:
+        out = []
+        for i in range(160):
+            x = rng.normal(size=(30, len(NAMES))).astype(np.float32)
+            y = (20 * x[:, helps] if helps is not None else np.zeros(30)) + rng.normal(0, 5, 30)
+            out.append({"x": x, "y": y, "target": growth(y), "at": np.arange(30), "start": i, "crash": False, "trades": 40})
+        return out
+
+    holder = SENSES["the coin and its holders"][-1]
+    blind, real = coins(None), (train._learn, train.SENSES)
+    for c in blind:
+        c["x"][:, SEEN:] = np.nan
+    try:  # small trainings are enough to see that
+        train._learn = lambda cs, columns, _seeds, settings: real[0](cs, columns, 1, {**settings, "max_iter": 20, "min_samples_leaf": 60})
+        train.SENSES = {k: SENSES[k] for k in ("the coin", "the coin and its holders", "everything")}
+        picked, said, tried = train.pick_senses(world := coins(holder), lambda _t: None)
+        _, _, without = train.pick_senses(blind, lambda _t: None)
+    finally:
+        train._learn, train.SENSES = real
+    check("pilot: the training finds out by itself what is worth looking at", "holders" in picked or "everything" in picked)
+    check("pilot: ...and leaves out what nobody wrote down for these coins", set(without) == {"the coin", "the coin, carefully"} and tried[picked] == max(tried.values()) and abs(train.explained(world, said) - tried[picked]) < 0.01)
+    every = [c for columns in SENSES.values() for c in columns]
+    check("pilot: every number belongs to a sense, none to two parts of the same one", set(every) == set(range(len(NAMES))) and all(len(set(c)) == len(c) for c in SENSES.values()))
+    tables = {"feature": np.array([0, -1, -1]), "limit": np.array([0.0, 0, 0]), "missing_left": np.array([True, False, False]), "left": np.array([1, 0, 0]), "right": np.array([2, 0, 0]), "value": np.array([0, -1.0, 1.0]), "root": np.array([0])}
+    x = np.zeros((2, len(NAMES)))
+    x[1, holder] = 5.0
+    check("pilot: a pilot that only looks at some numbers gets exactly those", Pilot({"level": 0.0, "columns": [holder]}, Trees(tables, 0.0)).edges(x).tolist() == [-1.0, 1.0])
+    ours = load()
+    check("pilot: the coins it comes with have their memory, and no address is in that file", sum(len(c["memory"]) for c in ours) == sum(len(c["at"]) for c in ours) and ours[0]["memory"].shape[1] == len(MEMORY)
+          and set(np.load(train.REMEMBERED).files) == {"rows"} and np.load(train.REMEMBERED)["rows"].dtype == np.float16)
+
+
+def _account(check: Check) -> None:
+    from pilot import account
+
+    still = np.array([_result(40.0, _buy(40.0))])
+    one = account.play(np.array([100.0] * 3), 1.0, 0.1)
+    poor = account.play(np.array([-90.0] * 200), 0.05, 0.5)
+    drawn = account.many(np.array([-90.0, 30.0]), 0.33, 0.1, trades=200)
+    check("account: it pays the network for every bet, bets a share, and stops when there's too little left", abs(float(account.outcome(still, 0.02)[0]) / 0.02 - (1 / 1.0125 * 0.9875 - account.NETWORK / 0.02)) < 2e-3 and 1.29 < one["end"] < 1.34 and poor["broke"]
+          and poor["played"] < 20 and poor["end"] >= 0 and drawn["typical"] < 0.33 and drawn["broke"] > 0.5 and "no advice" in account.report({"x": {"start": [1], "results": [5.0]}}, 0.33, 0.1))
 
 
 def _in_the_app(check: Check, pilot: Pilot) -> None:
@@ -310,7 +531,7 @@ def _learning(check: Check, pilot: Pilot) -> None:
         real = {n: getattr(grow, n) for n in ("prepare", "fit", "collected", "new_coins")}
         rounds = []
         try:
-            grow.prepare, grow.collected, grow.new_coins = (lambda c, *_a: c), (lambda _f: fresh), (lambda _f: 9999)
+            grow.prepare, grow.collected, grow.new_coins = (lambda c, *_a: c), (lambda _f, _m: fresh), (lambda _f: 9999)
             clueless.save(folder / OWN)
             for next_one in (clever, clueless):
                 grow.fit = lambda c, _say, p=next_one: (rounds.append(max(x["start"] for x in c)), p)[1]

@@ -1116,6 +1116,7 @@ def main() -> int:
           _buy_with({}, [{"address": "W", "amount": str(400 * 10**12)}], late, strategy="launch_ride")[0] == ["Bot_01"])
     check("group dumps: a single whale is still reported as a whale", one_whale[0] == [] and [k for k, _d in one_whale[1]] == ["skip_whale_holder"])
     from streams.crowd import CrewHistory as _CrewHistory
+    from pilot.memory import Memory as _Memory
     from streams.crowd import Crews as _Crews
     from streams.crowd import Crowd as _Crowd
     from streams.crowd import unpack as _unpack
@@ -1291,7 +1292,7 @@ def main() -> int:
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(__import__("collections").deque), set(), __import__("collections").OrderedDict(), 5
         svc.bus = _NS(ticks=_NS(publish=ticks.append))
         svc.jobs = _NS(start=lambda job: job.close())
-        svc.collector = _NS(over=lambda watch, crash_slot=0: False)
+        svc.collector, svc.memory = _NS(over=lambda watch, crash_slot=0: False), _Memory()
         svc._event = lambda kind, body: events.append((kind, body))
 
         async def _live() -> None:
@@ -1349,6 +1350,7 @@ def main() -> int:
 
         news, jobs = [], []
         svc = object.__new__(_Market)
+        svc.memory = _Memory()
         svc.cfg, svc.records, svc._followed, svc.public_logs = _uni.UniverseConfig(), {}, set(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         svc.forgotten, svc.discovered = {}, 0
         svc.crews, svc._dump_times, svc._watching_since, svc.operators, svc.lag = _Crews(), __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
@@ -1409,6 +1411,7 @@ def main() -> int:
         """A coin that died two hours ago, one that died just now, a dead one a bot still holds and a living one: who is remembered, and whether the
         forgotten one comes back as a new coin when somebody trades it again, as one the bot has never heard of does."""
         svc, now = object.__new__(_Market), __import__("time").time()
+        svc.memory = _Memory()
         svc.cfg, svc.forgotten, svc.discovered, svc._watching_since = _uni.UniverseConfig(), {}, 0, now - 600
         names = {n: Pubkey.new_unique() for n in ("old", "fresh", "held", "alive")}
         svc.records = {k: _uni.TokenRecord(mint=k, curve=k, created_ts=now - 9000, tier=_uni.Tier.COLD if n == "alive" else _uni.Tier.DEAD,
@@ -1492,6 +1495,7 @@ def main() -> int:
         from trainer.tournament import TrainerService
 
         svc, said = object.__new__(_Market), []
+        svc.memory = _Memory()
         svc.cfg, svc.crews, svc._event, svc._followed = _uni.UniverseConfig(), _Crews(), lambda kind, body: said.append((kind, body)), set()
         svc._dump_times, svc._watching_since, svc.operators, svc.lag = __import__("collections").deque(), 0.0, _Operators(), _FeedLag()
         svc.creator_launches, svc.tracked_wallets, svc._seen_sigs, svc.slot = _defaultdict(list), set(), __import__("collections").OrderedDict(), 1
@@ -1511,6 +1515,7 @@ def main() -> int:
         finally:
             await conn.close()
         fresh = object.__new__(_Market)
+        fresh.memory = _Memory()
         fresh.settings, fresh.cfg, fresh.crews, fresh.records, fresh.creator_launches = _NS(db_path=path), _uni.UniverseConfig(), _Crews(), {}, _defaultdict(list)
         fresh._dump_times, fresh.operators = __import__("collections").deque(), _Operators()
         fresh.restore_registry()
@@ -1543,6 +1548,7 @@ def main() -> int:
                 return txs[signature]
 
         svc = object.__new__(_Market)
+        svc.memory = _Memory()
         svc.rpc, svc.crews, svc.bus = _Chain(), _Crews(), _NS(ticks=_NS(publish=sent.append))
         rec = _uni.TokenRecord(mint=coin, curve=coin, created_ts=0.0, crowd=_Crowd(from_birth=True), first_sig="sig0")
         rec.crowd.created(bytes(creator), 20 * 10**12)
@@ -1663,6 +1669,7 @@ def main() -> int:
     async def _mind(whole: bool, resting: bool) -> list[str]:
         """What the two connections listen to, for this switch and this state of the line, starting with the market on and one coin that matters."""
         svc = object.__new__(_Market)
+        svc.memory = _Memory()
         svc.lag, svc.public_logs = _FeedLag(), _Spared("wss://unused", None, name="t", on_curve=None, on_trades=None)
         await svc.public_logs.watch_market()
         await svc.public_logs.watch_coin(coin, coin)
@@ -2380,8 +2387,9 @@ def main() -> int:
         check("crash radar: a finished coin becomes one example, the crash itself left out of what the model gets to see, and a damaged file is skipped",
               not refused and taken and not twice and written is not None and kept["crash"] and len(kept["raw"]) == first_of_crash and np.allclose(kept["raw"], from_file[:first_of_crash], atol=0.01)
               and not any(rhome.glob("*.part")))
-        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "star", "trades", "before", "crash", "from_birth", "crew", "start"}
-              and stored["wallet"].max() < 60)
+        check("crash radar: the examples hold no wallet address and no coin name", set(stored) == {"wallet", "sol", "gap", "part", "progress", "app", "star", "trades", "before", "crash", "from_birth", "crew", "start",
+                                                                                                 "answers", "asked_at", "said_crash", "said_team", "remembered"}
+              and stored["wallet"].max() < 60 and all(v.dtype.kind in "iufb" for v in stored.values()))
         check("crash radar: it knows how many new crashes wait, and does not train on a handful", _rgrow.new_crashes(rhome) == 1 and _rgrow.grow(rhome, [], say=lambda text: None) is None
               and not (rhome / _rgrow.HISTORY).exists())
     blind = _Radar({**rmodel.meta, "deep": 0.0, "wide": 0.0}, rmodel.nets)  # says the same about every coin
