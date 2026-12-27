@@ -1,19 +1,15 @@
 ---
-name: My rule
-about: You tested a rule in the playground and want to show it
-title: "Rule: "
+name: My bot took the exam
+about: You trained an AI, wrote a rule or tested your own trades. Also if it failed
+title: "Exam: "
 ---
 
-What the playground printed:
+What the exam printed:
 
 ```
 
 ```
 
-The rule:
+What is it? (the file if you want to share it, or one sentence)
 
-```python
-
-```
-
-How many rules did you try before this one?
+How many versions did you try before this one?

@@ -1,8 +1,10 @@
 # Contributing
 
-The easiest way to help is to break something I claim.
+The easiest way to help is to train something and send it through the exam.
 
-**Beat the playground.** Write a rule (5 lines are enough), run `python -m playground your_rule.py`, and if it says PROVEN, open an issue with the rule. So far nobody has done it, me included. Rules that fail in an interesting way are welcome too.
+**Get into the table.** Train an AI (`python start.py train`) or write a rule, then `python start.py exam your_bot.py`. If you want it in the table in the README, open a pull request that puts it into `road/bots/`: the `.py` file, and the `.trained.npz` next to it if it's an AI. It doesn't have to be good. One that fails in an interesting way is worth more than another one that nobody understands.
+
+**Fool the exam.** If you find a bot that passes gates it shouldn't, that's the best bug you can report. Same if a gate is unfair to a good one.
 
 **Check my numbers.** Every number in the papers comes from a script in `paper/experiments`, and `paper/README.md` says which one. If you get something else, please tell me.
 
