@@ -421,7 +421,7 @@ class TrainingCoordinator:
             return
         if time.time() - self._last_done.get(("big_loss", bot_id), 0.0) < BIG_LOSS_COOLDOWN_S:
             return
-        if strategy == "launch_ride":  # most rides lose, half of those more than this; its rules are not trained on recorded coins anyway
+        if strategy in ("launch_ride", "pilot"):  # most rides lose, half of those more than this; its rules are not trained on recorded coins anyway
             return
         if is_star(bot_id):  # 2026-11-20: Bot_06_g3 makes its money riding graduations and loses ~1 trade in 4 to an instant dump; pausing
             return  # and retraining it after each dump cost it trades (its skipped signals replayed +52%) and risked its proven rules

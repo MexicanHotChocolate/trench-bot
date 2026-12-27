@@ -42,7 +42,7 @@ async def _rows(conn: aiosqlite.Connection, sql: str, params: tuple[Any, ...] = 
 
 
 STRATEGY_LABELS = {"final_stretch": "Final stretch", "wallet_convergence": "Wallet convergence", "second_leg": "Second leg", "cex_momentum": "CEX momentum",
-                   "social_scout": "Social scout", "launch_ride": "Launch ride"}
+                   "social_scout": "Social scout", "launch_ride": "Launch ride", "pilot": "AI pilot"}
 
 
 def describe_rules(strategy: str, p: dict[str, Any]) -> str:
@@ -77,6 +77,9 @@ def describe_rules(strategy: str, p: dict[str, Any]) -> str:
             who = f" and whose amount paid in {int(p['min_operator_rides'])}+ earlier launches" if int(p.get("min_operator_rides", 0) or 0) > 0 else ""
             return (f"buys within {float(p['max_launch_age_s']):.0f} s of a launch whose creator bought {float(p['min_creator_buy_sol']):.0f}+ SOL in it{who}, "
                     f"sells {int(p['hold_s'])} s later, before the crew behind it does")
+        if strategy == "pilot":
+            extra = float(p.get("extra_edge", 0) or 0)
+            return f"the AI decides: buys when it says that buying right now pays{f' by {extra:g} more than needed' if extra else ''}, sells {int(p['hold_s'])} s later"
         if strategy == "social_scout":
             return (f"buys coins posted {int(p['min_mentions'])}+ times on Telegram / DEX Screener at {float(p['entry_progress_min']):.0f}-"
                     f"{float(p['entry_progress_max']):.0f}% of the curve when buying is real and hype is {float(p['min_hype']):.0f}+")
@@ -106,7 +109,7 @@ async def write_survey(conn: aiosqlite.Connection) -> list[dict[str, Any]]:
         net = lambda rows: sum(int(r[2] or 0) for r in rows) / 1e9  # noqa: E731
         wins = lambda rows: sum(1 for r in rows if int(r[2] or 0) > 0)  # noqa: E731
         entry = ledger["bots"].get(bot_id) or {}
-        built = strategy in ("final_stretch", "wallet_convergence", "social_scout", "launch_ride")
+        built = strategy in ("final_stretch", "wallet_convergence", "social_scout", "launch_ride", "pilot")
         if not built:
             verdict = "not built"
         elif entry.get("training"):
