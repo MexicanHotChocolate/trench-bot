@@ -29,6 +29,7 @@ The experiments, run from the main folder:
 | `python -m paper.experiments.timing` | 10, can it tell when |
 | `python -m paper.experiments.leaving` | 10, what leaving at the alarm is worth |
 | `python -m paper.experiments.scaling`, `growing` | 11, size against data, and one round of retraining |
+| `python -m paper.experiments.remember FOLDER` | not in the paper: what the [AI pilot](../docs/pilot.md) would have remembered about everybody in the recordings |
 | `python -m paper.experiments.mayhem FOLDER` | not in the paper: does pump.fun's own agent follow a pattern ([no](../docs/what-failed.md)) |
 | `python -m paper.experiments.future` | 12, did the [predictions](predictions.md) come true |
 
