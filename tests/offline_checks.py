@@ -2560,6 +2560,7 @@ def main() -> int:
     from tests.playground import check_playground
     from tests.radar_days import check_days, check_round, check_words
     from tests.radar_simple import check_simple
+    from tests.skill import check_skill
     from tests.start import check_start
     from tests.traders import check_ahead, check_traders
     from tests.radar_steady import check_steady
@@ -2584,6 +2585,7 @@ def main() -> int:
     check_new_day(check)
     check_big(check)
     check_start(check)
+    check_skill(check)
     check_steady(check)
 
     print(f"\n{_passed} passed, {len(_failures)} failed")
