@@ -88,7 +88,7 @@ The radar can say if a coin will crash. The pilot answers the question that matt
 
 It sees how fast a coin moves, who holds it and how much profit they're sitting on, and it remembers how every wallet and every creator did in the coins before. What of that it really uses gets decided in every training, on coins it hasn't learned from.
 
-It doesn't have to trade to learn. After a coin is over I know every trade in it, so it can work out what buying at any moment would have made, with all fees and late orders. After 500 new coins it trains again, and the new version has to beat the old one. If its paper trades end worse than it promised, it gets pickier.
+It doesn't have to trade to learn. After a coin is over I know every trade in it, so it can work out what buying at any moment would have made, with all fees and late orders. After 500 new coins it trains again, and the new version has to beat the old one. If its paper trades end worse than it promised, it gets pickier, and it has to earn every bigger bet: [only while its last 50 coins are up](docs/pilot.md#it-has-to-earn-it). On the day in October that rule would have stopped every single one of its 185 bets.
 
 | Average per purchase, all fees | |
 |---|---|
@@ -100,11 +100,11 @@ It doesn't have to trade to learn. After a coin is over I know every trade in it
 
 So **it doesn't make money yet**. The +23.6% looked great, but most of it came from one single person, who launched coin after coin with exactly 19.98 SOL. The AI had learned them by heart. Without their coins it's +6.6%, and if it never learned from that person at all, it loses 5.9%. On another day it's worse than my simple rules.
 
-It isn't stupid, though. During the day in October it knew 26% of what would happen to a coin, and it avoids most of the bad ones. But everybody else is fast as well, and what's left of its advantage is about as big as the fees. I think that's the real result here, and I only found it because I kept testing my own good news. [How it works, how I found out, and what didn't help](docs/pilot.md). `python -m pilot.stress` shows who paid for the profit, and `python -m pilot.account 0.33` what $20 would have become.
+It isn't stupid, though. During the day in October it knew 26% of what would happen to a coin, and it avoids most of the bad ones. But knowing what's bad isn't enough. I gave it orders that take 0.2 seconds, a second AI that decides when to sell, and no fees at all, and its favorite coins still only end up around zero. I think that's the real result here, and I only found it because I kept testing my own good news. [How it works, how I found out, and what didn't help](docs/pilot.md). `python -m pilot.stress` shows who paid for the profit, and `python -m pilot.account 0.33` what $20 would have become.
 
 All of my models are tiny. A big one that was pretrained on half the internet (1.7 billion numbers) is [ready to be taught](big/README.md) as soon as I'm back at a real graphics card, and it has to beat the small ones and its own twin with random numbers.
 
-You can do the same with any other day: pick 5 in `start.bat`. It tests both radars, the second crash and the AI on a day nobody has looked at. My next one is December 26, and [what I expect](paper/predictions_december_26.md) is already written down.
+You can do the same with any other day: pick 5 in `start.bat`. It tests both radars, the second crash and the AI on a day nobody has looked at. My next one is December 26, and [what](paper/predictions_december_26.md) [I expect](paper/predictions_december_26_more.md) is already written down.
 
 ## The second crash
 
@@ -159,7 +159,7 @@ While it runs, Windows doesn't go to sleep on its own (only when plugged in, and
 
 ## Help me break it
 
-`python -X utf8 -m tests.offline_checks` runs 525 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
+`python -X utf8 -m tests.offline_checks` runs 542 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. If you find something that's wrong, or a rule that beats the playground, I'd like to know: [how to help](CONTRIBUTING.md).
 
 ## Please don't use this to trade real money
 
