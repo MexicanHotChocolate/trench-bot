@@ -2,6 +2,8 @@
 
 <p align="center">A training ground for trading bots. Train one, or bring your own,<br>and find out if it's ready for real money <i>before</i> it costs you any.</p>
 
+<p align="center"><b><a href="https://mexicanhotchocolate.github.io/trench-bot/">Try it in the browser</a></b></p>
+
 <p align="center"><a href="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml"><img src="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT"></a> <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+"></p>
 
 ![The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, nobody is at the end yet](images/road.svg)
@@ -18,11 +20,11 @@ At the end of it is the final bot. **It doesn't exist yet.** I'm training mine i
 |---|---|---|
 | **want to train your own AI** | `python start.py train` (it takes less than a minute) | Python |
 | **have a bot or a backtest**, for any market | `python start.py exam my_trades.csv` | Python |
-| **trade by hand** | the same with the trades you've exported, or open [this page](luck/index.html) and drop them in | Python, or only a browser |
-| **have an idea for a rule** | type it into [the playground](playground/index.html) and press Run | a browser |
-| **just want to look around** | `python start.py look`, or [guess if a crowd is real](radar/index.html), against my AI | Python, or only a browser |
+| **trade by hand** | the same with the trades you've exported, or open [this page](https://mexicanhotchocolate.github.io/trench-bot/luck/) and drop them in | Python, or only a browser |
+| **have an idea for a rule** | type it into [the playground](https://mexicanhotchocolate.github.io/trench-bot/playground/) and press Run | a browser |
+| **just want to look around** | `python start.py look`, or [guess if a crowd is real](https://mexicanhotchocolate.github.io/trench-bot/radar/), against my AI | Python, or only a browser |
 
-(Download the pages and open them, they run on your computer and upload nothing.)
+(The pages run in your browser and upload nothing. They're also in the download, so they work without internet.)
 
 **The easy way:** [download everything](https://github.com/MexicanHotChocolate/trench-bot/archive/refs/heads/main.zip), unzip it and double-click `start.bat` (on Linux or a Mac: `python start.py`). It installs what it needs into its own folder and shows you a menu. You need [Python 3.12 or newer](https://www.python.org/downloads/). GitHub tries exactly that on fresh Windows, Mac and Linux computers after every change.
 
@@ -147,7 +149,7 @@ An AI assistant wrote most of the code. What to build, what to test and what not
 
 ## Help me break it
 
-Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 577 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 579 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
 This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 
