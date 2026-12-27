@@ -1,11 +1,12 @@
-"""Turns a whole past day of pump.fun into coins the pilot can learn from.  python -m tools.past_day FOLDER [--graduates FILE]
+"""Turns a whole past day of pump.fun into coins the pilot can learn from.  python -m tools.past_day FOLDER [--graduates FILE | --radar FILE]
 
 Listening for a day takes a day and about 19 GB of internet. But every trade is still on the blockchain, and pumpdata.fun gives away one complete day of it
 (October 15, 2026, CC BY 4.0): https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample, the four files in data/, 1.5 GB. Put them into FOLDER.
 
 It plays that day through the same memory the bot has (pilot/memory.py), trade by trade, and writes the coins into FOLDER/coins in the format the bot uses
 for the ones it heard itself. No address is kept. Afterwards:  python -m pilot.past FOLDER
-With --graduates it only writes down the pools of all coins that graduated on that day, for python -m tools.after_report FILE.
+With --graduates it only writes down the pools of all coins that graduated on that day, for python -m tools.after_report FILE. With --radar it only picks the
+coins for the crash radar: every crash and five normal coins for each of them, drawn from the whole day (that's radar/october.npz).
 
 Two things are missing in these files. Nobody wrote down which app a trade came from, so the pilot has to do without that number. And they don't say who
 launched a coin. In my recordings it was the first buyer in 87% of the coins, and a transaction that launches a coin and buys it takes more computing power
@@ -27,7 +28,7 @@ import numpy as np
 from pilot.look import HOLD_S, moments
 from pilot.memory import NAMES, Memory
 from playground.engine import SLOT_S
-from radar.collect import pack
+from radar.collect import pack, read
 from radar.train import FIRST, NO_APP
 from radar.watch import MOST
 
@@ -212,7 +213,21 @@ def graduates(folder: Path) -> list[dict[str, Any]]:
     return [g for _, g in sorted(out, key=lambda g: g[0])]
 
 
+def for_radar(d: dict[str, np.ndarray], normal: int = 5) -> dict[str, np.ndarray]:
+    """Every crash and some normal coins, only with what the radar learns from."""
+    crash = np.flatnonzero(d["crash"])
+    other = np.random.default_rng(0).permutation(np.flatnonzero(~d["crash"].astype(bool)))[:normal * len(crash)]
+    wanted, ends = np.sort(np.r_[crash, other]), np.cumsum(d["trades"])
+    trades = np.concatenate([np.arange(ends[i] - d["trades"][i], ends[i]) for i in wanted])
+    return {**{k: d[k][trades] for k in ("wallet", "sol", "gap", "part", "progress", "app")}, **{k: d[k][wanted] for k in ("trades", "before", "crash", "from_birth", "crew", "start")}}
+
+
 def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[2] == "--radar":
+        d = for_radar(read(sorted((Path(sys.argv[1]) / "coins").glob("coins_*.npz"))))
+        np.savez_compressed(sys.argv[3], **d)
+        print(f"{len(d['trades']):,} coins, {int(d['crash'].sum())} of them crashed, saved in {sys.argv[3]}, {Path(sys.argv[3]).stat().st_size / 1e6:.1f} MB")
+        return 0
     if len(sys.argv) == 4 and sys.argv[2] == "--graduates":
         found = graduates(Path(sys.argv[1]))
         Path(sys.argv[3]).write_text("[" + ",\n".join(json.dumps(g, separators=(",", ":")) for g in found) + "]\n", encoding="utf-8", newline="\n")

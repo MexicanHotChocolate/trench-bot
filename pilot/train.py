@@ -31,7 +31,7 @@ from pilot.memory import NAMES as MEMORY
 from pilot.model import Pilot, Trees, twice
 from radar.events import raw_trades, tokens
 from radar.predict import Radar
-from radar.train import BLOCKS, FIRST, NO_APP, SPLIT
+from radar.train import BLOCKS, NO_APP, SPLIT, block_of
 
 HERE = Path(__file__).parent
 COINS = HERE.parent / "radar" / "coins.npz"
@@ -82,29 +82,19 @@ def load(path: Path = COINS) -> list[Coin]:
     return coins
 
 
-def _blocks(starts: np.ndarray, marks: Sequence[int], blocks: int) -> np.ndarray:
-    return np.searchsorted([marks[len(marks) * k // blocks] for k in range(1, blocks)], starts, "right")
-
-
-def _marks(until: float) -> list[int]:
-    """When the crashes were that the radar learned from. Its blocks of time come from these, so they must not depend on which coins are left over today."""
-    with np.load(COINS) as z:
-        return sorted(z["start"][z["from_birth"].astype(bool) & z["crash"].astype(bool) & (z["before"] >= FIRST) & (z["start"] <= until)].tolist())
-
-
 def _ask(job: tuple[list[Any], list[Coin]]) -> list[np.ndarray]:
     nets, coins = job
     return [opinions(nets, tokens(c["raw"][:c["trades"]]), c["at"]) for c in coins]
 
 
 def _jobs(coins: list[Coin], radar: Radar, workers: int) -> list[tuple[list[Any], list[Coin]]]:
-    """Which nets of the radar can be asked about which coins without having learned them."""
+    """Which nets of the radar can be asked about which coins without having learned them. Its weights say which block of time each net skipped. One that the
+    bot trained before that was written down can't be asked about old coins at all."""
     older = [c for c in coins if c["start"] <= radar.meta["until"]]
-    fair = not radar.own and radar.meta["until"] < SPLIT  # the one that came with the code: which net skipped which coins is known
     jobs: list[tuple[list[Any], list[Coin]]] = []
-    if fair and older:
-        block = _blocks(np.array([c["start"] for c in older]), _marks(radar.meta["until"]), BLOCKS)
-        jobs += [([radar.nets[b]], [c for c, own in zip(older, block, strict=True) if own == b]) for b in range(BLOCKS)]
+    if "blocks" in radar.meta:
+        block = [block_of(c["start"], radar.meta["blocks"]) for c in older]
+        jobs += [([net], own) for b, net in enumerate(radar.nets) if (own := [c for c, k in zip(older, block, strict=True) if k == b])]
     fresh = [c for c in coins if c["start"] > radar.meta["until"]]
     return jobs + [(radar.nets, fresh[k::workers]) for k in range(workers) if fresh[k::workers]]
 

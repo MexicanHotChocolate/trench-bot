@@ -1,6 +1,9 @@
-"""Trains the crash radar from radar/coins.npz and says honestly how good it is.  python -m radar.train  (a few minutes on a laptop, no GPU)
+"""Trains the crash radar and says honestly how good it is.  python -m radar.train  (a few minutes on a laptop, no GPU)
 
-Learns only on coins born before 09:20 on 2026-12-23 and is judged on the coins after that. The settings below were chosen with the older coins alone.
+The one that ships learns only from my recordings (radar/coins.npz) before 09:20 on 2026-12-23. With --both it also learns from October 15, 2026
+(radar/october.npz, made from the free day of pumpdata.fun, CC BY 4.0, with tools/past_day.py) before 17:44 UTC. That one is a lot better in October and a
+bit worse in December, a bit more than my own rule allows (paper/results.md), so it doesn't replace the first one. The bot's own training starts with both
+days. They're judged on what came later on both days. The settings below were chosen with the older coins alone.
 
 Two halves: transformers that read the trades in order, and a linear one that only gets totals (wallets, sellers, SOL, speed). The coins to learn
 from are cut into blocks of time. Each net learns on all blocks but one and gives its opinion on that one, and how much each half counts is decided
@@ -31,11 +34,14 @@ from radar.model import Adam, Shape, Transformer, sigmoid
 
 HERE = Path(__file__).parent
 SPLIT = 1_798_042_800  # 2026-12-23 09:20 in Denver
+OCTOBER_SPLIT = 1_792_086_298  # 2026-10-15 17:44 UTC: two thirds of that day's crashes came before
 LENGTH, HEAD, WIDTH, LAYERS = 96, 16, 64, 2  # it sees the first 16 trades of a coin and the last 80
 FIRST = 8  # no opinion before this many trades
 NO_APP = 255  # nobody wrote down which app these trades came from (tools/past_day.py)
 PRETRAIN, STEPS, DROP, DECAY, BLOCKS = 600, 400, 0.2, 0.1, 4
 CRASH, WALLET = 0, 1  # the questions: will this coin crash? does this trade's wallet belong to the person who will crash it?
+APART_S = 6 * 3600.0  # nothing heard for so long: the next coin belongs to another day
+EVEN = 1.0  # 1: every day counts the same, 0: every coin counts the same
 SHARES = (1.0, 0.5)  # how much each question counts while learning
 SUSPECT = 0.32  # a wallet with this score is marked as one of the person's many: 3 of 4 marks were right on the older coins (paper/experiments/wallets.py)
 VACCINATED = False  # also learn from crashes in disguise: worth it once people start to hide (paper/experiments/vaccine.py), until then it costs a little
@@ -52,6 +58,21 @@ def seen(trades: int) -> np.ndarray:
 def load(path: Path = HERE / "coins.npz") -> list[Coin]:
     with np.load(path) as z:
         return unpack({k: z[k] for k in z.files})
+
+
+def to_learn() -> list[Coin]:
+    """The older part of both days."""
+    return [c for c in load(HERE / "october.npz") if c["start"] < OCTOBER_SPLIT] + [c for c in load() if c["start"] < SPLIT]
+
+
+def never_seen() -> dict[str, list[Coin]]:
+    """The newer part of both days: nothing was ever chosen with these."""
+    return {"my newer recordings": [c for c in load() if c["start"] >= SPLIT and c["born"]], "the end of October 15": [c for c in load(HERE / "october.npz") if c["start"] >= OCTOBER_SPLIT]}
+
+
+def many_steps(crashes: int) -> int:
+    """More examples are worth more practice."""
+    return int(STEPS * min(2.5, max(1.0, crashes / 100)))
 
 
 def unpack(d: dict[str, np.ndarray]) -> list[Coin]:
@@ -92,8 +113,49 @@ def batch(coins: Sequence[Coin], rng: np.random.Generator) -> tuple[np.ndarray, 
     return ids, real, truth, weight
 
 
-def learn(job: tuple[int, list[Coin], int, bool]) -> Transformer:
-    """First guess the next trade on every coin, then learn to answer the questions."""
+def days_of(starts: Sequence[int]) -> np.ndarray:
+    """Which day each coin belongs to, as a number. A new day begins where nothing was heard for some hours."""
+    order = np.argsort(starts, kind="stable")
+    out = np.empty(len(order), int)
+    out[order] = np.cumsum(np.diff(np.asarray(starts)[order], prepend=np.min(starts)) > APART_S)
+    return out
+
+
+def cut(named: Sequence[Coin]) -> list[list[int]]:
+    """The blocks of time: [first coin, the three edges in between] for every day. Every day gets cut by itself, otherwise there would be a net that has
+    never seen anything of a day with few crashes."""
+    crashes = [c for c in named if c["crash"]]
+    day = days_of([c["start"] for c in named])
+    out: list[list[int]] = []
+    for d in range(int(day.max()) + 1):
+        own = [c["start"] for c, k in zip(named, day, strict=True) if k == d]
+        marks = [c["start"] for c in crashes if own[0] <= c["start"] <= own[-1]]
+        if len(marks) >= BLOCKS or not out:
+            out.append([own[0], *(marks[len(marks) * k // BLOCKS] for k in range(1, BLOCKS))])
+    return out
+
+
+def block_of(start: float, blocks: Sequence[Sequence[int]]) -> int:
+    """The block a coin is in, so also the one net that didn't learn from it."""
+    day = [b for b in blocks if b[0] <= start][-1:] or blocks[:1]
+    return int(np.searchsorted(day[0][1:], start, "right"))
+
+
+def even(coins: Sequence[Coin], power: float = EVEN) -> np.ndarray | None:
+    """How much every coin counts, so that a day with ten times more crashes doesn't drown the others. None if it's all one day."""
+    day = days_of([c["start"] for c in coins])
+    if day.max(initial=0) == 0 or power == 0:
+        return None
+    w = np.bincount(day)[day] ** -power
+    return w / w.mean()
+
+
+def _draw(rng: np.random.Generator, coins: list[Coin], weight: np.ndarray | None, many: int) -> list[Coin]:
+    return [coins[j] for j in (rng.integers(0, len(coins), many) if weight is None else rng.choice(len(coins), many, p=weight / weight.sum()))]
+
+
+def learn(job: tuple[Any, ...]) -> Transformer:
+    """First guess the next trade on every coin, then learn to answer the questions. ``job``: seed, coins, steps, invent (see ``fit``)."""
     seed, coins, steps, invent = job
     if invent:
         rng = np.random.default_rng(seed + 1000)
@@ -106,9 +168,10 @@ def learn(job: tuple[int, list[Coin], int, bool]) -> Transformer:
         *_, slopes = net.loss(*batch([coins[j] for j in rng.integers(0, len(coins), 24)], rng), (0.0,) * len(SHARES), drop=DROP, rng=rng)
         opt.step(net.p, slopes, 3e-3 * min(1, (i + 1) / 50))
     crashed, fine = [c for c in coins if c["born"] and c["crash"]], [c for c in coins if c["born"] and not c["crash"]]
+    much, usual = even(crashed), even(fine)
     opt = Adam(net.p, DECAY)
     for i in range(steps):
-        picked = [crashed[j] for j in rng.integers(0, len(crashed), 8)] + [fine[j] for j in rng.integers(0, len(fine), 16)]
+        picked = _draw(rng, crashed, much, 8) + _draw(rng, fine, usual, 16)
         *_, slopes = net.loss(*batch(picked, rng), SHARES, drop=DROP, rng=rng)
         opt.step(net.p, slopes, 1e-3 * min(1, (i + 1) / 30) * (1 - i / steps))
     return net
@@ -161,20 +224,21 @@ def facts(coin: Coin, n: int) -> np.ndarray:
     return x
 
 
-def logistic(x: np.ndarray, y: np.ndarray, ridge: float) -> np.ndarray:
-    """Weights and, last, the constant (Newton's method)."""
+def logistic(x: np.ndarray, y: np.ndarray, ridge: float, counts: np.ndarray | None = None) -> np.ndarray:
+    """Weights and, last, the constant (Newton's method). ``counts``: how much every row counts, all the same if nothing is given."""
     x, w = np.c_[x, np.ones(len(x))], np.zeros(x.shape[1] + 1)
+    c = np.ones(len(x)) if counts is None else counts
     pull = np.r_[np.full(x.shape[1] - 1, ridge), 1e-9]
     for _ in range(30):
         p = sigmoid(x @ w)
-        w = w - np.linalg.solve((x * (p * (1 - p))[:, None]).T @ x + np.diag(pull), x.T @ (p - y) + pull * w)
+        w = w - np.linalg.solve((x * (c * p * (1 - p))[:, None]).T @ x + np.diag(pull), x.T @ (c * (p - y)) + pull * w)
     return w
 
 
 class Linear:
-    def __init__(self, x: np.ndarray, y: np.ndarray, ridge: float = 3.0) -> None:
+    def __init__(self, x: np.ndarray, y: np.ndarray, counts: np.ndarray | None = None, ridge: float = 3.0) -> None:
         self.mean, self.size = x.mean(0), x.std(0) + 1e-6
-        self.w = logistic(self._even(x), y, ridge)
+        self.w = logistic(self._even(x), y, ridge, counts)
 
     def _even(self, x: np.ndarray) -> np.ndarray:
         return np.clip((x - self.mean) / self.size, -3, 3)
@@ -192,9 +256,10 @@ def examples(coins: Sequence[Coin]) -> list[tuple[list[Coin], list[int], np.ndar
     return out
 
 
-def _totals(groups: list[tuple[list[Coin], list[int], np.ndarray, np.ndarray]], wanted: Callable[[Coin], bool]) -> tuple[np.ndarray, np.ndarray]:
+def _totals(groups: list[tuple[list[Coin], list[int], np.ndarray, np.ndarray]], wanted: Callable[[Coin], bool]) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     kept = [np.array([wanted(c) for c in g], bool) for g, *_ in groups]
-    return np.concatenate([f[k] for (_, _, f, _), k in zip(groups, kept, strict=True)]), np.concatenate([t[k] for (*_, t), k in zip(groups, kept, strict=True)])
+    coins = [c for (g, *_), keep in zip(groups, kept, strict=True) for c, k in zip(g, keep, strict=True) if k]
+    return np.concatenate([f[k] for (_, _, f, _), k in zip(groups, kept, strict=True)]), np.concatenate([t[k] for (*_, t), k in zip(groups, kept, strict=True)]), even(coins)
 
 
 def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BLOCKS, steps: int = STEPS,
@@ -202,16 +267,15 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
     """A finished radar from any coins with enough crashes among them: its settings and its nets. ``invent``: the nets also learn from crashes with made-up
     recipes and disguises, which helps with recipes they have never seen (paper/experiments/recipes.py)."""
     named = sorted((c for c in coins if c["born"]), key=lambda c: c["start"])
-    marks = [c["start"] for c in named if c["crash"]]
-    edges = np.array([marks[len(marks) * k // BLOCKS] for k in range(1, BLOCKS)])
+    many, blocks = sum(c["crash"] for c in named), cut(named)
     for c in coins:
-        c["block"] = int(np.searchsorted(edges, c["start"], "right"))
-    say(f"learning on {len(coins)} coins, {len(marks)} of the {len(named)} seen from birth crash")
+        c["block"] = block_of(c["start"], blocks)
+    say(f"learning on {len(coins)} coins from {len(blocks)} day{'s' if len(blocks) > 1 else ''}, {many} of the {len(named)} seen from birth crash")
     jobs = [(b, [c for c in coins if c["block"] != b], steps, invent) for b in range(BLOCKS)]
     with ProcessPoolExecutor(workers) as pool:
         nets = list(pool.map(learn, jobs))
 
-    groups, deep, wide, truth = examples(named), [], [], []
+    groups, deep, wide, truth, whose = examples(named), [], [], [], []
     for b in range(BLOCKS):
         hidden = examples(vaccine([c for c in named if c["block"] != b], np.random.default_rng(b), copies=2)) if VACCINATED else []
         half = Linear(*_totals([*groups, *hidden], lambda c, b=b: c["block"] != b))
@@ -221,12 +285,14 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
                 deep.append(scores([nets[b]], [g[k] for k in mine], [at[k] for k in mine]))
                 wide.append(half(f[mine]))
                 truth.append(t[mine])
+                whose += [g[k] for k in mine]
     deep, wide, truth = np.concatenate(deep), np.concatenate(wide), np.concatenate(truth)
-    mix = logistic(np.stack([deep, wide], -1), truth, 1.0)
+    mix = logistic(np.stack([deep, wide], -1), truth, 1.0, even(whose))
     chance = sigmoid(np.stack([deep, wide], -1) @ mix[:2] + mix[2])
     levels = np.linspace(0.05, 0.9, 86)
     alarm = float(levels[np.argmax([(chance[truth] >= v).mean() - (chance[~truth] >= v).mean() for v in levels])])
-    held_out = {"nets": ranking(truth, deep), "totals": ranking(truth, wide), "both": ranking(truth, chance)}
+    day = days_of([c["start"] for c in whose])
+    held_out = {name: float(np.mean([ranking(truth[day == d], said[day == d]) for d in range(day.max() + 1) if 0 < truth[day == d].sum() < (day == d).sum()])) for name, said in (("nets", deep), ("totals", wide), ("both", chance))}
     say(f"on held-out blocks: nets {held_out['nets']:.3f}, linear {held_out['totals']:.3f}, both {held_out['both']:.3f}; alarm from {alarm:.0%}: catches "
         f"{(chance[truth] >= alarm).mean():.0%} of the crashes, false on {(chance[~truth] >= alarm).mean():.0%} of the others")
     hidden = examples(vaccine(named, np.random.default_rng(BLOCKS), copies=2)) if VACCINATED else []
@@ -234,7 +300,7 @@ def fit(coins: list[Coin], say: Callable[[str], None] = print, workers: int = BL
     meta = {"nets": BLOCKS, "inputs": INPUTS, "outputs": OUTPUTS, "length": LENGTH, "head": HEAD, "width": WIDTH, "heads": nets[0].shape.heads, "layers": LAYERS, "questions": len(SHARES), "first": FIRST,
             "deep": float(mix[0]), "wide": float(mix[1]), "shift": float(mix[2]), "alarm": round(alarm, 2), "suspect": SUSPECT, "logs": LOGS.tolist(),
             "mean": half.mean.round(5).tolist(), "size": half.size.round(5).tolist(), "linear": half.w.round(5).tolist(),
-            "coins": len(named), "crashes": len(marks), "until": max(c["start"] for c in coins), "held_out": round(held_out["both"], 4)}
+            "blocks": blocks, "coins": len(named), "crashes": many, "until": max(c["start"] for c in coins), "held_out": round(held_out["both"], 4)}
     return meta, nets
 
 
@@ -249,18 +315,18 @@ def save(path: Path, meta: dict[str, Any], nets: Sequence[Transformer]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--judge", action="store_true", help="also score it on the newer coins, next to a random forest (needs scikit-learn)")
-    judge, began, coins = parser.parse_args().judge, time.time(), load()
-    meta, nets = fit([c for c in coins if c["start"] < SPLIT])
+    parser.add_argument("--both", type=Path, metavar="FILE", help="learn from both days instead, and save it there")
+    file, began, coins = parser.parse_args().both, time.time(), to_learn()
+    if file is None:
+        coins = [c for c in coins if c["start"] > OCTOBER_SPLIT]
+    meta, nets = fit(coins, steps=many_steps(sum(c["crash"] and c["born"] for c in coins)))
     from radar.guarantee import set_alarm
     from radar.predict import Radar
-    meta = set_alarm(Radar(meta, nets), [c for c in coins if c["start"] >= SPLIT])
+    meta = set_alarm(Radar(meta, nets), never_seen()["my newer recordings"])
     print(f"alarm from {meta['alarm']:.0%}: at most {meta['promise']:.0%} of the normal coins ever set it off, going by {meta['promised_on']} newer ones")
-    save(HERE / "weights.npz", meta, nets)
-    print(f"saved radar/weights.npz, {(HERE / 'weights.npz').stat().st_size / 1000:.0f} KB, after {time.time() - began:.0f} s")
-    if judge:
-        from radar.judge import report
-        report(coins)
+    file = file or HERE / "weights.npz"
+    save(file, meta, nets)
+    print(f"saved {file}, {file.stat().st_size / 1000:.0f} KB, after {time.time() - began:.0f} s. How good the one that ships is:  python -m radar.judge")
 
 
 if __name__ == "__main__":
