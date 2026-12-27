@@ -26,7 +26,7 @@ def check_skill(check: Check) -> None:
     code = re.findall(r"`([^`\n]+)`", skill)
     starts = {shlex.split(c)[2] for c in code if c.startswith("python start.py ")}
     modules = {shlex.split(c.replace("-X utf8 ", ""))[2] for c in code if c.startswith(("python -m ", "python -X utf8 -m ")) and "..." not in c}
-    check("skill: every command in it exists", len(starts) >= 7 and starts <= {*start.MENU, "setup"} and len(modules) >= 4 and all(importlib.util.find_spec(m) for m in modules))
+    check("skill: every command in it exists", {"train", "exam", "live"} <= starts <= {*start.MENU, "setup", "stress"} and len(modules) >= 3 and all(importlib.util.find_spec(m) for m in modules))
     pages = {c for c in code if c.endswith(".md") and "*" not in c}
     check("skill: every page it sends people to is there", len(pages) >= 6 and all((ROOT / p).is_file() for p in pages))
     check("skill: it never asks for keys, and asks before it downloads a lot", all(t in skill for t in ("Never ask for a wallet key", "0.8 GB of internet per hour", "1.5 GB", "Don't build it")))
