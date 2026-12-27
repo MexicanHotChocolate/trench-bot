@@ -15,6 +15,27 @@ Maybe not. In [a paper about number series](https://arxiv.org/abs/2406.16964) th
 
 If it only beats the first one it's just the size. If it beats neither, the small one stays.
 
+## The other one: pretrained on tables
+
+There's a second kind of pretrained model that already runs on my laptop. [TabICL v2](https://github.com/soda-inria/tabicl) (BSD license, 110 MB) has only ever seen made-up tables of numbers. I don't train it at all. It reads a list of solved examples and then answers new ones.
+
+I let it play against the kind of trees my pilot uses: does buying right now pay? Both got the same examples from the first 70% of October 15 and the same questions from the rest. How much of what happened did they know before?
+
+| Examples | My trees | Pretrained on tables |
+|---|---|---|
+| 1,000 | 15.3% | **19.1%** |
+| 3,000 | 20.1% | **23.7%** |
+| 10,000 | 22.6% | **23.9%** |
+| 29,000 | 23.4% | too much for my laptop |
+
+So with 3,000 examples it knows as much as my trees with 29,000. I thought that's perfect for a market that changes all the time: just show it the newest 3,000. That was wrong. In four other parts of the day it knew 21.0% with only the newest ones, and 25.5% with 3,000 from everything before (my trees with all of it: 23.5%, and each of them won two of the four). So a colorful mix is worth more than being up to date.
+
+But both stop at about 24%, and with that alone it still loses money: the best 20% of its answers lost 4.0% per purchase, the trees' best 3.7%. I think this is a hint for the 1.7 billion as well. The limit seems to be what one can know from the trades, not how big the model is.
+
+As a second opinion for the crash radar it isn't worth it. On coins that nobody learned from, my nets with their formula get 0.955 and with the pretrained model instead of the formula 0.957. That's too little for a 132 MB package.
+
+`python -m big.table` repeats the duel.
+
 ## How to run it
 
 For an Intel Arc card (mine is a B570 with 10 GB). For NVIDIA leave out the address in the first line.
