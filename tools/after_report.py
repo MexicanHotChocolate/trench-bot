@@ -155,11 +155,11 @@ def signs(coins: list[Pool]) -> dict[str, Any]:
     return out
 
 
-def judge(everything: list[Pool]) -> dict[str, Any] | None:
-    """About the first ``LEAST`` coins, in the order in which they graduated."""
+def judge(everything: list[Pool], most: int = LEAST) -> dict[str, Any] | None:
+    """About the first ``most`` coins, in the order in which they graduated."""
     if len(everything) < 20:
         return None
-    coins = everything[:LEAST]
+    coins = everything[:most]
     end = np.array([p["gone"] if p["gone"] is not None else p["until"] for p in coins])
     gone = np.array([p["gone"] if p["gone"] is not None else np.inf for p in coins])
     # a coin counts in every minute that it was still being watched and not yet empty
@@ -218,7 +218,11 @@ def main() -> int:
     if len(sys.argv) > 1:
         given = Path(sys.argv[1])
         coins = from_recordings(given) if given.is_dir() else from_file(given)
-        print("The coins of the recordings. Everything was found in them, so they can't prove it.\n")
+        if given.is_dir() or given.name == "graduates.json":
+            print("The coins of the recordings. Everything was found in them, so they can't prove it.\n")
+        else:  # a finished group that nobody is adding to, so there's no reason to stop at the first ones
+            print(words(judge(coins, len(coins)), len(coins)))
+            return 0
     else:
         from config import get_settings
 

@@ -102,7 +102,7 @@ That looks good, but **it's not proven**. Only about every third purchase wins, 
 
 ## The second crash
 
-When a coin fills its curve it "graduates" to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, usually in a single block. Almost all of them were from one morning, so I wrote down rules and then checked random coins from eleven other days, straight from the blockchain. **32 of those 75 coins got emptied in their first 15 minutes.** Someone who bought at minute 3 and sold at minute 9 lost 13.6% on average.
+When a coin fills its curve it "graduates" to a normal pool, and that's when people think it made it. In my recordings 16 of 61 graduates lost most of their pool within minutes, usually in a single block. Almost all of them were from one morning, so I wrote down rules and then checked random coins from eleven other days, straight from the blockchain. **32 of those 75 coins got emptied in their first 15 minutes.** Someone who bought at minute 3 and sold at minute 9 lost 13.6% on average. Then I got every trade of a whole day in October: 211 of 776 graduates got emptied, and minute 3 to 9 cost 11.5%.
 
 ![Every red dot is a pool that was emptied, at the minute after graduation when it happened. Most of them come after minute 4](radar/after.svg)
 

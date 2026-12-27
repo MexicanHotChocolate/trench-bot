@@ -58,6 +58,9 @@ def check_past_day(check: Check) -> None:
     old.v_sol += 5e9
     check("past day: a coin from the day before is left out", not list(pd.coins_of(old)))
 
+    path = pd.looks(np.array([0, 10, 40, 41, 100]), np.array([9.0, 8, 7, 6, 5]), np.array([80.0, 81, 82, 83, 84]))
+    check("past day: a pool gets looked at every 30 seconds, and the next trade says what was in it then", path == [[0, 9, 80.0], [30, 7, 82.0], [60, 5, 84.0], [90, 5, 84.0]])
+
     coins = [found[k] for k in range(3)]
     pd.remember(t, coins)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

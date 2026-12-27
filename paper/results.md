@@ -2,6 +2,21 @@
 
 The predictions stay as they are. This page says what happened to them, and what I got wrong on the way.
 
+## December 27, 2026: the second crash on a whole day
+
+My tests so far had 61 and 75 coins. Then I found [every trade of October 15, 2026](https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample) (by pumpdata.fun, CC BY 4.0). On that day 776 coins graduated into a normal pool, and I looked at all of them with the same rules. They are in `graduates_october.json` without their addresses, and `python -m tools.after_report paper/graduates_october.json` prints this.
+
+| | What I needed | What came out | |
+|---|---|---|---|
+| The clock: more crashes between minute 4.5 and 8 than by chance | p below 1% | 83 of 211, 24% would be chance, p = 0.00007% | **passed** |
+| The same with only the first 200 coins, which is what I had written down | p below 1% | 14 of 36, p = 3.2% | failed again |
+| Holding from minute 3 to 9 loses at least 5% on average | -5% | -11.5% (95% range -16 to -7) | **passed** |
+| My guess: 10% to 45% of the coins get emptied | | 27% (211 of 776) | inside |
+
+So it's real: more than every fourth coin gets emptied in its first 15 minutes, on a normal day in October as well. Buying right after graduation and leaving at minute 4 loses 5.1% too.
+
+But I have to be careful with the clock. Here I have every single trade, so I could look second by second instead of every 30 seconds. Then the danger begins at about minute 2, stays the same until minute 11, and goes down after that. Around the end of BOOST (minute 4.5 to 6) there were 39 crashes where 27 would be normal. By luck that happens in 1.7% of all cases, and I picked that window after looking. So "they wait until pump.fun's money is used up" is still only a suspicion.
+
 ## December 26, 2026: the second crash on coins from other days
 
 The [rules](predictions_history.md) were written before I looked. I drew random coins that graduated between December 12 and 22. The data limit stopped me at 75 coins with a normal pool, from all eleven days. They are in `graduates_history.json`, and `python -m tools.after_report paper/graduates_history.json` prints the numbers.

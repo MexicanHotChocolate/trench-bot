@@ -181,6 +181,11 @@ def _written(check: Callable[[str, bool], None]) -> None:
     check("results: the clock, the cost and the share of emptied coins are the ones in paper/graduates_history.json",
           f"{r['in']} of {r['in'] + r['out']}, p = {100 * r['luck']:.1f}% | **failed**" in text and r["luck"] > 0.01 and f"| {cost['mean']:.1f}% (95% range {cost['low']:.0f} to {cost['high']:.0f}) | **passed**" in text
           and f"{len(gone[1]) / len(random):.0%} ({len(gone[1])} of {len(random)})" in text)
+    day = from_file(home / "paper" / "graduates_october.json")
+    whole, first = judge(day, len(day)), judge(day)
+    check("results: the whole day in October says what the page says, also that the rule failed again on the first 200",
+          f"{whole['in']} of {whole['emptied']}, {whole['expected']:.0%} would be chance, p = {100 * whole['luck']:.5f}% | **passed**" in text and f"{first['in']} of {first['emptied']}, p = {100 * first['luck']:.1f}% | failed again" in text and first["luck"] > 0.01
+          and f"{whole['through']['mean']:.1f}% (95% range {whole['through']['low']:.0f} to {whole['through']['high']:.0f})" in text and f"{whole['emptied'] / len(day):.0%} ({whole['emptied']} of {len(day)})" in text and f"loses {-whole['before']['mean']:.1f}% too" in text)
     early = [int(((g > 1) & (g <= 4)).sum()) for g in gone]
     check("results: when the crashes came, before and after pump.fun stops buying",
           f"{early[1]} of {len(random)} coins here and {early[0]} of {len(mine)} in my recordings" in text and f"{int(((both > 4) & (both <= 13)).sum())} of all {len(both)} crashes came between minute 4 and 13" in text
@@ -191,7 +196,7 @@ def _written(check: Callable[[str, bool], None]) -> None:
           and f"about {boost['middle']['buys']:.0f} times" in text and f"around {boost['middle']['sol']:g} SOL together" in text and min(last) > 4.8 and max(last) < 5.5)
     page, readme = ((home / name).read_text(encoding="utf-8") for name in ("radar/index.html", "README.md"))
     check("results: the page, the README and the app say the same numbers", f"I checked {len(mine) + len(random)} of them from 13 days. {len(both)} lost most" in page and page.count('r="11" fill="var(--red)"') == len(both)
-          and f"{len(gone[1])} of those {len(random)} coins got emptied" in readme and f"lost {-cost['mean']:.1f}% on average" in readme
+          and f"{whole['emptied']} of {len(day)} graduates got emptied, and minute 3 to 9 cost {-whole['through']['mean']:.1f}%" in readme and f"{len(gone[1])} of those {len(random)} coins got emptied" in readme and f"lost {-cost['mean']:.1f}% on average" in readme
           and f"{len(both)} of {len(mine) + len(random)} graduates I checked" in (home / "ui/desktop/app.js").read_text(encoding="utf-8"))
 
 

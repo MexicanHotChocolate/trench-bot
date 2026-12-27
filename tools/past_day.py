@@ -1,10 +1,11 @@
-"""Turns a whole past day of pump.fun into coins the pilot can learn from.  python -m tools.past_day FOLDER
+"""Turns a whole past day of pump.fun into coins the pilot can learn from.  python -m tools.past_day FOLDER [--graduates FILE]
 
 Listening for a day takes a day and about 19 GB of internet. But every trade is still on the blockchain, and pumpdata.fun gives away one complete day of it
 (October 15, 2026, CC BY 4.0): https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample, the four files in data/, 1.5 GB. Put them into FOLDER.
 
 It plays that day through the same memory the bot has (pilot/memory.py), trade by trade, and writes the coins into FOLDER/coins in the format the bot uses
 for the ones it heard itself. No address is kept. Afterwards:  python -m pilot.past FOLDER
+With --graduates it only writes down the pools of all coins that graduated on that day, for python -m tools.after_report FILE.
 
 Two things are missing in these files. Nobody wrote down which app a trade came from, so the pilot has to do without that number. And they don't say who
 launched a coin. In my recordings it was the first buyer in 87% of the coins, and a transaction that launches a coin and buys it takes more computing power
@@ -13,6 +14,7 @@ than a normal buy. So the first buyer is the creator if theirs was that expensiv
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from collections.abc import Iterator
@@ -38,6 +40,8 @@ LAUNCH_UNITS = 100_000  # computing power: a launch with a purchase needs at lea
 SELLERS, FALL = 30, 0.4  # a crash: this many sellers in one block, and this much of the price gone
 QUIET_S, LONGEST_S = 300.0, 3600.0  # nobody trades it for this long, or it's this old: then the bot stops following it as well
 PER_FILE = 2000
+LOOK_S = 30.0
+POOL_TOKENS, POOL_SOL = (150e6, 260e6), (60.0, 110.0)  # a fresh pool: 206.9 million tokens, and 67 to 85 SOL
 
 
 @dataclass
@@ -173,7 +177,48 @@ def remember(t: Trades, coins: list[tuple[np.ndarray, dict[str, Any]]]) -> None:
         c["said_crash"] = c["said_team"] = np.full(len(rows), np.nan, np.float32)  # asking the radar about a whole day takes an hour
 
 
+def looks(ts: np.ndarray, base: np.ndarray, quote: np.ndarray, every: float = LOOK_S, last: float = 20 * 60) -> list[list[float]]:
+    """What was in a pool every 30 seconds, like the bot looks at it. The files say what was in it before each trade, so the next trade tells."""
+    t = ts - ts[0]
+    out = [[0, round(float(base[0])), round(float(quote[0]), 2)]]
+    for at in np.arange(every, last + 1, every):
+        k = int(np.searchsorted(t, at, "right"))
+        if k >= len(t):
+            break
+        out.append([int(at), round(float(base[k])), round(float(quote[k]), 2)])
+    return out
+
+
+def graduates(folder: Path) -> list[dict[str, Any]]:
+    """The own pool of every normal coin that graduated on that day, and could be watched for 20 minutes."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+
+    parts, names = [], ["ts", "mint", "r1", "r2"]
+    for path in sorted(folder.glob("*.parquet")):
+        file = pq.ParquetFile(path)
+        for k in range(file.num_row_groups):
+            t = file.read_row_group(k, columns=[*names, "failed", "mayhem", "migration_pool", "quote_mint"])
+            parts.append(t.filter(pc.and_(pc.and_(pc.fill_null(t["migration_pool"], False), pc.invert(t["failed"])), pc.and_(pc.equal(t["mayhem"], False), pc.equal(t["quote_mint"], WSOL)))).select(names))
+    t = pa.concat_tables(parts).combine_chunks()
+    ts, base, quote = t["ts"].to_numpy(), t["r1"].to_numpy() / 1e6, t["r2"].to_numpy() / 1e9
+    coin = t["mint"].combine_chunks().dictionary_encode().indices.to_numpy(zero_copy_only=False)
+    order, out = np.argsort(coin, kind="stable"), []
+    for own in np.split(order, np.flatnonzero(np.diff(coin[order])) + 1):
+        first = own[0]
+        fresh = POOL_TOKENS[0] < base[first] < POOL_TOKENS[1] and POOL_SOL[0] < quote[first] < POOL_SOL[1]  # an old pool has other numbers by now
+        if fresh and ts[0] + 600 < ts[first] < ts[-1] - 21 * 60:
+            out.append((int(ts[first]), {"day": time.strftime("%Y-%m-%d", time.gmtime(int(ts[first]))), "looks": looks(ts[own], base[own], quote[own]), "radar_highest": None}))
+    return [g for _, g in sorted(out, key=lambda g: g[0])]
+
+
 def main() -> int:
+    if len(sys.argv) == 4 and sys.argv[2] == "--graduates":
+        found = graduates(Path(sys.argv[1]))
+        Path(sys.argv[3]).write_text("[" + ",\n".join(json.dumps(g, separators=(",", ":")) for g in found) + "]\n", encoding="utf-8", newline="\n")
+        print(f"{len(found)} coins graduated on that day. What happened to them:  python -m tools.after_report {sys.argv[3]}")
+        return 0
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
