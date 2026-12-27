@@ -4,22 +4,33 @@ The predictions stay as they are. This page says what happened to them, and what
 
 ## December 27, 2026: can one radar know two recipes?
 
-The crash radar that ships only knows my recordings from December, and on October 15 it's a lot worse ([below](#december-27-2026-the-crash-radar-on-a-day-it-never-saw)). So I trained one on both days. Before that I [wrote down](predictions_radar_2.md) when it may replace the old one: at least 0.05 better on the end of the day in October, and at most 0.02 worse on my newer recordings. Neither of them learned from these coins.
+The first crash radar only knows my recordings from December, and on October 15 it's a lot worse ([below](#december-27-2026-the-crash-radar-on-a-day-it-never-saw)). So I trained one on both days. Before that I [wrote down](predictions_radar_2.md) when it may replace the old one: at least 0.05 better on the end of the day in October, and at most 0.02 worse on my newer recordings. Neither of them learned from these coins.
 
 | | Old, December | New alone, December | Both, December | Old, October | New alone, October | Both, October |
 |---|---|---|---|---|---|---|
-| after 15 trades | 0.952 | 0.915 | 0.921 | 0.757 | 0.964 | 0.964 |
-| after 30 trades | 0.957 | 0.933 | 0.934 | 0.803 | 0.962 | 0.962 |
-| after 60 trades | 0.960 | 0.950 | 0.950 | 0.824 | 0.971 | 0.971 |
-| at 15% of the curve | 0.896 | 0.851 | 0.858 | 0.716 | 0.952 | 0.952 |
-| at 25% of the curve | 0.927 | 0.919 | 0.917 | 0.754 | 0.937 | 0.937 |
-| **average of the first three** | **0.956** | **0.933** | **0.935** | **0.795** | **0.966** | **0.966** |
+| after 15 trades | 0.952 | 0.912 | 0.924 | 0.757 | 0.966 | 0.966 |
+| after 30 trades | 0.957 | 0.934 | 0.937 | 0.803 | 0.962 | 0.962 |
+| after 60 trades | 0.960 | 0.952 | 0.953 | 0.824 | 0.970 | 0.970 |
+| at 15% of the curve | 0.896 | 0.837 | 0.861 | 0.716 | 0.951 | 0.951 |
+| at 25% of the curve | 0.927 | 0.918 | 0.917 | 0.754 | 0.940 | 0.940 |
+| **average of the first three** | **0.956** | **0.933** | **0.938** | **0.795** | **0.966** | **0.966** |
 
-**It failed, twice.** In October it's far better. But on my recordings it's 0.023 worse, and I had only allowed 0.020. Then I [wrote down a second try](predictions_radar_3.md): both radars look at every coin and the higher warning counts. That was 0.021 worse. So close, but the rule is the rule, and a third try on the same coins wouldn't be worth anything. The old one stays.
+1. **The new one alone failed.** In October it's far better. But on my recordings it's 0.023 worse, and I had only allowed 0.020
+2. **Both together, the higher warning counts, [also failed](predictions_radar_3.md).** That was 0.021 worse. Later I saw why it was the same as before: the new radar learned from more crashes and is louder in general, so the old one never had a say
+3. **Both together and equally loud [passed](predictions_radar_4.md).** It's 0.018 worse on my recordings (the columns "Both"). But this was my third look at the same coins, so it's no proof
 
-It makes sense that it has to pay for it. In December the people behind the crashes bought a lot at launch, in October less than everybody else. If a model believes in both, it has to be a bit more careful with each.
+Before the third try I had already decided to use both in the bot, although the second one had failed. That's my decision and not a test result. The reason: nobody knows which recipe comes next. If it's like December, two radars cost a little, and if it's like October, they win a lot. With an alarm level that only 5% of my normal coins ever reach, it looks like this:
 
-What stays is the way it learns. Every day counts the same now, otherwise the day with 280 crashes drowns the one with 43 (0.942 instead of 0.930 on December coins it hadn't learned). And every day gets cut into blocks by itself, before that one of the four nets would have never seen December. The bot's own training starts with both days, and there new coins decide if the new one is better. `python -m paper.experiments.two_days` repeats the test, and `python -m radar.train --both FILE` trains the new one.
+| | Old, December | Both, December | Old, October | Both, October |
+|---|---|---|---|---|
+| crashes it warned of | 37 of 44 | 32 of 44 | 10 of 140 | 126 of 140 |
+| typically so long before | 59 s | 45 s | 50 s | 33 s |
+| false alarms | 4% | 5% | 0% | 8% |
+| marked wallets that really sold | 86% | 88% | it marked none | 76% |
+
+It makes sense that one model for both has to pay for it. In December the people behind the crashes bought a lot at launch, in October less than everybody else. If a model believes in both, it has to be a bit more careful with each.
+
+The way it learns is different now, too. Every day counts the same, otherwise the day with 280 crashes drowns the one with 43 (0.942 instead of 0.930 on December coins it hadn't learned). And every day gets cut into blocks by itself, before that one of the four nets would have never seen December. The bot's own training starts with both days, and there new coins decide if the new one is better. `python -m paper.experiments.two_days` repeats all of this.
 
 ## December 27, 2026: the second crash on a whole day
 

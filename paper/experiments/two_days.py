@@ -1,17 +1,27 @@
 """Is it better if a radar knows two days?  python -m paper.experiments.two_days
 
-Two tries, and the rules for both were written down before (paper/predictions_radar_2.md and _3.md): the average score after 15, 30 and 60 trades, on the
+Three tries, and the rules for them were written down before (paper/predictions_radar_2.md, _3.md and _4.md): the average score after 15, 30 and 60 trades, on the
 later part of both days, which none of them learned from. The old radar is the one the paper is about (paper/frozen.npz), the other one learned both days
-(paper/two_days.npz, from python -m radar.train --both FILE). First try: the new one alone. Second try: both look, and the higher warning counts.
+(radar/two_days.npz). First try: the new one alone. Second try: both look, and the higher warning counts. Third try: the same, but both are equally loud with normal coins.
 """
 
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # many processes side by side, one core each
+
+from concurrent.futures import ProcessPoolExecutor
+
 import numpy as np
 
 from paper.experiments.common import PAPER, keep
-from radar.predict import Radar
-from radar.train import MOMENTS, Coin, examples, never_seen, ranking, scores
+from paper.experiments.wallets import quality, table
+from radar.events import SLOT_S
+from radar.guarantee import LEAST, PROMISE, alarm_level
+from radar.judge import alone
+from radar.predict import SECOND, SHIPPED, Radar
+from radar.train import MOMENTS, SUSPECT, Coin, examples, never_seen, ranking
 
 BETTER, WORSE = 0.05, 0.02
 ROUNDS = 1000
@@ -19,13 +29,7 @@ ROUNDS = 1000
 
 def said(radars: tuple[Radar, ...], coins: list[Coin], at: list[int], facts: np.ndarray) -> np.ndarray:
     """The highest warning of all of them."""
-    return np.max([_one(r, coins, at, facts) for r in radars], 0)
-
-
-def _one(radar: Radar, coins: list[Coin], at: list[int], facts: np.ndarray) -> np.ndarray:
-    m = radar.meta
-    wide = np.clip((facts - m["mean"]) / m["size"], -3, 3) @ np.array(m["linear"][:-1]) + m["linear"][-1]
-    return radar.together(scores(radar.nets, coins, at), wide)
+    return np.max([alone(r, coins, at, facts) for r in radars], 0)
 
 
 def compare(old: tuple[Radar, ...], new: tuple[Radar, ...], coins: list[Coin]) -> dict[str, dict[str, float]]:
@@ -57,12 +61,64 @@ def attempt(old: tuple[Radar, ...], new: tuple[Radar, ...]) -> dict[str, object]
     return {**result, "passed": passed}
 
 
+def _lives(job: tuple[bool, list[np.ndarray]]) -> list[tuple[list[int], list[float]]]:
+    """For each coin when a radar was more worried than ever before, and how much."""
+    both, raws = job
+    radar, out = Radar.load(SHIPPED if both else PAPER), []
+    for raw in raws:
+        at, chance = radar.life(raw)
+        new = np.flatnonzero(chance > np.maximum.accumulate(np.r_[0.0, chance])[:-1])
+        out.append((at[new].tolist(), chance[new].tolist()))
+    return out
+
+
+def alarms(both: bool, workers: int = 12) -> dict[str, object]:
+    """How the alarm would have done, set like it ships: 5% of my newer normal coins may ring. The second day has to live with the same level."""
+    out: dict[str, object] = {}
+    level = 0.0
+    for day, coins in never_seen().items():
+        coins = [c for c in coins if len(c["raw"]) >= LEAST]
+        with ProcessPoolExecutor(workers) as pool:
+            parts = list(pool.map(_lives, [(both, [c["raw"] for c in coins[k::workers]]) for k in range(workers)]))
+        life = [parts[i % workers][i // workers] for i in range(len(coins))]
+        highest, crash = np.array([max(p, default=0.0) for _, p in life]), np.array([c["crash"] for c in coins])
+        level = level or alarm_level(highest[~crash], PROMISE)
+        early = [(c["raw"][-1, 6] - c["raw"][next(n for n, p in zip(at, chance, strict=True) if p > level) - 1, 6]) * SLOT_S for c, (at, chance), top in zip(coins, life, highest, strict=True) if c["crash"] and top > level]
+        out[day] = {"crashes": int(crash.sum()), "caught": len(early), "others": int((~crash).sum()), "false": int((highest[~crash] > level).sum()), "seconds": round(float(np.median(early)), 0) if early else None}
+        print(f"  {day}: {out[day]}", flush=True)
+    return {"level": round(level, 4), **out}
+
+
+def _tables(job: tuple[bool, list[Coin]]) -> list[tuple[np.ndarray, np.ndarray]]:
+    both, coins = job
+    radar = Radar.load(SHIPPED if both else PAPER)
+    return [table(radar, c) for c in coins]
+
+
+def wallets(both: bool, workers: int = 12) -> dict[str, object]:
+    """Of the wallets it marks right before a crash, how many really sell in it, and how many of those does it find?"""
+    out = {}
+    for day, coins in never_seen().items():
+        crashed = [c for c in coins if c["crash"]]
+        with ProcessPoolExecutor(workers) as pool:
+            tables = [t for part in pool.map(_tables, [(both, crashed[k::workers]) for k in range(workers)]) for t in part]
+        q = quality(tables, SUSPECT)
+        out[day] = {"right": round(q["right"], 3), "found": round(q["found"], 3), "marked": q["marked"], "everybody": round(q["crew"] / q["wallets"], 3)}
+        print(f"  {day}: {out[day]}", flush=True)
+    return out
+
+
 def main() -> int:
-    old, new = Radar.load(PAPER), Radar.load(PAPER.parent / "two_days.npz")
+    old, new, louder = Radar.load(PAPER), Radar.load(SECOND), Radar.load(SECOND)
+    louder.meta["shift"] += louder.meta["quieter"]  # as it was in the second try
     print("First try, the radar that learned both days alone:")
     alone = attempt((old,), (new,))
     print("Second try, both together:")
-    keep("two_days", {"alone": alone, "together": attempt((old,), (old, new))})
+    together = attempt((old,), (old, louder))
+    print("Third try, both together and equally loud:")
+    equal = attempt((old,), (old, new))
+    print("The alarm and the marked wallets, the old one alone and both together:")
+    keep("two_days", {"alone": alone, "together": together, "equally_loud": equal, "alarm": {"old": alarms(False), "together": alarms(True)}, "wallets": {"old": wallets(False), "together": wallets(True)}})
     return 0
 
 

@@ -6,41 +6,41 @@
      "crashes": 44,
      "others": 628,
      "old": 0.952,
-     "new": 0.915,
-     "gap_low": -0.052,
-     "gap_high": -0.022
+     "new": 0.912,
+     "gap_low": -0.055,
+     "gap_high": -0.025
     },
     "after 30 trades": {
      "crashes": 44,
      "others": 438,
      "old": 0.957,
-     "new": 0.933,
-     "gap_low": -0.039,
+     "new": 0.934,
+     "gap_low": -0.038,
      "gap_high": -0.01
     },
     "after 60 trades": {
      "crashes": 43,
      "others": 316,
      "old": 0.96,
-     "new": 0.95,
-     "gap_low": -0.02,
-     "gap_high": -0.001
+     "new": 0.952,
+     "gap_low": -0.018,
+     "gap_high": 0.002
     },
     "at 15% of the curve": {
      "crashes": 44,
      "others": 307,
      "old": 0.896,
-     "new": 0.851,
-     "gap_low": -0.07,
-     "gap_high": -0.022
+     "new": 0.837,
+     "gap_low": -0.085,
+     "gap_high": -0.034
     },
     "at 25% of the curve": {
      "crashes": 30,
      "others": 144,
      "old": 0.927,
-     "new": 0.919,
-     "gap_low": -0.026,
-     "gap_high": 0.009
+     "new": 0.918,
+     "gap_low": -0.028,
+     "gap_high": 0.01
     }
    },
    "mean": {
@@ -54,41 +54,41 @@
      "crashes": 140,
      "others": 538,
      "old": 0.757,
-     "new": 0.964,
-     "gap_low": 0.175,
-     "gap_high": 0.245
+     "new": 0.966,
+     "gap_low": 0.176,
+     "gap_high": 0.246
     },
     "after 30 trades": {
      "crashes": 140,
      "others": 400,
      "old": 0.803,
      "new": 0.962,
-     "gap_low": 0.121,
-     "gap_high": 0.2
+     "gap_low": 0.122,
+     "gap_high": 0.198
     },
     "after 60 trades": {
      "crashes": 128,
      "others": 274,
      "old": 0.824,
-     "new": 0.971,
-     "gap_low": 0.109,
-     "gap_high": 0.189
+     "new": 0.97,
+     "gap_low": 0.108,
+     "gap_high": 0.188
     },
     "at 15% of the curve": {
      "crashes": 132,
      "others": 256,
      "old": 0.716,
-     "new": 0.952,
-     "gap_low": 0.186,
-     "gap_high": 0.294
+     "new": 0.951,
+     "gap_low": 0.185,
+     "gap_high": 0.291
     },
     "at 25% of the curve": {
      "crashes": 100,
      "others": 127,
      "old": 0.754,
-     "new": 0.937,
-     "gap_low": 0.122,
-     "gap_high": 0.248
+     "new": 0.94,
+     "gap_low": 0.124,
+     "gap_high": 0.251
     }
    },
    "mean": {
@@ -105,41 +105,41 @@
      "crashes": 44,
      "others": 628,
      "old": 0.952,
-     "new": 0.921,
-     "gap_low": -0.045,
-     "gap_high": -0.018
+     "new": 0.918,
+     "gap_low": -0.049,
+     "gap_high": -0.021
     },
     "after 30 trades": {
      "crashes": 44,
      "others": 438,
      "old": 0.957,
      "new": 0.934,
-     "gap_low": -0.038,
-     "gap_high": -0.009
+     "gap_low": -0.037,
+     "gap_high": -0.01
     },
     "after 60 trades": {
      "crashes": 43,
      "others": 316,
      "old": 0.96,
-     "new": 0.95,
-     "gap_low": -0.02,
-     "gap_high": -0.002
+     "new": 0.952,
+     "gap_low": -0.017,
+     "gap_high": 0.002
     },
     "at 15% of the curve": {
      "crashes": 44,
      "others": 307,
      "old": 0.896,
-     "new": 0.858,
-     "gap_low": -0.059,
-     "gap_high": -0.019
+     "new": 0.845,
+     "gap_low": -0.074,
+     "gap_high": -0.03
     },
     "at 25% of the curve": {
      "crashes": 30,
      "others": 144,
      "old": 0.927,
-     "new": 0.917,
-     "gap_low": -0.028,
-     "gap_high": 0.006
+     "new": 0.918,
+     "gap_low": -0.027,
+     "gap_high": 0.007
     }
    },
    "mean": {
@@ -153,41 +153,41 @@
      "crashes": 140,
      "others": 538,
      "old": 0.757,
-     "new": 0.964,
-     "gap_low": 0.175,
-     "gap_high": 0.245
+     "new": 0.966,
+     "gap_low": 0.176,
+     "gap_high": 0.246
     },
     "after 30 trades": {
      "crashes": 140,
      "others": 400,
      "old": 0.803,
      "new": 0.962,
-     "gap_low": 0.121,
-     "gap_high": 0.2
+     "gap_low": 0.122,
+     "gap_high": 0.198
     },
     "after 60 trades": {
      "crashes": 128,
      "others": 274,
      "old": 0.824,
-     "new": 0.971,
-     "gap_low": 0.109,
-     "gap_high": 0.189
+     "new": 0.97,
+     "gap_low": 0.108,
+     "gap_high": 0.188
     },
     "at 15% of the curve": {
      "crashes": 132,
      "others": 256,
      "old": 0.716,
-     "new": 0.952,
-     "gap_low": 0.186,
-     "gap_high": 0.294
+     "new": 0.951,
+     "gap_low": 0.185,
+     "gap_high": 0.291
     },
     "at 25% of the curve": {
      "crashes": 100,
      "others": 127,
      "old": 0.754,
-     "new": 0.937,
-     "gap_low": 0.122,
-     "gap_high": 0.248
+     "new": 0.94,
+     "gap_low": 0.124,
+     "gap_high": 0.251
     }
    },
    "mean": {
@@ -196,5 +196,170 @@
    }
   },
   "passed": false
+ },
+ "equally_loud": {
+  "my newer recordings": {
+   "moments": {
+    "after 15 trades": {
+     "crashes": 44,
+     "others": 628,
+     "old": 0.952,
+     "new": 0.924,
+     "gap_low": -0.041,
+     "gap_high": -0.016
+    },
+    "after 30 trades": {
+     "crashes": 44,
+     "others": 438,
+     "old": 0.957,
+     "new": 0.937,
+     "gap_low": -0.034,
+     "gap_high": -0.009
+    },
+    "after 60 trades": {
+     "crashes": 43,
+     "others": 316,
+     "old": 0.96,
+     "new": 0.953,
+     "gap_low": -0.017,
+     "gap_high": 0.002
+    },
+    "at 15% of the curve": {
+     "crashes": 44,
+     "others": 307,
+     "old": 0.896,
+     "new": 0.861,
+     "gap_low": -0.053,
+     "gap_high": -0.019
+    },
+    "at 25% of the curve": {
+     "crashes": 30,
+     "others": 144,
+     "old": 0.927,
+     "new": 0.917,
+     "gap_low": -0.027,
+     "gap_high": 0.006
+    }
+   },
+   "mean": {
+    "old": 0.956,
+    "new": 0.938
+   }
+  },
+  "the end of October 15": {
+   "moments": {
+    "after 15 trades": {
+     "crashes": 140,
+     "others": 538,
+     "old": 0.757,
+     "new": 0.966,
+     "gap_low": 0.176,
+     "gap_high": 0.246
+    },
+    "after 30 trades": {
+     "crashes": 140,
+     "others": 400,
+     "old": 0.803,
+     "new": 0.962,
+     "gap_low": 0.122,
+     "gap_high": 0.198
+    },
+    "after 60 trades": {
+     "crashes": 128,
+     "others": 274,
+     "old": 0.824,
+     "new": 0.97,
+     "gap_low": 0.108,
+     "gap_high": 0.188
+    },
+    "at 15% of the curve": {
+     "crashes": 132,
+     "others": 256,
+     "old": 0.716,
+     "new": 0.951,
+     "gap_low": 0.185,
+     "gap_high": 0.291
+    },
+    "at 25% of the curve": {
+     "crashes": 100,
+     "others": 127,
+     "old": 0.754,
+     "new": 0.94,
+     "gap_low": 0.124,
+     "gap_high": 0.251
+    }
+   },
+   "mean": {
+    "old": 0.795,
+    "new": 0.966
+   }
+  },
+  "passed": true
+ },
+ "alarm": {
+  "old": {
+   "level": 0.2762,
+   "my newer recordings": {
+    "crashes": 44,
+    "caught": 37,
+    "others": 628,
+    "false": 27,
+    "seconds": 59.0
+   },
+   "the end of October 15": {
+    "crashes": 140,
+    "caught": 10,
+    "others": 538,
+    "false": 1,
+    "seconds": 50.0
+   }
+  },
+  "together": {
+   "level": 0.437,
+   "my newer recordings": {
+    "crashes": 44,
+    "caught": 32,
+    "others": 628,
+    "false": 30,
+    "seconds": 45.0
+   },
+   "the end of October 15": {
+    "crashes": 140,
+    "caught": 126,
+    "others": 538,
+    "false": 42,
+    "seconds": 33.0
+   }
+  }
+ },
+ "wallets": {
+  "old": {
+   "my newer recordings": {
+    "right": 0.859,
+    "found": 0.483,
+    "marked": 2204,
+    "everybody": 0.715
+   },
+   "the end of October 15": {
+    "right": 0.0,
+    "found": 0.0,
+    "marked": 0,
+    "everybody": 0.55
+   }
+  },
+  "together": {
+   "my newer recordings": {
+    "right": 0.878,
+    "found": 0.487,
+    "marked": 2176,
+    "everybody": 0.715
+   },
+   "the end of October 15": {
+    "right": 0.757,
+    "found": 0.649,
+    "marked": 13132,
+    "everybody": 0.55
+   }
+  }
  }
 }

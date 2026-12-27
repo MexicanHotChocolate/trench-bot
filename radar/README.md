@@ -30,8 +30,7 @@ Give it the trades of a coin in the order of the chain, beginning with the creat
 ## Train it
 
 ```
-python -m radar.train    # 100 seconds on my laptop, then about a minute to set the alarm
-python -m radar.train --both FILE    # the same with two days, see below
+python -m radar.train    # both radars, about ten minutes on my laptop
 python -m radar.judge    # how good it is on coins it never saw (scikit-learn for the forest)
 python -m radar.page     # puts the new model into the game
 python -m radar.grow     # what the bot does by itself: learn from the coins it collected
@@ -71,20 +70,27 @@ Crashes of one group resemble each other, so the ranges come from drawing whole 
 
 Of the wallets it marks right before a crash, 86% really sell in it (72% would be right by marking everybody), and it finds about half of them.
 
-## One recipe or two
+## Two recipes, two radars
 
-All of that is about my own recordings. On [a day two months earlier](../paper/results.md#december-27-2026-the-crash-radar-on-a-day-it-never-saw) it's a lot worse, because the people there had the opposite recipe. So I trained another one on both days (`paper/two_days.npz`), and also let both look together, where the higher warning counts:
+All of that is about the first radar and my own recordings. On [a day two months earlier](../paper/results.md#december-27-2026-the-crash-radar-on-a-day-it-never-saw) it's a lot worse, because the people there had the opposite recipe. So I trained a second one on both days (`two_days.npz`). Both look at every coin, they're equally loud with normal coins, and the higher warning counts:
 
 | | Old, December | New alone, December | Both, December | Old, October | New alone, October | Both, October |
 |---|---|---|---|---|---|---|
-| after 15 trades | 0.952 | 0.915 | 0.921 | 0.757 | 0.964 | 0.964 |
-| after 30 trades | 0.957 | 0.933 | 0.934 | 0.803 | 0.962 | 0.962 |
-| after 60 trades | 0.960 | 0.950 | 0.950 | 0.824 | 0.971 | 0.971 |
-| at 15% of the curve | 0.896 | 0.851 | 0.858 | 0.716 | 0.952 | 0.952 |
-| at 25% of the curve | 0.927 | 0.919 | 0.917 | 0.754 | 0.937 | 0.937 |
-| **average of the first three** | **0.956** | **0.933** | **0.935** | **0.795** | **0.966** | **0.966** |
+| after 15 trades | 0.952 | 0.912 | 0.924 | 0.757 | 0.966 | 0.966 |
+| after 30 trades | 0.957 | 0.934 | 0.937 | 0.803 | 0.962 | 0.962 |
+| after 60 trades | 0.960 | 0.952 | 0.953 | 0.824 | 0.970 | 0.970 |
+| at 15% of the curve | 0.896 | 0.837 | 0.861 | 0.716 | 0.951 | 0.951 |
+| at 25% of the curve | 0.927 | 0.918 | 0.917 | 0.754 | 0.940 | 0.940 |
+| **average of the first three** | **0.956** | **0.933** | **0.938** | **0.795** | **0.966** | **0.966** |
 
-In October it's far better, on my recordings a bit worse. That bit is 0.003 and 0.001 more than the rule I had written down before, so the old one stays in here. But when the bot trains by itself, it begins with both days, and then the newest crashes decide.
+| | Old, December | Both, December | Old, October | Both, October |
+|---|---|---|---|---|
+| crashes it warned of | 37 of 44 | 32 of 44 | 10 of 140 | 126 of 140 |
+| typically so long before | 59 s | 45 s | 50 s | 33 s |
+| false alarms | 4% | 5% | 0% | 8% |
+| marked wallets that really sold | 86% | 88% | it marked none | 76% |
+
+By the rule I had written down before, the first two tries failed, one by 0.003 and one by 0.001. That I use both anyway is my decision ([all three tries](../paper/results.md#december-27-2026-can-one-radar-know-two-recipes)). The game in `index.html` still shows the first one, because its coins are from the same days.
 
 ## What it can't do
 
@@ -114,6 +120,7 @@ disguise.py    crashes that try to hide, for experiments
 radar.js       the same model for the browser, checked against Python
 coins.npz      2,560 recorded coins, 358,363 trades. No wallet addresses and no coin names
 october.npz    2,520 coins from October 15, 2026, 420 of them crashed (made from the free day of pumpdata.fun, CC BY 4.0)
-weights.npz    the trained model
+weights.npz    the first radar
+two_days.npz   the second one
 page.html, story.html, page.py    the game
 ```

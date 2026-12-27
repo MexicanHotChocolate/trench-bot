@@ -20,6 +20,8 @@ def main() -> None:
     for row, (_, trades, progress) in zip(rows, MOMENTS, strict=True):
         group, at = moment(new, trades, progress)
         truth = np.array([c["crash"] for c in group])
+        halves = np.array([radar.halves(c["raw"][:n]) for c, n in zip(group, at, strict=True)])
+        row["nets"], row["totals"] = ranking(truth, halves[:, 0]), ranking(truth, halves[:, 1])
         for name, judge in others.items():
             row[name] = ranking(truth, np.array([judge(c, n) for c, n in zip(group, at, strict=True)]))
         purchase = np.array([others["creator"](c, n) for c, n in zip(group, at, strict=True)])

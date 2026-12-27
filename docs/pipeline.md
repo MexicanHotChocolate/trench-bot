@@ -43,7 +43,7 @@ The stages run as separate processes and talk through shared memory (`ipc/bus.py
 
 **Pilot.** This is the AI that trades ([more about it](pilot.md)). It learns from every coin the bot hears, also from the ones nobody bought, and it compares its promises with how its paper trades really end.
 
-**Radar.** It gives every coin a chance of a crash after each few trades, and later it sees how the coin ended. After 40 new crashes it trains a new model on your PC. The new one only takes over if it's clearly better on the newest coins and warns of at least as many crashes.
+**Radar.** Two small models look at every coin, one that knows my recordings and one that also knows a day in October, and the higher warning counts. So every coin gets a chance of a crash after each few trades, and later it sees how the coin ended. After 40 new crashes it trains a new model on your PC. The new one only takes over if it's clearly better on the newest coins and warns of at least as many crashes.
 
 ## After a coin graduates
 
