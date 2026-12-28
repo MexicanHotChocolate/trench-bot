@@ -103,8 +103,12 @@ function fromLive(table) {
 function command(live) {
   const day = (t, more) => new Date(t + more * 864e5).toISOString().slice(0, 10).replaceAll("-", ""), times = live.flatMap(t => [t.open, t.close]).filter(Boolean);
   const names = {}; for (const t of live) if (t.strategy) names[t.strategy] = (names[t.strategy] || 0) + 1;
-  const name = Object.keys(names).sort((a, b) => names[b] - names[a])[0] || "YourStrategy", range = `${day(Math.min(...times), 0)}-${day(Math.max(...times), 1)}`;
-  return { name, range, text: `freqtrade backtesting --strategy ${name} --timerange ${range}` };
+  const name = Object.keys(names).sort((a, b) => names[b] - names[a])[0] || "YourStrategy", first = Math.min(...times), last = Math.max(...times), range = `${day(first, 0)}-${day(last, 1)}`;
+  const candle = live.find(t => t.timeframe)?.timeframe || 5, frame = candle % 1440 === 0 ? `${candle / 1440}d` : candle % 60 === 0 ? `${candle / 60}h` : `${candle}m`;
+  const text = `freqtrade backtesting --strategy ${name} --timerange ${range}`, pairs = [...new Set(live.map(t => t.pair))].sort();
+  // Freqtrade doesn't allow a VolumePairList in a backtest. This little config on top of the real one puts the coins in that the bot has traded.
+  const fixed = JSON.stringify({ exchange: { pair_whitelist: pairs }, pairlists: [{ method: "StaticPairList" }] }, null, 2);
+  return { name, range, text, first, last, pairs, fixed, data: `freqtrade download-data --timeframes ${frame} --timerange ${day(first, -Math.ceil(500 * candle / 1440) - 1)}-${day(last, 1)}`, both: `${text} --config user_data/config.json --config user_data/fixed_coins.json` };
 }
 
 // ---- the answer ----
