@@ -205,7 +205,14 @@ function words(r) {
   return { top, text, guess };
 }
 
+// To paste it somewhere
+function summary(r) {
+  const c = r.coin ? " " + r.coin : "", line = (name, x) => `${name.padEnd(42)}${((x < 0 ? "-" : "+") + Math.abs(x).toFixed(0)).padStart(7)}${c}`;
+  const parts = Object.entries(r.parts).filter(([, p]) => p.count && Math.abs(p.money) >= 0.5).map(([k, p]) => line("  " + NAMES[k], p.money));
+  return [`Freqtrade, backtest against live: ${words(r).top}`, `(100${c} in every trade, ${Math.max(1, Math.round(r.days))} days, ${r.both} trades in both)`, "", line("Backtest", r.before), ...parts, line("Live", r.after), "", "https://mexicanhotchocolate.github.io/trench-bot/gap/"].join("\n");
+}
+
 // The live trades in the form that the exam reads
 const forExam = live => JSON.stringify({ strategy: { live: { trades: live.filter(t => t.close != null && t.result != null).map(t => ({ pair: t.pair, profit_ratio: t.result, stake_amount: 100, profit_abs: 100 * t.result, open_date: new Date(t.open).toISOString(), close_date: new Date(t.close).toISOString() })) } } });
 
-if (typeof module !== "undefined") module.exports = { pick, forExam, CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
+if (typeof module !== "undefined") module.exports = { pick, summary, forExam, CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
