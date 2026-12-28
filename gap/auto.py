@@ -178,7 +178,7 @@ def freqtrade(root: Path) -> list[str] | None:
 
 
 def commands(bot: Bot, start: list[str]) -> list[list[str]]:
-    frame = f"{bot.minutes // 1440}d" if bot.minutes % 1440 == 0 else f"{bot.minutes // 60}h" if bot.minutes % 60 == 0 else f"{bot.minutes}m"
+    frame = f"{bot.minutes // 10080}w" if bot.minutes % 10080 == 0 else f"{bot.minutes // 1440}d" if bot.minutes % 1440 == 0 else f"{bot.minutes // 60}h" if bot.minutes % 60 == 0 else f"{bot.minutes}m"
     day, end = "%Y%m%d", bot.last + timedelta(days=1)
     warm = bot.first - timedelta(days=math.ceil(500 * bot.minutes / 1440) + 1)  # indicators need candles from before the first trade
     config = next((c for c in ("user_data/config.json", "config.json") if (bot.root / c).exists()), "user_data/config.json")

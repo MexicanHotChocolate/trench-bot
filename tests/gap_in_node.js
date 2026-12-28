@@ -5,6 +5,7 @@ const fs = require("fs"), path = require("path"), e = require(path.join(__dirnam
   for (const c of JSON.parse(fs.readFileSync(process.argv[2], "utf8"))) try {
     const bytes = f => new Uint8Array(fs.readFileSync(f)), table = e.sqlite(bytes(c.db), c.wal ? bytes(c.wal) : null);
     if (c.rows) { out.push(table(c.rows)); continue; }
+    if (c.cmd) { out.push(e.command(e.fromLive(table))); continue; }
     if (c.tests) {
       const live = e.fromLive(table), exam = require(path.join(__dirname, "..", "luck", "engine.js"));
       const picked = e.pick(live, c.tests.map(t => ({ ...t, json: JSON.stringify(t.json) })));

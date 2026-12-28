@@ -319,9 +319,20 @@ def check_gap(check: Callable[[str, bool], None]) -> None:
         _database(f2 / "vol.sqlite", bots["price"][1]).close()
         c2.append({"db": str(f2 / "vol.sqlite"), "tests": [{"name": "t", "at": 1, "json": back}]})
 
+        # 10. All-open database with 1w timeframe (clean CantRead + --timeframes 1w in JS and Python)
+        open_1w = [{**bots["price"][1][0], "is_open": 1, "close_date": None, "close_rate": None, "close_profit": None, "timeframe": "1w"}]
+        _database(f2 / "open1w.sqlite", open_1w).close()
+        looked_1w = auto.look(f2 / "open1w.sqlite")
+        auto_1w = auto.commands(looked_1w, ["freqtrade"]) if looked_1w else []
+        _zip(f2 / "open1w.zip", back)
+        c2.append({"db": str(f2 / "open1w.sqlite"), "back": str(f2 / "open1w.zip")})
+        c2.append({"db": str(f2 / "open1w.sqlite"), "cmd": True})
+        _database(f2 / "bad_dates.sqlite", [{**bots["price"][1][0], "open_date": "", "close_date": None}]).close()
+        c2.append({"db": str(f2 / "bad_dates.sqlite"), "back": str(f2 / "open1w.zip")})
+
         (f2 / "c2.json").write_text(json.dumps(c2), encoding="utf-8")
         ran2 = subprocess.run(["node", str(HOME / "tests" / "gap_in_node.js"), str(f2 / "c2.json")], capture_output=True, text=True, encoding="utf-8", check=True)
-        o_fut, o_dca, o_dca_no, o_two, o_1m, o_1h, o_4h, o_1d, o_old, o_half, o_20k, o_vol = json.loads(ran2.stdout)
+        o_fut, o_dca, o_dca_no, o_two, o_1m, o_1h, o_4h, o_1d, o_old, o_half, o_20k, o_vol, o_open1w, o_cmd1w, o_baddate = json.loads(ran2.stdout)
     check("gap: futures shorts with leverage put funding only in rest and keep the sum exact",
           o_fut["biggest"] == "rest" and math.isclose(o_fut["parts"]["rest"]["money"], -120.0, abs_tol=1e-6) and all(math.isclose(o_fut["parts"][k]["money"], 0.0, abs_tol=1e-6) for k in ("missed", "extra", "entry", "exit", "moment", "fees")) and math.isclose(sum(p["money"] for p in o_fut["parts"].values()), o_fut["gap"], abs_tol=1e-6))
     check("gap: partial exits and multiple entries average orders and say when it can't be exact",
@@ -343,3 +354,6 @@ def check_gap(check: Callable[[str, bool], None]) -> None:
           o_20k["both"] == 20000 and o_20k["seconds"] < 5.0 and math.isclose(sum(p["money"] for p in o_20k["parts"].values()), o_20k["gap"], abs_tol=1e-4))
     check("gap: VolumePairList advice includes the fixed coins config",
           bool(o_vol["adviceVol"]) and all("--config user_data/config.json --config user_data/fixed_coins.json" in f["run"] for f in o_vol["adviceVol"] if f["run"]))
+    check("gap: all-open db, bad dates, and 1w timeframe give clean messages",
+          "closed a single trade" in o_open1w.get("error", "") and "dates I can read" in o_baddate.get("error", "")
+          and bool(auto_1w) and "1w" in auto_1w[0] and "--timeframes 1w" in o_cmd1w["data"])

@@ -90,7 +90,7 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600}ol.gates{list-sty
 <script>
 const EXAM = (() => {
 /*EXAM*/
-return { read, exam };
+return { read, exam, CantRead };
 })();
 </script>
 <script id="mine" type="application/json">/*MINE*/</script>
@@ -114,6 +114,9 @@ function renderFixes() {
 }
 
 function show(r, live, example) {
+  const same = live.filter(t => t.strategy === r.name), scoped = same.length ? same : live;
+  const worst = scoped.reduce((m, t) => Math.min(m, t.result ?? 0), 0), most = worst < -1 ? Math.ceil(-100 * worst) : 100;
+  const e = EXAM.exam(EXAM.read(forExam(scoped)), 1, true, most);
   for (const id of ["answer", "examband"]) $(id).hidden = false;
   $("listband").hidden = !r.trades.some(t => t.gap < -1e-6);
   const w = words(r), coin = r.coin ? " " + r.coin : "";
@@ -134,9 +137,7 @@ function show(r, live, example) {
   }
   shown = { r, live }; $("vol").checked = r.volumePairList; renderFixes();
   $("share").textContent = summary(r);
-  const same = live.filter(t => t.strategy === r.name), scoped = same.length ? same : live;
-  const worst = scoped.reduce((m, t) => Math.min(m, t.result ?? 0), 0), most = worst < -1 ? Math.ceil(-100 * worst) : 100;
-  const e = EXAM.exam(EXAM.read(forExam(scoped)), 1, true, most); $("gates").replaceChildren();
+  $("gates").replaceChildren();
   $("examtext").textContent = e.ready ? "Its live trades get through all six gates. Nobody has done that before, so please show me." : `The live trades get through ${e.passed} of 6 gates. ${e.next}`;
   e.gates.forEach((g, k) => { const li = put($("gates"), "li", null, g.passed ? "" : "no"); put(li, "b", g.passed ? "pass" : "FAIL"); const d = put(li, "div"); put(d, "b", `${k + 1}. ${g.name}`); put(d, "span", g.seen); });
   $("list").replaceChildren();
@@ -182,7 +183,7 @@ async function take(files, quiet) {
       $("has2").textContent = "\u2713"; $("is2").textContent = `${best.name}: ${best.back.trades.length} trades of ${best.back.name}${more}`;
       if (db) { show(compare(best.back, db.live), db.live, false); $("next").hidden = true; if (!quiet) $("answer").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); }
     }
-  } catch (e) { if (!(e instanceof CantRead)) console.error(e); say(e instanceof CantRead ? e.message : `Something in these files is different from what I know (${e.message}). Please tell me about it on GitHub.`); }
+  } catch (e) { const known = e instanceof CantRead || e instanceof EXAM.CantRead; if (!known) console.error(e); say(known ? e.message : `Something in these files is different from what I know (${e.message}). Please tell me about it on GitHub.`); }
 }
 
 // A whole folder: only the files that could be it, and not the gigabytes of prices next to them

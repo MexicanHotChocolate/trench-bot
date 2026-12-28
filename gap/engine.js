@@ -165,9 +165,10 @@ function command(live, wanted = null) {
   const name = (wanted && stats.has(wanted)) ? wanted : (strategies.sort((a, b) => stats.get(b).last - stats.get(a).last || stats.get(b).count - stats.get(a).count)[0] || "YourStrategy");
   const scoped = stats.has(name) ? live.filter(t => t.strategy === name) : live;
   const [first, last] = spanRange(scoped);
+  if (!Number.isFinite(first) || !Number.isFinite(last)) throw new CantRead("The trades in this database don't have dates I can read.");
   const range = `${day(first, 0)}-${day(last, 1)}`;
   const rawTf = scoped.find(t => t.timeframe)?.timeframe;
-  const candle = rawTf ? minutes(rawTf) : 5, frame = candle % 1440 === 0 ? `${candle / 1440}d` : candle % 60 === 0 ? `${candle / 60}h` : `${candle}m`;
+  const candle = rawTf ? minutes(rawTf) : 5, frame = candle % 10080 === 0 ? `${candle / 10080}w` : candle % 1440 === 0 ? `${candle / 1440}d` : candle % 60 === 0 ? `${candle / 60}h` : `${candle}m`;
   const latestCoin = [...scoped].sort((a, b) => (b.close ?? b.open ?? 0) - (a.close ?? a.open ?? 0)).find(t => t.coin)?.coin;
   const coinList = [...new Set(scoped.map(t => t.coin).filter(Boolean))];
   const forPairs = coinList.length > 1 && latestCoin ? scoped.filter(t => t.coin === latestCoin) : scoped;
@@ -243,6 +244,7 @@ function compare(back, all) {
   const from = Math.max(back.start, liveFirst - afterWin), to = Math.min(back.end, liveLast);
   const inside = t => t.open >= from && t.open <= to, b = back.trades.filter(inside), l = live.filter(inside);
   if (!l.length || to <= from) throw new CantRead(`Your backtest and your bot don't share a single day. Run the backtest again for the days your bot was live:\n${command(live, same.length ? back.name : null).text}`);
+  if (!l.some(t => t.close != null && t.result != null)) throw new CantRead(live.some(t => t.close != null && t.result != null) ? "Your bot hasn't closed a single trade in those days yet." : "Your bot hasn't closed a single trade yet.");
 
   const tr = n => `${n} trade${n === 1 ? "" : "s"}`;
   const span = isoDay(from) === isoDay(to) ? isoDay(from) : `${isoDay(from)} to ${isoDay(to)}`;
