@@ -8,8 +8,8 @@ authors:
     alias: MexicanHotChocolate
 repository-code: https://github.com/MexicanHotChocolate/trench-bot
 license: MIT
-version: 1.0.0
-date-released: 2026-12-27
+version: 1.2.0
+date-released: 2026-12-28
 references:
   - type: report
     title: "A Crowd of One: Coordinated Crashes on a Memecoin Launchpad"
