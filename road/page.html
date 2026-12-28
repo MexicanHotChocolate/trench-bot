@@ -21,10 +21,10 @@ h1{font-size:clamp(34px,5.2vw,68px);letter-spacing:-.02em;max-width:17ch}h2{font
 nav{display:flex;gap:22px;justify-content:flex-end;align-items:center;font-size:15px;margin-bottom:clamp(22px,5vw,64px)}nav a:first-child{margin-right:auto;font:700 18px/1.4 var(--type);text-decoration:none;display:flex;gap:9px;align-items:center}nav svg{width:24px;height:24px}
 .intro{font-size:clamp(17px,1.5vw,20px);margin:20px 0 26px}
 .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);grid-template-areas:"say come" "more come";column-gap:clamp(28px,4vw,64px);grid-template-rows:auto 1fr}.top h1{grid-area:say;font-size:clamp(34px,4.5vw,60px)}.more{grid-area:more}
-.come{grid-area:come;align-self:start;display:flex;flex-direction:column;background:var(--on);color:var(--field);padding:clamp(18px,2.2vw,30px);text-decoration:none;transition:transform .25s cubic-bezier(.2,0,0,1)}.come svg{display:block;width:100%;height:auto;overflow:visible}.come text{font-family:var(--type);font-weight:700}
-.come h2{font-size:clamp(30px,3.4vw,46px);letter-spacing:-.02em;margin:clamp(14px,1.8vw,24px) 0 8px}.come p{margin:0 0 18px;font-size:17px}.come .in{display:inline-flex;align-self:flex-start;align-items:center;gap:12px;min-height:52px;padding:0 22px;background:var(--field);color:var(--on);font-weight:600;font-size:18px}.come .in svg{width:26px;height:26px}.come .in i{font-style:normal;transition:transform .25s cubic-bezier(.2,0,0,1)}
-@media(hover:hover){.come:hover{transform:translateY(-4px)}.come:hover .in i{transform:translateX(6px)}.come:hover .dig-you{stroke-dasharray:none;stroke-width:8;animation:none}}
-@media(prefers-reduced-motion:reduce){.come,.come .in i{transition:none}.come:hover,.come:hover .in i{transform:none}}
+.come{grid-area:come;align-self:start;display:flex;flex-direction:column;align-items:center;text-align:center;background:var(--on);color:var(--field);padding:clamp(18px,2.2vw,30px);text-decoration:none;transition:transform .25s cubic-bezier(.2,0,0,1)}.come svg{width:min(210px,52vw);height:auto;overflow:visible}
+.come h2{font-size:clamp(30px,3.4vw,46px);letter-spacing:-.02em;margin:clamp(14px,1.8vw,24px) 0 8px}.come p{margin:0;font-size:17px}
+@media(hover:hover){.come:hover{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.come,.come:hover{transition:none;transform:none}}
 <!--MOVES-->
 .row{display:flex;flex-wrap:wrap;gap:12px}.go{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border:2px solid var(--on);font-weight:600;text-decoration:none}:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 .road{background:#b8f5d0;padding:0 var(--edge)}.road img{display:block;width:100%;max-width:1240px;margin-inline:auto;height:auto}
@@ -45,10 +45,9 @@ pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;ov
   <nav><a href="./"><!--MARK-->Trench Bot</a><a href="playground/index.html" class="less">Playground</a><a href="luck/index.html" class="less">Take the exam</a><a href="radar/index.html" class="less">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot">GitHub</a><a href="https://discord.gg/tcXUMtk5aD">Discord</a></nav>
   <div class="top"><h1>Can an AI learn to trade with real money?</h1>
   <a class="come" href="https://discord.gg/tcXUMtk5aD">
-    <svg viewBox="0 26 580 250" aria-hidden="true"><!--DIG--></svg>
-    <h2>Come dig with me</h2>
-    <p>The Discord is where it happens. Get the updates, show your bot, or apply to build this with me.</p>
-    <span class="in"><!--DISCORD-->Join the Discord <i aria-hidden="true">&rarr;</i></span>
+    <svg viewBox="0 0 200 200" aria-hidden="true"><!--LOGO--></svg>
+    <h2>Join the Discord</h2>
+    <p>Get the updates, show your bot, or apply to build this with me.</p>
   </a>
   <div class="more"><p class="intro">I'm training models in every way I can think of: decision trees, small transformers built from scratch, big pretrained ones. The best looking one made +23.6% per trade, and on a day it had never seen it lost 8.8%. So six gates decide who may trade, and you can train yours in here too.</p>
   <div class="row"><a class="go" href="luck/index.html">Test my trades</a><a class="go" href="playground/index.html">Try a rule</a><a class="go" href="#train">Train an AI</a></div></div></div>
