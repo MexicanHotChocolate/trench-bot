@@ -12,8 +12,13 @@
 
 [![An example with made-up trades: the backtest makes +117, the live bot +1, and most of the difference comes from trades that closed at another moment](images/gap.png)](https://mexicanhotchocolate.github.io/trench-bot/gap/)
 
-1. Drop in your bot's database: `tradesv3.sqlite`, or `tradesv3.dryrun.sqlite` if it runs with fake money
-2. Drop in the backtest of the same days. You don't have one? It gives you the command
+Drop in your whole Freqtrade folder and it finds the files, or choose them yourself: the database (`tradesv3.sqlite`) and the backtest of the same days. You don't have one? It gives you the command. After that your live trades go right through [the exam](#2-the-exam), so you also see if the bot is any good.
+
+With Trench Bot on the same computer it's one line, and it even runs the missing backtest for you:
+
+```
+python start.py gap
+```
 
 [How it works, and what it can't tell you](gap/README.md). People have asked this in Freqtrade's issues since 2018, and the usual answer is to go through your trades by hand.
 
@@ -70,7 +75,7 @@ The [open issues](https://github.com/MexicanHotChocolate/trench-bot/issues) say 
 | **want to train your own AI** | `python start.py train` (it takes less than a minute) | Python |
 | **have a bot or a backtest**, for any market | `python start.py exam my_trades.csv` | Python |
 | **trade by hand** | the same with the trades you've exported, or take the whole exam [in your browser](https://mexicanhotchocolate.github.io/trench-bot/luck/) | Python, or only a browser |
-| **have a Freqtrade bot** that does worse than its backtest | drop two files into [this page](https://mexicanhotchocolate.github.io/trench-bot/gap/) | a browser |
+| **have a Freqtrade bot** that does worse than its backtest | drop its folder into [this page](https://mexicanhotchocolate.github.io/trench-bot/gap/), or `python start.py gap` | a browser |
 | **have an idea for a rule** | type it into [the playground](https://mexicanhotchocolate.github.io/trench-bot/playground/) and press Run | a browser |
 | **just want to look around** | `python start.py look`, or [guess if a crowd is real](https://mexicanhotchocolate.github.io/trench-bot/radar/), against my AI | Python, or only a browser |
 
