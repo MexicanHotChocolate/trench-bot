@@ -22,6 +22,8 @@ python start.py gap
 
 [How it works, and what it can't tell you](gap/README.md). People have asked this in Freqtrade's issues since 2018, and the usual answer is to go through your trades by hand.
 
+**I need real bots.** So far it has only seen made-up ones, where I knew what was wrong. If you run Freqtrade, put yours through and [tell me if the answer makes sense](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose). The button "Copy the result" gives you a text without your coins or your settings in it.
+
 <p align="center"><a href="https://discord.gg/tcXUMtk5aD"><img src="images/discord.svg" alt="Join the Trench Bot Discord" width="100%"></a></p>
 
 <p align="center"><b>Want to be a contributor? <a href="https://discord.gg/tcXUMtk5aD">Join the Discord</a> and press "Apply as Builder".</b><br>It's also where you get the updates, and where you can show your bot.</p>
