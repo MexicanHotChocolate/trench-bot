@@ -78,7 +78,8 @@ def example() -> str:
 
 def build() -> str:
     page = (HERE / "page.html").read_text(encoding="utf-8")
-    for mark, what in (("/*ENGINE*/", (HERE / "engine.js").read_text(encoding="utf-8")), ("/*EXAMPLE*/", example())):
+    exam = (HERE.parent / "luck" / "engine.js").read_text(encoding="utf-8")
+    for mark, what in (("/*ENGINE*/", (HERE / "engine.js").read_text(encoding="utf-8")), ("/*EXAM*/", exam), ("/*EXAMPLE*/", example())):
         assert page.count(mark) == 1, mark
         page = page.replace(mark, what)
     return page
