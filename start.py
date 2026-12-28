@@ -1,7 +1,7 @@
 """The one thing you need to know: double-click start.bat, or run  python start.py
 
 The first time it makes its own Python folder (.venv) and installs what the bot needs (about 100 MB), which takes a few minutes. After that it asks what you want to do.
-You can also say it right away:  python start.py look | train [AI] | exam [FILE] | live MY_BOT.py | bot | report | past | numbers
+You can also say it right away:  python start.py look | train [AI] [--more] | exam [FILE] | live MY_BOT.py | bot | report | past | numbers
 And  python start.py setup  only installs it,  luck FILE  only asks if trades were luck, and  stress  takes my own AI apart.
 """
 
