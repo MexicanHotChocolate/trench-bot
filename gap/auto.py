@@ -10,6 +10,7 @@ import base64
 import json
 import math
 import os
+import re
 import shlex
 import shutil
 import sqlite3
@@ -18,7 +19,6 @@ import sys
 import tempfile
 import webbrowser
 import zipfile
-from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -79,20 +79,48 @@ def snapshot(file: Path) -> bytes:
         return copy.read_bytes()
 
 
+def _minutes(raw: object) -> int:
+    if isinstance(raw, (int, float)) and raw > 0:
+        return int(raw)
+    m = re.fullmatch(r"(\d+)([mhdw])", str(raw or "").strip())
+    return int(m[1]) * {"m": 1, "h": 60, "d": 1440, "w": 10080}[m[2]] if m else 5
+
+
 def look(file: Path) -> Bot | None:
     """What this bot did. None if it isn't a database of Freqtrade, or if it has no trades."""
     try:
         data = snapshot(file)
         db = sqlite3.connect(":memory:")
         db.deserialize(data)
-        rows = db.execute("SELECT strategy, timeframe, open_date, close_date, pair FROM trades").fetchall()
+        cols = {r[1] for r in db.execute("PRAGMA table_info(trades)").fetchall()}
+        if not {"pair", "open_date", "close_date"} <= cols:
+            db.close()
+            return None
+        strat = "strategy" if "strategy" in cols else "NULL"
+        tf = "timeframe" if "timeframe" in cols else ("ticker_interval" if "ticker_interval" in cols else "NULL")
+        coin = "stake_currency" if "stake_currency" in cols else "NULL"
+        rows = db.execute(f"SELECT {strat}, {tf}, open_date, close_date, pair, {coin} FROM trades").fetchall()
         db.close()
     except (sqlite3.Error, OSError):
         return None
     if not rows:
         return None
-    when = [datetime.fromisoformat(d).replace(tzinfo=UTC) for r in rows for d in (r[2], r[3]) if d]
-    return Bot(file, data, Counter(r[0] for r in rows).most_common(1)[0][0] or "YourStrategy", next((r[1] for r in rows if r[1]), 5), min(when), max(when), sorted({r[4] for r in rows}), len(rows))
+    latest: dict[str, datetime] = {}
+    for r in rows:
+        if r[0]:
+            t = max(datetime.fromisoformat(d).replace(tzinfo=UTC) for d in (r[2], r[3]) if d)
+            if r[0] not in latest or t > latest[r[0]]:
+                latest[r[0]] = t
+    name = max(latest, key=lambda k: latest[k], default="YourStrategy")
+    scoped = [r for r in rows if r[0] == name] if latest else rows
+    when = [datetime.fromisoformat(d).replace(tzinfo=UTC) for r in scoped for d in (r[2], r[3]) if d]
+    coins = {r[5] for r in scoped if r[5]}
+    if len(coins) > 1:
+        newest_coin = max((r for r in scoped if r[5]), key=lambda r: max(d for d in (r[2], r[3]) if d))[5]
+        pairs = sorted({r[4] for r in scoped if r[5] == newest_coin})
+    else:
+        pairs = sorted({r[4] for r in scoped})
+    return Bot(file, data, name, _minutes(next((r[1] for r in scoped if r[1]), 5)), min(when), max(when), pairs, len(scoped))
 
 
 def find(folder: Path | None = None) -> Bot | None:
@@ -113,7 +141,15 @@ def read(file: Path) -> str:
     if file.suffix != ".zip":
         return file.read_text(encoding="utf-8")
     with zipfile.ZipFile(file) as z:
-        return z.read(min((n for n in z.namelist() if n.endswith(".json")), key=len)).decode("utf-8")
+        jsons = sorted((n for n in z.namelist() if n.endswith(".json")), key=len)
+        for n in jsons:
+            text = z.read(n).decode("utf-8")
+            try:
+                if isinstance(json.loads(text).get("strategy"), dict):
+                    return text
+            except (ValueError, AttributeError):
+                continue
+        return z.read(jsons[0]).decode("utf-8")
 
 
 def backtest(bot: Bot, least: float = 0.8) -> tuple[Path, str] | None:
