@@ -5,9 +5,21 @@
 1. **Your bot's database:** `tradesv3.sqlite`, or `tradesv3.dryrun.sqlite` if it runs with fake money
 2. **The backtest:** the newest `backtest-result-....zip` from `user_data/backtest_results`
 
-You don't have a backtest of the same days? Drop in only the database, and it gives you the command.
+Too lazy to look for them? Drop in your whole Freqtrade folder, it finds the newest bot and the backtest that fits. You don't have a backtest of the same days? Drop in only the database, and it gives you the command.
 
-No install, no sign-up, and nothing gets uploaded. It also works without internet: `python start.py gap`.
+No install, no sign-up, and nothing gets uploaded.
+
+## Or fully automatic
+
+If you have Trench Bot on the computer where Freqtrade runs:
+
+```
+python start.py gap
+```
+
+It looks for your bot (or say where it is: `python start.py gap FOLDER`), copies the database without disturbing the bot, and finds the backtest of the same days. If there's none, it shows you the two commands and asks if it may run them with your Freqtrade, installed or in Docker. Then the page opens with your result in it.
+
+It only reads your files. The one thing it writes, and only after your yes, is `user_data/fixed_coins.json`, a small config with the coins that your bot has traded. Freqtrade needs that because it doesn't allow a `VolumePairList` in a backtest.
 
 ![An example with made-up trades: the backtest makes +117, the live bot +1, and most of the difference comes from trades that closed at another moment](../images/gap.png)
 
@@ -15,7 +27,9 @@ No install, no sign-up, and nothing gets uploaded. It also works without interne
 
 - **Where the money went.** It pairs every backtest trade with the live one and splits the difference: trades that one of them didn't make, worse prices, another exit, fees. It always adds up, so nothing is hidden in an "other" that nobody talks about
 - **What to do.** Up to three fixes, the most expensive problem first, with the Freqtrade command to copy
+- **The exam.** Your live trades go through [the same six gates](../luck/README.md) as every bot in here, so you also see if it's any good or only lucky
 - **The trades that cost you the most**, so you can look them up in your chart
+- **A text to copy**, if you want to ask somebody about it
 
 ## Why I built it
 
@@ -33,7 +47,6 @@ People have asked this in Freqtrade's issues since 2018 ([#746](https://github.c
 
 - It can't see orders that never got filled, because Freqtrade doesn't keep them. They look like a missing signal
 - It only knows Freqtrade. [Tell me](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose) if you need another one
-- It doesn't know if your strategy is any good. A bot can lose exactly as much live as in the backtest. For that there's [the exam](../luck/README.md)
 - With under 20 trades in both, it's only a hint
 
 I've tested it with made-up bots where I had hidden the problem myself, and with databases like Freqtrade writes them ([the tests](../tests/gap.py)). What's missing is a real bot that ran for months. If it says something strange about yours, please open an issue.
