@@ -2,7 +2,7 @@
 
 The first time it makes its own Python folder (.venv) and installs what the bot needs (about 100 MB), which takes a few minutes. After that it asks what you want to do.
 You can also say it right away:  python start.py look | train [AI] [--more] | exam [FILE] | live MY_BOT.py | bot | report | past | numbers
-And  python start.py gap  opens the page that tells you why your Freqtrade bot makes less than its backtest,  setup  only installs it,  luck FILE  only asks if trades were luck, and  stress  takes my own AI apart.
+And  python start.py gap [FOLDER]  finds your Freqtrade bot and tells you why it makes less than its backtest,  setup  only installs it,  luck FILE  only asks if trades were luck, and  stress  takes my own AI apart.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import sys
-import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
@@ -27,6 +26,7 @@ MENU = {
     "report": "How are they doing? Everything on one page",
     "past": "Test my AI on a whole past day, and let it learn from it",
     "numbers": "Does my AI make money? The honest answer",
+    "gap": "My Freqtrade bot makes less than its backtest. Why?",
 }
 
 
@@ -72,6 +72,12 @@ def past(ask: Callable[[str], str]) -> int:
     return run("-m", "tools.new_day", str(days[-1]))
 
 
+def why(rest: list[str], ask: Callable[[str], str]) -> int:
+    from gap import auto
+
+    return auto.main(rest, ask)
+
+
 def yes(ask: Callable[[str], str], question: str) -> bool:
     return ask(f"{question} [y/n] ").strip().lower().startswith("y")
 
@@ -87,6 +93,8 @@ def do(what: str, rest: list[str], ask: Callable[[str], str] = input) -> int:
     if what == "live":
         print("It hears every trade on pump.fun. That's about 0.8 GB of internet per hour, as long as it runs.")
         return run("-m", "road.live", *rest) if yes(ask, "Start it?") else 0
+    if what == "gap":
+        return why(rest, ask)
     if what == "look":
         return run("-m", "tools.demo")
     if what == "bot":
@@ -111,11 +119,8 @@ def main(arguments: list[str], ask: Callable[[str], str] = input) -> int:
     if sys.version_info < (3, 12):  # noqa: UP036 - whoever starts this can have any version
         print("This needs Python 3.12 or newer: https://www.python.org/downloads/")
         return 1
-    if arguments[:1] == ["gap"]:  # only a page, so there's nothing to install
-        page = (HOME / "gap" / "index.html").as_uri()
-        print(f"Opening {page}")
-        webbrowser.open(page)
-        return 0
+    if arguments[:1] == ["gap"]:  # needs nothing but Python itself
+        return why(arguments[1:], ask)
     try:
         set_up()
     except (OSError, subprocess.CalledProcessError) as exc:

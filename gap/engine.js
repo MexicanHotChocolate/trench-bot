@@ -103,8 +103,19 @@ function fromLive(table) {
 function command(live) {
   const day = (t, more) => new Date(t + more * 864e5).toISOString().slice(0, 10).replaceAll("-", ""), times = live.flatMap(t => [t.open, t.close]).filter(Boolean);
   const names = {}; for (const t of live) if (t.strategy) names[t.strategy] = (names[t.strategy] || 0) + 1;
-  const name = Object.keys(names).sort((a, b) => names[b] - names[a])[0] || "YourStrategy", range = `${day(Math.min(...times), 0)}-${day(Math.max(...times), 1)}`;
-  return { name, range, text: `freqtrade backtesting --strategy ${name} --timerange ${range}` };
+  const name = Object.keys(names).sort((a, b) => names[b] - names[a])[0] || "YourStrategy", first = Math.min(...times), last = Math.max(...times), range = `${day(first, 0)}-${day(last, 1)}`;
+  const candle = live.find(t => t.timeframe)?.timeframe || 5, frame = candle % 1440 === 0 ? `${candle / 1440}d` : candle % 60 === 0 ? `${candle / 60}h` : `${candle}m`;
+  const text = `freqtrade backtesting --strategy ${name} --timerange ${range}`, pairs = [...new Set(live.map(t => t.pair))].sort();
+  // Freqtrade doesn't allow a VolumePairList in a backtest. This little config on top of the real one puts the coins in that the bot has traded.
+  const fixed = JSON.stringify({ exchange: { pair_whitelist: pairs }, pairlists: [{ method: "StaticPairList" }] }, null, 2);
+  return { name, range, text, first, last, pairs, fixed, data: `freqtrade download-data --timeframes ${frame} --timerange ${day(first, -Math.ceil(500 * candle / 1440) - 1)}-${day(last, 1)}`, both: `${text} --config user_data/config.json --config user_data/fixed_coins.json` };
+}
+
+// Out of many backtests, the one of this strategy that has the most days in common with the bot. If two have the same, the newer one.
+function pick(live, tests) {
+  const { name, first, last } = command(live);
+  const good = tests.map(t => { const b = fromBacktest(t.json, name); return { ...t, back: b, days: (b.name === name ? 1 : 0.01) * Math.max(0, Math.min(last, b.end) - Math.max(first, b.start)) }; });
+  return good.sort((a, b) => Math.abs(b.days - a.days) > 6e4 ? b.days - a.days : b.at - a.at)[0];
 }
 
 // ---- the answer ----
@@ -194,4 +205,14 @@ function words(r) {
   return { top, text, guess };
 }
 
-if (typeof module !== "undefined") module.exports = { CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
+// To paste it somewhere
+function summary(r) {
+  const c = r.coin ? " " + r.coin : "", line = (name, x) => `${name.padEnd(42)}${((x < 0 ? "-" : "+") + Math.abs(x).toFixed(0)).padStart(7)}${c}`;
+  const parts = Object.entries(r.parts).filter(([, p]) => p.count && Math.abs(p.money) >= 0.5).map(([k, p]) => line("  " + NAMES[k], p.money));
+  return [`Freqtrade, backtest against live: ${words(r).top}`, `(100${c} in every trade, ${Math.max(1, Math.round(r.days))} days, ${r.both} trades in both)`, "", line("Backtest", r.before), ...parts, line("Live", r.after), "", "https://mexicanhotchocolate.github.io/trench-bot/gap/"].join("\n");
+}
+
+// The live trades in the form that the exam reads
+const forExam = live => JSON.stringify({ strategy: { live: { trades: live.filter(t => t.close != null && t.result != null).map(t => ({ pair: t.pair, profit_ratio: t.result, stake_amount: 100, profit_abs: 100 * t.result, open_date: new Date(t.open).toISOString(), close_date: new Date(t.close).toISOString() })) } } });
+
+if (typeof module !== "undefined") module.exports = { pick, summary, forExam, CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
