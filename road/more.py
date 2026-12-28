@@ -1,7 +1,7 @@
-"""A whole extra day to train on: 10,537 launches of October 15, 2026.  python start.py train --more
+"""A whole extra day: 10,537 launches of October 15, 2026.  python start.py train --more   or   python start.py exam MY_BOT.py --more
 
 The 612 launches in here come from a few hours in December, and an AI can learn a few hours by heart. This day is two months older, with other people and other
-recipes. It's one file of about @MB@ MB in the release, so it only gets downloaded if you ask for it, and only once.
+recipes. In the exam it's a second day that a bot has to win on. It's one file of about 15 MB in the release, so it only gets downloaded if you ask for it, and only once.
 
 It's made from the free day of pumpdata.fun (https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample, CC BY 4.0) with tools/past_day.py. No address
 is in there, wallets are only numbers inside of their coin. python -m road.more FOLDER builds the file again from that day.
@@ -23,7 +23,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 FILE = ROOT / "data" / "launches" / "october_15.npz"
 FROM = "https://github.com/MexicanHotChocolate/trench-bot/releases/download/v1.1.0/october_15.npz"
-SHA256, SIZE_MB = "@SHA@", 0
+SHA256, SIZE_MB = "f425ad717d58203095456a83ad357d1f8665fa2495c8811fea01b9aab87ac39b", 15
 LEAST = 12  # trades. Launches with fewer say nothing
 
 
@@ -44,6 +44,14 @@ def fetch(say: Callable[[str], None] = print) -> None:
     if hashlib.sha256(part.read_bytes()).hexdigest() != SHA256:
         raise OSError("the downloaded file isn't the one I uploaded, so I'm not using it. Try again later")
     part.replace(FILE)
+
+
+def ask() -> bool:
+    """Is it there, or may I get it? Says no if nobody answers."""
+    if not there() and not input(f"That needs one download of {SIZE_MB} MB. OK? [y/n] ").strip().lower().startswith("y"):
+        return False
+    fetch()
+    return True
 
 
 def launches(file: Path = FILE) -> Iterator[dict[str, Any]]:

@@ -86,6 +86,13 @@ def check_road(check: Check) -> None:
     check("train: a mistake in the file is said in words", uneven[0] == broken[0] == 1 and "same amount of numbers" in uneven[1] and "AttributeError" in broken[1])
     check("train: a new AI learns in one go and can take the exam", done[0] == 0 and "looks at 3 numbers" in done[1] and "always sells after 10 s" in done[1] and after[0] == 0 and "of 6" in after[1] and "(it takes 300)" in after[1])
 
+    newer = [c for c in engine.recordings() if c["start"] >= engine.NEWER][:200]
+    falls = [{**c, "sol": [c["sol"][0]] + [-0.01] * (len(c["sol"]) - 1), "progress": [c["progress"][0] * 0.9 ** k for k in range(len(c["sol"]))]} for c in newer]
+    alone, twice = exam.of_rule(learn.EXAMPLE, 1), exam.of_rule(learn.EXAMPLE, 1, [*newer, *falls])
+    buyer = exam.of_rule(ROOT / "playground" / "rules" / "buy_everything.py", 1, falls)
+    check("exam: with a second day, winning on one of them isn't enough", alone.gates[1].passed is True and "on another day" in buyer.gates[1].seen and buyer.gates[1].passed is False and twice.average == alone.average and twice.gates[2:] == alone.gates[2:])
+    check("exam: an AI that has learned the second day can't be tested on it", learn.learned_more(exam.BOTS / "more_ai.py") and not learn.learned_more(learn.EXAMPLE))
+
     board = exam.everybody()
     page = (ROOT / "README.md").read_text(encoding="utf-8")
     first = next(c for c in board if c.who == "first_ai")
