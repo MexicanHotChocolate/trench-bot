@@ -143,7 +143,7 @@ function show(j, t, x) {
   $("why").textContent = why + (j.few ? ` All of the profit comes from ${only}.` : "");
   $("gates").hidden = $("luckband").hidden = $("details").hidden = false;
   rows("facts", [
-    [`Average of ${plural(j.trades, "trade")}`, pct(j.average)], ["Where the true average probably is", `${pct(j.low)} to ${pct(j.high)}`], ["A typical trade", pct(j.typical)], ["Average without the best trade", pct(j.without_best)],
+    [`Average of ${plural(j.trades, "trade")}${j.decisions < j.trades ? ` (${plural(j.decisions, "decision")})` : ""}`, pct(j.average)], ["Where the true average probably is", `${pct(j.low)} to ${pct(j.high)}`], ["A typical trade", pct(j.typical)], ["Average without the best trade", pct(j.without_best)],
     ["Trades that won", `${Math.round(100 * j.won)}%`], ["First half, second half", `${pct(j.first_half)}, ${pct(j.second_half)}`], ["What the gambler has", `${j.money < 1000 ? j.money.toFixed(2) : Math.round(Math.min(j.money, 1e9)).toLocaleString("en-US")} of ${j.goal.toLocaleString("en-US")}`]]);
   $("oddbox").hidden = !j.odd.length;
   points("odd", j.odd);
