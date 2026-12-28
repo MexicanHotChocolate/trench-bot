@@ -129,3 +129,39 @@ def backtest(bot: Bot, least: float = 0.8) -> tuple[Path, str] | None:
         if (min(end, bot.last) - max(start, bot.first)).total_seconds() >= least * (bot.last - bot.first).total_seconds():
             return file, text
     return None
+
+
+def freqtrade(root: Path) -> list[str] | None:
+    """How to start it: installed, in a .venv next to the bot, or in Docker."""
+    for exe in (shutil.which("freqtrade"), root / ".venv" / "bin" / "freqtrade", root / ".venv" / "Scripts" / "freqtrade.exe"):
+        if exe and Path(exe).exists():
+            return [str(exe)]
+    if shutil.which("docker") and any((root / n).exists() for n in ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")):
+        return ["docker", "compose", "run", "--rm", "freqtrade"]
+    return None
+
+
+def commands(bot: Bot, start: list[str]) -> list[list[str]]:
+    frame = f"{bot.minutes // 1440}d" if bot.minutes % 1440 == 0 else f"{bot.minutes // 60}h" if bot.minutes % 60 == 0 else f"{bot.minutes}m"
+    day, end = "%Y%m%d", bot.last + timedelta(days=1)
+    warm = bot.first - timedelta(days=math.ceil(500 * bot.minutes / 1440) + 1)  # indicators need candles from before the first trade
+    config = next((c for c in ("user_data/config.json", "config.json") if (bot.root / c).exists()), "user_data/config.json")
+    both = ["--config", config, "--config", f"user_data/{CONFIG}"]
+    return [[*start, "download-data", *both, "--timeframes", frame, "--timerange", f"{warm:{day}}-{end:{day}}"],
+            [*start, "backtesting", *both, "--strategy", bot.strategy, "--timerange", f"{bot.first:{day}}-{end:{day}}"]]
+
+
+def run_it(bot: Bot, ask: Callable[[str], str]) -> bool:
+    start = freqtrade(bot.root)
+    steps = commands(bot, start or ["freqtrade"])
+    coins = json.dumps({"exchange": {"pair_whitelist": bot.pairs}, "pairlists": [{"method": "StaticPairList"}]}, indent=2)
+    print("\n".join(["", *(f"  {shlex.join(s)}" for s in steps), ""]))
+    if start is None:
+        print(f"I can't find the program Freqtrade here. Run these two in {bot.root} yourself, with this in user_data/{CONFIG}:\n\n{coins}\n\nThen come back.")
+        return False
+    print(f"That runs in {bot.root}. It downloads the prices of {len(bot.pairs)} coins, and it writes user_data/{CONFIG}, a small config with the coins that your bot has traded. Your own config stays as it is.")
+    if not ask("Run it? [y/n] ").strip().lower().startswith("y"):
+        return False
+    (bot.root / "user_data").mkdir(exist_ok=True)
+    (bot.root / "user_data" / CONFIG).write_text(coins + "\n", encoding="utf-8")
+    return all(subprocess.run(s, cwd=bot.root, check=False).returncode == 0 for s in steps)
