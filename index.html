@@ -36,7 +36,7 @@ ol.gates{list-style:none;margin:0;padding:0}.gates li{display:grid;grid-template
 pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace}code{font:14px ui-monospace,Consolas,monospace}
 .wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 0 9px 14px;border-top:1px solid var(--line);white-space:nowrap}thead th{border:0;font-weight:400;font-size:14px}th:first-child,td:first-child{text-align:left;padding-left:0;font-weight:600}
 .small{font-size:14px}
-@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr);grid-template-areas:"say" "come" "more"}.come{margin-top:22px}.two,.three{grid-template-columns:minmax(0,1fr)}nav{gap:14px;font-size:14px}.road{overflow-x:auto}.road img{width:820px;max-width:none}}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr);grid-template-areas:"say" "more" "come"}.come{margin-top:22px}.two,.three{grid-template-columns:minmax(0,1fr)}nav{gap:14px;font-size:14px}.road{overflow-x:auto}.road img{width:820px;max-width:none}}
 @media(max-width:560px){nav .less{display:none}}
 </style>
 </head>
@@ -67,7 +67,7 @@ pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;ov
     <h2>+21% per trade. And it still fails.</h2>
     <p>This is the first AI that you get when you train one here. It has traded 871 launches that it had never seen, and it made a lot of money. It would be easy to stop there and call it a winner.</p>
     <p>But everybody takes the same exam: a rule, an AI, the trades of any other bot, or the ones you made by hand. Take away its three best trades and there's nothing left. And on a second day it loses 7.9% per trade.</p>
-    <p>The final bot is the first one that gets through all six gates. It doesn't exist yet. I'm training mine on the same road, and it gets through one.</p>
+    <p>The final bot is the first one that gets through all six gates. It doesn't exist yet. This starter AI gets through two; my own AI pilot on the road above gets through one.</p>
   </div>
   <div><ol class="gates"><li class=no><b>FAIL</b><div><b>1. Enough trades</b><span>46 (it takes 50)</span></div></li><li><b>pass</b><div><b>2. Wins on coins it has never seen</b><span>+21.1% per trade on 871 launches</span></div></li><li class=no><b>FAIL</b><div><b>3. Still wins without its best 3</b><span>-4.6%</span></div></li><li><b>pass</b><div><b>4. Survives a bad day</b><span>+17.8% with late orders and worse prices</span></div></li><li class=no><b>FAIL</b><div><b>5. Can&#x27;t be luck</b><span>a gambler made 2.3 out of 1 (it takes 100)</span></div></li><li><b>-</b><div><b>6. Did it live</b><span>a backtest can&#x27;t show that</span></div></li></ol><p class="said">Not ready: 2 of 6</p></div>
 </div></div>
