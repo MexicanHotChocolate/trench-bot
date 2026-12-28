@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-OWNER, HOME = "Sonny Rosas", "github.com/MexicanHotChocolate/trench-bot"
+OWNER, HOME = "Sonny Rosas Bjugstad", "github.com/MexicanHotChocolate/trench-bot"
 RIGHTS = f"© 2026 {OWNER}. {HOME}. Please link to it and cite it, but don't publish copies of it or changed versions without asking me."
 DPI = 170
 
