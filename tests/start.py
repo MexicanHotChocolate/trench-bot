@@ -42,15 +42,14 @@ def check_start(check: Check) -> None:
             start.main(["past"], ask)  # without pyarrow it asks first, with it it begins
         finally:
             start.run, start.set_up, start.PAST = real
-    opened: list[str] = []
-    browser, start.webbrowser.open = start.webbrowser.open, lambda page: opened.append(page) or True
-    installs, start.set_up = start.set_up, lambda: opened.append("set up")
+    went: list[str] = []
+    real_why, installs = start.why, start.set_up
+    start.why, start.set_up = (lambda rest, _: (went.append(f"gap {rest}"), 0)[1]), (lambda: went.append("set up"))
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            start.main(["gap"], ask)
+        start.main(["gap", "folder"], ask)
     finally:
-        start.webbrowser.open, start.set_up = browser, installs
-    check("start: gap only opens the page and installs nothing", len(opened) == 1 and opened[0].startswith("file:") and opened[0].endswith("/gap/index.html") and (start.HOME / "gap" / "index.html").exists())
+        start.why, start.set_up = real_why, installs
+    check("start: gap needs nothing to be installed, and takes a folder", went == ["gap ['folder']"] and "gap" in start.MENU)
     modules = [a[1] for a in menu if a[0] == "-m"]
     check("start: every number in the menu starts something that exists", len(menu) == 8 and all(importlib.util.find_spec(m) for m in modules) and menu[2:5] == [("-m", "road.exam", "my trades.csv"), ("-m", "road.exam"), ("-m", "road.live", "my_bots/my_ai.py")] and menu[-1] == ("-m", "tools.honest") and importlib.util.find_spec("tools.new_day") is not None)
     check("start: setup only installs and starts nothing", quiet)
