@@ -37,15 +37,20 @@ People have asked this in Freqtrade's issues since 2018 ([#746](https://github.c
 
 ## How it works
 
-- A backtest trade and a live trade belong together if they're the same coin and direction, and opened at most one candle apart
+- A backtest trade and a live trade belong together if they're the same coin and direction, and opened near the same candle (15s early to 90s late on 1m, up to 2m early and 1h late on 4h or 1d)
 - Only the days that both have count
 - It puts 100 into every trade on both sides. Otherwise you'd compare how much you bet and not how you trade
+- If a trade has several entries or partial exits, it averages the order prices when the order history is there
 - For a pair of trades it swaps one thing after the other: first the opening price, then the closing price, then the fees. What changes each time is what that thing cost you. The formula is the one from Freqtrade itself
-- If both closed for the same reason and at most one candle apart, a different price is the order's fault. If not, they closed at another moment, and that's a different problem
+- If both closed for the same reason and near the same moment, a different price is the order's fault. If not, they closed at another moment, and that's a different problem
 
 ## What it can't do
 
 - It can't see orders that never got filled, because Freqtrade doesn't keep them. They look like a missing signal
+- When a trade had partial exits without order details (`orders` table or `orders` in the backtest), Freqtrade only keeps the last exit price in `close_rate`, so the split between closing price and rest can't be exact. When a trade mixes partial exits with more entries, the capital changes mid-trade and the remainder goes into "The rest"
+- Funding fees, leverage changes and partial-exit remainders all sit in "The rest" together
+- It only sees the days between the first and last trade; it can't know if the bot was paused on days with no trades
+- It counts 100 in each trade's own stake currency. If you changed stake sizes or switched stake currency mid-run, all trades still have equal weight
 - It only knows Freqtrade. [Tell me](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose) if you need another one
 - With under 20 trades in both, it's only a hint
 

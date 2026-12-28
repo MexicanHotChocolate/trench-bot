@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from gap import auto
-from gap.page import START, build, made_up
+from gap.page import START, build, made_up, text as gap_text
 
 HOME = Path(__file__).resolve().parents[1]
 # The first columns of the table as Freqtrade makes it (persistence/trade_model.py), with everything that isn't needed left empty
@@ -41,8 +41,10 @@ def _database(file: Path, live: list[dict[str, Any]], *before: str) -> sqlite3.C
     return db
 
 
-def _zip(file: Path, back: dict[str, Any]) -> None:
+def _zip(file: Path, back: dict[str, Any], extra: dict[str, str] | None = None) -> None:
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in (extra or {}).items():
+            z.writestr(name, body)
         z.writestr(f"{file.stem}_config.json", "{}")
         z.writestr(f"{file.stem}_MyStrategy.json", '{"strategy_name": "MyStrategy"}')
         z.writestr(f"{file.stem}.json", json.dumps(back))
@@ -175,3 +177,169 @@ def check_gap(check: Callable[[str, bool], None]) -> None:
     check("gap: the text to share says the same as the page and leads back to it", "worse prices" in lines[0] and lines[-1].endswith("/trench-bot/gap/") and f"{found['price']['after']:+.0f}" in next(x for x in lines if x.startswith("Live")))
     check("gap: if the days don't fit it says which backtest to run, and other files get a clear answer", re.search(r"freqtrade backtesting --strategy MyStrategy --timerange 20261101-202611\d\d$", old["error"]) is not None and "backtest_results" in wrong["error"] and "tradesv3.sqlite" in empty["error"])
     check("gap: trades that are still open are nobody's loss", still["both"] == len(live) - math.ceil(len(live) / 4) and not still["parts"]["missed"]["count"] and START < still["to"] / 1000)
+
+    # Real-world Freqtrade cases (1-10)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp2:
+        f2, c2 = Path(tmp2), []
+        # 1. Futures: BTC/USDT:USDT, shorts, leverage, funding fees only in rest
+        fut_b, fut_l = made_up(seed=11, trades=40, short=0.5, leverage=4.0, worse=0.0)
+        for x in fut_b["strategy"]["MyStrategy"]["trades"]:
+            x["pair"] = "BTC/USDT:USDT"
+            x["funding_fees"] = 0.0
+        for y in fut_l:
+            y["pair"] = "BTC/USDT:USDT"
+            y["trading_mode"] = "futures"
+            y["funding_fees"] = -3.0
+            y["close_profit"] -= 0.03
+            y["close_profit_abs"] -= 3.0
+        _database(f2 / "fut.sqlite", fut_l).close()
+        _zip(f2 / "fut.zip", fut_b)
+        c2.append({"db": str(f2 / "fut.sqlite"), "back": str(f2 / "fut.zip")})
+
+        # 2. DCA & partial exits (with orders table + interleaved DCA/partial + without orders)
+        dca_b, dca_l = made_up(seed=12, trades=20)
+        bt0 = dca_b["strategy"]["MyStrategy"]["trades"][0]
+        bt0.update({"open_rate": 100.0, "close_rate": 80.0, "fee_open": 0.0, "fee_close": 0.0, "profit_ratio": 0.0, "profit_abs": 0.0, "max_stake_amount": 100.0, "exit_reason": "exit_signal",
+                    "orders": [{"amount": 1.0, "safe_price": 100.0, "ft_order_side": "buy", "ft_is_entry": True, "order_filled_timestamp": bt0["open_timestamp"]},
+                               {"amount": 0.5, "safe_price": 120.0, "ft_order_side": "sell", "ft_is_entry": False, "order_filled_timestamp": bt0["open_timestamp"] + 30_000},
+                               {"amount": 0.5, "safe_price": 80.0, "ft_order_side": "sell", "ft_is_entry": False, "order_filled_timestamp": bt0["close_timestamp"]}]})
+        bt1 = dca_b["strategy"]["MyStrategy"]["trades"][1]
+        bt1.update({"open_rate": 90.0, "close_rate": 99.0, "fee_open": 0.0, "fee_close": 0.0, "profit_ratio": 0.1, "profit_abs": 20.0, "stake_amount": 200.0, "max_stake_amount": 200.0,
+                    "orders": [{"amount": 1.0, "safe_price": 100.0, "ft_order_side": "buy", "ft_is_entry": True, "order_filled_timestamp": bt1["open_timestamp"]},
+                               {"amount": 1.0, "safe_price": 80.0, "ft_order_side": "buy", "ft_is_entry": True, "order_filled_timestamp": bt1["open_timestamp"] + 30_000},
+                               {"amount": 2.0, "safe_price": 99.0, "ft_order_side": "sell", "ft_is_entry": False, "order_filled_timestamp": bt1["close_timestamp"]}]})
+        bt2 = dca_b["strategy"]["MyStrategy"]["trades"][2]
+        bt2.update({"open_rate": 90.0, "close_rate": 90.0, "fee_open": 0.0, "fee_close": 0.0, "profit_ratio": 0.12, "profit_abs": 21.6, "stake_amount": 180.0, "max_stake_amount": 180.0,
+                    "orders": [{"amount": 1.0, "safe_price": 100.0, "ft_order_side": "buy", "ft_is_entry": True, "order_filled_timestamp": bt2["open_timestamp"]},
+                               {"amount": 0.5, "safe_price": 120.0, "ft_order_side": "sell", "ft_is_entry": False, "order_filled_timestamp": bt2["open_timestamp"] + 20_000},
+                               {"amount": 1.0, "safe_price": 80.0, "ft_order_side": "buy", "ft_is_entry": True, "order_filled_timestamp": bt2["open_timestamp"] + 40_000},
+                               {"amount": 1.5, "safe_price": 90.0, "ft_order_side": "sell", "ft_is_entry": False, "order_filled_timestamp": bt2["close_timestamp"]}]})
+        dca_l[0].update({"open_rate": 100.0, "close_rate": 76.0, "fee_open": 0.0, "fee_close": 0.0, "close_profit": -0.02, "close_profit_abs": -2.0, "exit_reason": "exit_signal"})
+        dca_l[1].update({"open_rate": 90.0, "close_rate": 99.0, "fee_open": 0.0, "fee_close": 0.0, "close_profit": 0.1, "close_profit_abs": 20.0, "stake_amount": 200.0})
+        dca_l[2].update({"open_rate": 90.0, "close_rate": 90.0, "fee_open": 0.0, "fee_close": 0.0, "close_profit": 0.10, "close_profit_abs": 18.0, "stake_amount": 180.0})
+        db_dca = _database(f2 / "dca.sqlite", dca_l)
+        db_dca.execute("DROP TABLE orders")
+        db_dca.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, ft_trade_id INTEGER, ft_order_side TEXT, ft_is_open INTEGER, filled REAL, amount REAL, average REAL, price REAL, ft_fee_base REAL, status TEXT)")
+        db_dca.executemany("INSERT INTO orders (ft_trade_id, ft_order_side, ft_is_open, filled, amount, average, price, ft_fee_base, status) VALUES (?,?,?,?,?,?,?,?,?)",
+                           [(1, "buy", 0, 1.0, 1.0, 100.0, 100.0, 0.0, "closed"), (1, "sell", 0, 0.5, 0.5, 120.0, 120.0, 0.0, "closed"), (1, "sell", 0, 0.5, 0.5, 76.0, 76.0, 0.0, "closed"),
+                            (2, "buy", 0, 1.0, 1.0, 100.0, 100.0, 0.0, "closed"), (2, "buy", 0, 1.0, 1.0, 80.0, 80.0, 0.0, "closed"), (2, "sell", 0, 2.0, 2.0, 99.0, 99.0, 0.0, "closed"),
+                            (3, "buy", 0, 1.0, 1.0, 100.0, 100.0, 0.0, "closed"), (3, "sell", 0, 0.5, 0.5, 120.0, 120.0, 0.0, "closed"), (3, "buy", 0, 1.0, 1.0, 80.0, 80.0, 0.0, "closed"), (3, "sell", 0, 1.5, 1.5, 90.0, 90.0, 0.0, "closed")])
+        db_dca.commit()
+        db_dca.close()
+        _zip(f2 / "dca.zip", dca_b)
+        c2.append({"db": str(f2 / "dca.sqlite"), "back": str(f2 / "dca.zip")})
+
+        bt0_no = {**bt0, "nr_of_successful_exits": 2}
+        del bt0_no["orders"]
+        dca_no_b = {**dca_b, "strategy": {"MyStrategy": {**dca_b["strategy"]["MyStrategy"], "trades": [bt0_no, *dca_b["strategy"]["MyStrategy"]["trades"][1:]]}}}
+        _database(f2 / "dca_no.sqlite", dca_l).close()
+        _zip(f2 / "dca_no.zip", dca_no_b)
+        c2.append({"db": str(f2 / "dca_no.sqlite"), "back": str(f2 / "dca_no.zip")})
+
+        # 3 & 4. Two strategies in one DB + several strategies in one backtest zip (with a shorter dummy json in the zip)
+        s1_b, s1_l = made_up(seed=13, trades=25, worse=0.002)
+        s2_b, s2_l = made_up(seed=14, trades=15)
+        for y in s1_l:
+            y["strategy"] = "OldStrat"
+        for idx, y in enumerate(s2_l):
+            y["id"] = len(s1_l) + idx + 1
+            y["strategy"] = "NewStrat"
+            y["open_date"] = gap_text(START + 25 * 86400 + idx * 600)
+            y["close_date"] = gap_text(START + 25 * 86400 + idx * 600 + 300)
+            x = s2_b["strategy"]["MyStrategy"]["trades"][idx]
+            x["pair"], x["is_short"] = y["pair"], bool(y["is_short"])
+            x["open_rate"], x["close_rate"] = y["open_rate"], y["close_rate"]
+            x["profit_ratio"], x["profit_abs"] = y["close_profit"], y["close_profit_abs"]
+            t_s = START + 25 * 86400 + idx * 600 - 3
+            x["open_timestamp"], x["close_timestamp"] = t_s * 1000, (t_s + 300) * 1000
+            x["open_date"], x["close_date"] = gap_text(t_s)[:19] + "+00:00", gap_text(t_s + 300)[:19] + "+00:00"
+        s2_b["strategy"]["MyStrategy"]["backtest_start_ts"] = (START + 24 * 86400) * 1000
+        s2_b["strategy"]["MyStrategy"]["backtest_end_ts"] = (START + 30 * 86400) * 1000
+        _database(f2 / "two.sqlite", [*s1_l, *s2_l]).close()
+        multi_back = {"strategy": {"OldStrat": s1_b["strategy"]["MyStrategy"], "NewStrat": s2_b["strategy"]["MyStrategy"]}}
+        _zip(f2 / "multi.zip", multi_back, extra={"a.json": '{"not_a_backtest": true}'})
+        looked_two = auto.look(f2 / "two.sqlite")
+        auto_multi = json.loads(auto.read(f2 / "multi.zip"))
+        c2.append({"db": str(f2 / "two.sqlite"), "back": str(f2 / "multi.zip")})
+
+        # 5. Timeframes: 1m slow fill (68s), and 1h/4h/1d adjacent candles (1 candle apart must NOT pair)
+        b1m, l1m = made_up(seed=15, trades=5, minutes=1)
+        b1m_one = {**b1m, "strategy": {"MyStrategy": {**b1m["strategy"]["MyStrategy"], "trades": [b1m["strategy"]["MyStrategy"]["trades"][0]], "backtest_end_ts": b1m["strategy"]["MyStrategy"]["trades"][0]["close_timestamp"] + 300_000}}}
+        t1m_o, t1m_c = b1m_one["strategy"]["MyStrategy"]["trades"][0]["open_timestamp"] / 1000, b1m_one["strategy"]["MyStrategy"]["trades"][0]["close_timestamp"] / 1000
+        _database(f2 / "tf1m.sqlite", [{**l1m[0], "timeframe": 1, "open_date": gap_text(t1m_o + 68), "close_date": gap_text(t1m_c + 68)}]).close()
+        _zip(f2 / "tf1m.zip", b1m_one)
+        c2.append({"db": str(f2 / "tf1m.sqlite"), "back": str(f2 / "tf1m.zip")})
+
+        for tf_m, tag_tf in ((60, "1h"), (240, "4h"), (1440, "1d")):
+            btf, ltf = made_up(seed=16 + tf_m, trades=3, minutes=tf_m)
+            t_b, t_b2 = btf["strategy"]["MyStrategy"]["trades"][0], btf["strategy"]["MyStrategy"]["trades"][1]
+            step_s = tf_m * 60
+            bt0_tf = {**t_b, "open_timestamp": START * 1000, "close_timestamp": (START + 600) * 1000, "open_date": gap_text(START)[:19] + "+00:00", "close_date": gap_text(START + 600)[:19] + "+00:00"}
+            bt1_tf = {**t_b2, "open_timestamp": (START + step_s) * 1000, "close_timestamp": (START + step_s + 600) * 1000, "open_date": gap_text(START + step_s)[:19] + "+00:00", "close_date": gap_text(START + step_s + 600)[:19] + "+00:00"}
+            bt2_tf = {**t_b, "open_timestamp": (START + 4 * step_s) * 1000, "close_timestamp": (START + 4 * step_s + 600) * 1000, "open_date": gap_text(START + 4 * step_s)[:19] + "+00:00", "close_date": gap_text(START + 4 * step_s + 600)[:19] + "+00:00"}
+            btf_pair = {**btf, "strategy": {"MyStrategy": {**btf["strategy"]["MyStrategy"], "trades": [bt0_tf, bt1_tf, bt2_tf], "backtest_start_ts": (START - 86400) * 1000, "backtest_end_ts": (START + 5 * step_s) * 1000}}}
+            lt0_tf = {**ltf[0], "id": 1, "pair": bt0_tf["pair"], "is_short": int(bt0_tf["is_short"]), "timeframe": tf_m, "open_date": gap_text(START + 5), "close_date": gap_text(START + 605)}
+            lt1_tf = {**ltf[1], "id": 2, "pair": bt1_tf["pair"], "is_short": int(bt1_tf["is_short"]), "timeframe": tf_m, "open_date": gap_text(START + 2 * step_s - 5), "close_date": gap_text(START + 2 * step_s + 595)}
+            lt2_tf = {**ltf[0], "id": 3, "pair": bt2_tf["pair"], "is_short": int(bt2_tf["is_short"]), "timeframe": tf_m, "open_date": gap_text(START + 4 * step_s + 5), "close_date": gap_text(START + 4 * step_s + 605)}
+            _database(f2 / f"tf{tag_tf}.sqlite", [lt0_tf, lt1_tf, lt2_tf]).close()
+            _zip(f2 / f"tf{tag_tf}.zip", btf_pair)
+            c2.append({"db": str(f2 / f"tf{tag_tf}.sqlite"), "back": str(f2 / f"tf{tag_tf}.zip")})
+
+        # 6. Old DB with sell_reason/custom_sell, ticker_interval="1h", no strategy/timeframe
+        old_db = f2 / "old_ft.sqlite"
+        oc = sqlite3.connect(old_db)
+        oc.execute("CREATE TABLE trades (id INTEGER PRIMARY KEY, exchange TEXT, pair TEXT, is_open INTEGER, fee_open REAL, fee_close REAL, open_rate REAL, close_rate REAL, close_profit REAL, stake_amount REAL, amount REAL, open_date TEXT, close_date TEXT, sell_reason TEXT, ticker_interval TEXT)")
+        oc.execute("INSERT INTO trades VALUES (1,'binance','BTC/USDT',0,0.001,0.001,100,102,0.01796,100,1,'2026-11-01 01:00:05','2026-11-01 02:00:05','custom_sell','1h')")
+        oc.commit()
+        oc.close()
+        looked_old = auto.look(old_db)
+        old_b = {"strategy": {"OldBot": {"trades": [{"pair": "BTC/USDT", "stake_amount": 100.0, "open_date": "2026-11-01 01:00:00+00:00", "close_date": "2026-11-01 02:00:00+00:00", "open_timestamp": (START + 3600) * 1000, "close_timestamp": (START + 7200) * 1000, "open_rate": 100.0, "close_rate": 102.0, "fee_open": 0.001, "fee_close": 0.001, "profit_ratio": 0.01796, "profit_abs": 1.796, "exit_reason": "custom_exit", "is_short": False, "leverage": 1.0}], "backtest_start_ts": START * 1000, "backtest_end_ts": (START + 86400) * 1000, "timeframe": "1h", "max_open_trades": 3, "pairlist": ["BTC/USDT"], "stake_currency": "USDT"}}}
+        _zip(f2 / "old_ft.zip", old_b)
+        c2.append({"db": str(old_db), "back": str(f2 / "old_ft.zip")})
+
+        # 7 & 10. Bot that changed stake currency + backtest covering only half the days
+        mix_b, mix_l = made_up(seed=17, trades=40, minutes=240)
+        for k, y in enumerate(mix_l):
+            if k >= 10:
+                y["stake_currency"] = "USDC"
+                y["pair"] = y["pair"].replace("/USDT", "/USDC")
+        half_end = int((mix_b["strategy"]["MyStrategy"]["backtest_start_ts"] + mix_b["strategy"]["MyStrategy"]["backtest_end_ts"]) / 2)
+        half_b = {**mix_b, "strategy": {"MyStrategy": {**mix_b["strategy"]["MyStrategy"], "backtest_end_ts": half_end, "trades": [t for t in mix_b["strategy"]["MyStrategy"]["trades"] if t["open_timestamp"] <= half_end]}}}
+        _database(f2 / "mix.sqlite", mix_l).close()
+        _zip(f2 / "half.zip", half_b)
+        c2.append({"db": str(f2 / "mix.sqlite"), "back": str(f2 / "half.zip")})
+
+        # 8. 20,000 trades benchmark
+        b20, l20 = made_up(seed=18, trades=20000, worse=0.001)
+        _database(f2 / "big20k.sqlite", l20).close()
+        _zip(f2 / "big20k.zip", b20)
+        c2.append({"db": str(f2 / "big20k.sqlite"), "back": str(f2 / "big20k.zip"), "bench": True})
+
+        # 9. VolumePairList (extra config in advice)
+        _database(f2 / "vol.sqlite", bots["price"][1]).close()
+        c2.append({"db": str(f2 / "vol.sqlite"), "tests": [{"name": "t", "at": 1, "json": back}]})
+
+        (f2 / "c2.json").write_text(json.dumps(c2), encoding="utf-8")
+        ran2 = subprocess.run(["node", str(HOME / "tests" / "gap_in_node.js"), str(f2 / "c2.json")], capture_output=True, text=True, encoding="utf-8", check=True)
+        o_fut, o_dca, o_dca_no, o_two, o_1m, o_1h, o_4h, o_1d, o_old, o_half, o_20k, o_vol = json.loads(ran2.stdout)
+    check("gap: futures shorts with leverage put funding only in rest and keep the sum exact",
+          o_fut["biggest"] == "rest" and math.isclose(o_fut["parts"]["rest"]["money"], -120.0, abs_tol=1e-6) and all(math.isclose(o_fut["parts"][k]["money"], 0.0, abs_tol=1e-6) for k in ("missed", "extra", "entry", "exit", "moment", "fees")) and math.isclose(sum(p["money"] for p in o_fut["parts"].values()), o_fut["gap"], abs_tol=1e-6))
+    check("gap: partial exits and multiple entries average orders and say when it can't be exact",
+          math.isclose(o_dca["parts"]["exit"]["money"], -2.0, abs_tol=1e-4) and any("price split is approximate" in n for n in o_dca["notes"])
+          and any("without full order details" in n for n in o_dca_no["notes"]) and math.isclose(sum(p["money"] for p in o_dca["parts"].values()), o_dca["gap"], abs_tol=1e-6))
+    check("gap: two strategies in one database and several strategies in one zip pick the newest match",
+          looked_two is not None and looked_two.strategy == "NewStrat" and looked_two.trades == 15 and "NewStrat" in auto_multi["strategy"]
+          and o_two["name"] == "NewStrat" and o_two["both"] == 15 and any("OldStrat" in n for n in o_two["notes"]) and any("2 strategies" in n for n in o_two["notes"]))
+    check("gap: 1m pairs a 68s fill while 1h, 4h and 1d refuse to pair trades a candle apart",
+          o_1m["both"] == 1 and o_1m["parts"]["missed"]["count"] == 0 and o_1m["parts"]["extra"]["count"] == 0
+          and all(o["both"] == 2 and o["parts"]["missed"]["count"] == 1 and o["parts"]["extra"]["count"] == 1 for o in (o_1h, o_4h, o_1d)))
+    check("gap: old databases with sell_reason and without strategy or timeframe still work",
+          looked_old is not None and looked_old.minutes == 60 and looked_old.strategy == "YourStrategy"
+          and o_old["both"] == 1 and math.isclose(o_old["gap"], 0.0, abs_tol=1e-6) and "--timeframes 1h" in o_old["dataCmd"])
+    check("gap: changed stake currency and half-covered backtest say what gets compared",
+          o_half["coin"] == "" and any("stake currency" in n for n in o_half["notes"]) and any("left out" in n for n in o_half["notes"]) and re.search(r"2026-11-\d\d to 2026-11-\d\d", o_half["words"]["text"]) is not None
+          and o_half["command"]["pairs"] == sorted({y["pair"] for y in mix_l[10:]}))
+    check(f"gap: 20,000 trades run fast ({o_20k['seconds']:.2f} s) and add up",
+          o_20k["both"] == 20000 and o_20k["seconds"] < 5.0 and math.isclose(sum(p["money"] for p in o_20k["parts"].values()), o_20k["gap"], abs_tol=1e-4))
+    check("gap: VolumePairList advice includes the fixed coins config",
+          bool(o_vol["adviceVol"]) and all("--config user_data/config.json --config user_data/fixed_coins.json" in f["run"] for f in o_vol["adviceVol"] if f["run"]))
