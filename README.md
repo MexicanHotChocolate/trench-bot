@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="Trench Bot" height="64"></picture></p>
 
-<p align="center">Training AI models in every way I can think of,<br>until one of them is good enough to trade with real money.<br>On the way I also built two standalone tools for any bot: the Freqtrade gap finder and the six-gate exam.</p>
+<p align="center">Training AI models in every way I can think of,<br>until one of them is good enough to trade with real money (scroll down to see that).<br>On the way I also built two standalone tools for any bot: the Freqtrade gap finder and the six-gate exam.</p>
 
 <p align="center"><b><a href="https://discord.gg/tcXUMtk5aD">Join the Discord</a></b> or <a href="https://mexicanhotchocolate.github.io/trench-bot/">try it in the browser</a></p>
 
