@@ -107,3 +107,25 @@ def find(folder: Path | None = None) -> Bot | None:
         if seen:
             break
     return max(seen.values(), key=lambda b: b.last, default=None)
+
+
+def read(file: Path) -> str:
+    if file.suffix != ".zip":
+        return file.read_text(encoding="utf-8")
+    with zipfile.ZipFile(file) as z:
+        return z.read(min((n for n in z.namelist() if n.endswith(".json")), key=len)).decode("utf-8")
+
+
+def backtest(bot: Bot, least: float = 0.8) -> tuple[Path, str] | None:
+    """The newest backtest of the same strategy that covers these days."""
+    found = [f for f in files(bot.root, "backtest-result*") if f.suffix in (".zip", ".json") and not f.name.endswith(".meta.json")]
+    for file in sorted(found, key=lambda f: f.stat().st_mtime, reverse=True)[:60]:
+        try:
+            text = read(file)
+            s = json.loads(text)["strategy"][bot.strategy]
+            start, end = (datetime.fromtimestamp(s[k] / 1000, UTC) for k in ("backtest_start_ts", "backtest_end_ts"))
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+            continue
+        if (min(end, bot.last) - max(start, bot.first)).total_seconds() >= least * (bot.last - bot.first).total_seconds():
+            return file, text
+    return None
