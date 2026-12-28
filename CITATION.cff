@@ -3,7 +3,7 @@ message: If you use the exam, the crash radar, the data or one of the papers, pl
 title: "Trench Bot: a training ground for trading bots"
 type: software
 authors:
-  - family-names: Rosas
+  - family-names: Rosas Bjugstad
     given-names: Sonny
     alias: MexicanHotChocolate
 repository-code: https://github.com/MexicanHotChocolate/trench-bot
