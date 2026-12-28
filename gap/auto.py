@@ -165,3 +165,42 @@ def run_it(bot: Bot, ask: Callable[[str], str]) -> bool:
     (bot.root / "user_data").mkdir(exist_ok=True)
     (bot.root / "user_data" / CONFIG).write_text(coins + "\n", encoding="utf-8")
     return all(subprocess.run(s, cwd=bot.root, check=False).returncode == 0 for s in steps)
+
+
+def report(bot: Bot, test: tuple[Path, str] | None) -> Path:
+    """The same page as on the website, with your files already in it. It stays in data/, which never gets uploaded."""
+    mine = json.dumps({"db": base64.b64encode(bot.data).decode(), "dbname": bot.file.name, "json": test[1] if test else None, "jsonname": f"{test[0].stem}.json" if test else None}).replace("</", "<\\/")
+    page = PAGE.read_text(encoding="utf-8")
+    assert page.count("/*MINE*/") == 1
+    REPORT.parent.mkdir(exist_ok=True)
+    REPORT.write_text(page.replace("/*MINE*/", mine), encoding="utf-8")
+    return REPORT
+
+
+def main(rest: list[str], ask: Callable[[str], str] = input) -> int:
+    folder = Path(rest[0].strip().strip('"')).expanduser() if rest else None
+    if folder is not None and not folder.exists():
+        print(f"There's no {folder}.")
+        return 1
+    print("Looking for Freqtrade ...", flush=True)
+    bot = find(folder)
+    if bot is None:
+        print("I can't find a database of Freqtrade with trades in it. Tell me where it is:  python start.py gap FOLDER\nI'm opening the page, so you can drop your files in there.")
+        webbrowser.open(PAGE.as_uri())
+        return 0
+    print(f"Found {bot.file}\n  {bot.trades} trades of {bot.strategy}, from {bot.first:%B %d} to {bot.last:%B %d}")
+    test = backtest(bot)
+    if test is None:
+        print("There's no backtest of these days yet. This is how to make one:")
+        test = backtest(bot) if run_it(bot, ask) else None
+    if test is not None:
+        print(f"The backtest: {test[0].name}")
+    page = report(bot, test)
+    print(f"Opening {page}")
+    webbrowser.open(page.as_uri())
+    return 0
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONUTF8", "1")
+    sys.exit(main(sys.argv[1:]))
