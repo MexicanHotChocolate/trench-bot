@@ -8,11 +8,11 @@
 
 ## The backtest wins. Your bot loses. Why?
 
-**[Drop in two files from Freqtrade and find out](https://mexicanhotchocolate.github.io/trench-bot/gap/).** It pairs every backtest trade with the live one, shows you where the money went, and says what to do about it, with the Freqtrade command to copy. No install, and the files never leave your browser.
+**[Drop in your Freqtrade folder and find out](https://mexicanhotchocolate.github.io/trench-bot/gap/).** It pairs every backtest trade with the live one, shows you where the money went, and says what to do about it, with the Freqtrade command to copy. No install, and the files never leave your browser.
 
 [![An example with made-up trades: the backtest makes +117, the live bot +1, and most of the difference comes from trades that closed at another moment](images/gap.png)](https://mexicanhotchocolate.github.io/trench-bot/gap/)
 
-Drop in your whole Freqtrade folder and it finds the files, or choose them yourself: the database (`tradesv3.sqlite`) and the backtest of the same days. You don't have one? It gives you the command. After that your live trades go right through [the exam](#2-the-exam), so you also see if the bot is any good.
+It finds the files in the folder by itself, or you choose them: the database (`tradesv3.sqlite`) and the backtest of the same days. You don't have one? It gives you the command. After that your live trades go right through [the exam](#2-the-exam), so you also see if the bot is any good.
 
 With Trench Bot on the same computer it's one line, and it even runs the missing backtest for you:
 
