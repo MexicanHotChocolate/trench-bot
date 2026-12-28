@@ -20,7 +20,7 @@ At the end of it is the final bot. **It doesn't exist yet.** I'm training mine i
 |---|---|---|
 | **want to train your own AI** | `python start.py train` (it takes less than a minute) | Python |
 | **have a bot or a backtest**, for any market | `python start.py exam my_trades.csv` | Python |
-| **trade by hand** | the same with the trades you've exported, or open [this page](https://mexicanhotchocolate.github.io/trench-bot/luck/) and drop them in | Python, or only a browser |
+| **trade by hand** | the same with the trades you've exported, or take the whole exam [in your browser](https://mexicanhotchocolate.github.io/trench-bot/luck/) | Python, or only a browser |
 | **have an idea for a rule** | type it into [the playground](https://mexicanhotchocolate.github.io/trench-bot/playground/) and press Run | a browser |
 | **just want to look around** | `python start.py look`, or [guess if a crowd is real](https://mexicanhotchocolate.github.io/trench-bot/radar/), against my AI | Python, or only a browser |
 
@@ -152,7 +152,7 @@ An AI assistant wrote most of the code. What to build, what to test and what not
 
 ## Help me break it
 
-Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 585 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 586 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
 This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 
