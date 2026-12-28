@@ -16,7 +16,7 @@ At the end of it is the final bot. **It doesn't exist yet.** I'm training mine i
 
 ## Build it with me
 
-I'm opening up Trench Bot, and I'm looking for people to build it with me. I'm 16 and an AI assistant wrote most of the code, so I need people who find what we both missed. Python, JavaScript, trading, design or just breaking things, all of it helps.
+I'm opening up Trench Bot, and I'm looking for people to build it with me. I'm 16 and AI has helped me a lot with this project, so I need people who find what we both missed. Python, JavaScript, trading, design or just breaking things, all of it helps.
 
 It's unpaid. But if your work gets merged, your name is on the project for good, and you can put what you built on your resume or portfolio, with the commits to prove it.
 
@@ -158,7 +158,7 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 - [How my AI works, and how its good result fell apart](docs/pilot.md)
 - [What I predicted, and what came out](paper/results.md), also when I was wrong
 
-An AI assistant wrote most of the code. What to build, what to test and what not to believe was my part.
+AI has helped me a lot with this project. What to build, what to test and what not to believe was my part.
 
 ## Help me break it
 
