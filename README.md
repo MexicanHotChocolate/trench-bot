@@ -60,7 +60,7 @@ I'm looking for two kinds of people: those who can train a better model, and tho
 
 For the first ones, [bring a way of training that nobody here has tried](https://github.com/MexicanHotChocolate/trench-bot/issues/19). The recorded coins, the fees and the late orders are all there, you only bring the idea.
 
-For the second ones, the six gates are supposed to stop every bot that only got lucky, and that can be broken: [a bot with no edge at all gets 6 of 6](https://github.com/MexicanHotChocolate/trench-bot/issues/11) if it opens ten coins at once, because the exam counts one lucky moment ten times. Which other assumption breaks? Send it the strangest trade history you can come up with, or attack the statistics behind [gate 5](luck/README.md).
+For the second ones, the six gates are supposed to stop every bot that only got lucky, and there may still be holes in them: someone broke them before by opening ten coins at once with only one time per trade ([now fixed](https://github.com/MexicanHotChocolate/trench-bot/issues/11)). Which assumption breaks next? Send it the strangest trade history you can come up with, or attack the statistics behind [gate 5](luck/README.md).
 
 There's also a lot to harden in the code: the exam runs in Python and in JavaScript and both have to agree on every gate, the file reader has to cope with every export people throw at it, and the live trading has to survive a server that loses trades.
 

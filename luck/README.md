@@ -14,7 +14,7 @@ It says how good the record is, how much of it is a few lucky trades, what would
 
 ## Which files
 
-A CSV or JSON file with one row per trade. It needs the result in % (`roi_pct`, `profit_pct`, `return_pct` and so on), or the profit and what went in (`pnl` and `stake`). With the times and the coins the answer gets better, because then it knows which trades were open together. It's also written for the exports of Freqtrade, TradingView, backtesting.py and vectorbt, but I only tested that with small files I made up in their format. The end of the output says how it read yours, so please check that.
+A CSV or JSON file with one row per trade. It needs the result in % (`roi_pct`, `profit_pct`, `return_pct` and so on), or the profit and what went in (`pnl` and `stake`). With the opening and closing times and the coins the answer gets better, because then it knows which trades were open together. It's also written for the exports of Freqtrade, TradingView, backtesting.py and vectorbt, but I only tested that with small files I made up in their format. The end of the output says how it read yours, so please check that.
 
 ## How the proof works
 
@@ -43,6 +43,7 @@ The gambler has to bet small, because I assume that a trade can lose everything.
 - It believes your numbers. If the backtest forgot the fees or bought at a price nobody would have gotten, the profit isn't real, and this can't know
 - It judges these trades. The market can change tomorrow
 - "This could be luck" doesn't mean that there's no edge. Small ones need a lot of trades
+- If a file only has one time per trade, I don't know which trades were open together, so trades within an hour of the one before count as one decision with their average result (both for the gamblers and gate 1). Give me both opening and closing times so I can be exact. This still can't catch someone who spreads trades that belong together over more than an hour
 
 My own bots don't pass. Their 1,847 paper trades lost 3.7% on average, and the best bot had 1.15 where I want 2,700 (there are 27 of them).
 
