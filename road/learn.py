@@ -1,8 +1,11 @@
-"""Train your own AI on real launches.  python start.py train [MY_AI.py]
+"""Train your own AI on real launches.  python start.py train [MY_AI.py] [--more]
 
 You decide what it looks at, in one small function (road/bots/first_ai.py is an example). The rest happens by itself: it plays through the older launches,
 works out what buying at every single moment would have made, with all fees and late orders, and learns 150 small decision trees from that. How picky it has
 to be gets decided on launches it didn't learn from. The newer launches stay locked away for the exam.
+
+With --more it also learns from a whole day in October, 10,537 launches with other people and other recipes (road/more.py). That's one download, and it takes a
+few minutes instead of a few seconds.
 
 It's a small version of how my own AI learns (pilot/train.py), and it takes less than a minute.
 """
@@ -15,7 +18,8 @@ import shutil
 import sys
 import time
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from itertools import chain
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -109,20 +113,23 @@ def _twice(said: np.ndarray) -> np.ndarray:
     return np.minimum(said, np.r_[-np.inf, said[:-1]])
 
 
-def train(path: Path, say: Callable[[str], None] = print) -> dict[str, Any]:
+def train(path: Path, say: Callable[[str], None] = print, extra: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+    """``extra``: more launches than the older ones that are in here (road/more.py)."""
     from pilot.train import _learn, growth
 
     began, own = time.time(), module(path)
     look, hold = getattr(own, "look", None), float(getattr(own, "HOLD", HOLD_S))
     if not callable(look):
         raise RuleError(f"{path.name} needs a function called look(coin) that returns a list of numbers. {EXAMPLE.relative_to(ROOT)} is an example.")
-    older = [c for c in engine.recordings() if c["start"] < NEWER]
     coins = []
-    for record in older:
+    for record in chain(extra, (c for c in engine.recordings() if c["start"] < NEWER)):
         at, x = moments(look, record, path.name)
         if len(at):
             y = np.array([outcome(record, int(k), hold).result for k in at])
-            coins.append({"at": at, "x": x, "y": y, "target": growth(y)})
+            coins.append({"at": at, "x": x.astype(np.float32), "y": y, "target": growth(y), "start": record["start"]})
+            if len(coins) % 2000 == 0:
+                say(f"  {len(coins):,} launches played ...")
+    coins.sort(key=lambda c: c["start"])
     columns = tuple(range(coins[0]["x"].shape[1]))
     say(f"{path.name} looks at {len(columns)} numbers. It learns from {sum(len(c['at']) for c in coins):,} moments in {len(coins):,} older launches, and always sells after {hold:.0f} s ...")
     block = np.arange(len(coins)) * BLOCKS // len(coins)
@@ -193,6 +200,7 @@ def player(path: Path) -> Callable[[dict[str, Any], int], Trade | None]:
 
 def main(arguments: list[str] | None = None) -> int:
     given = sys.argv[1:] if arguments is None else arguments
+    more, given = "--more" in given, [a for a in given if a != "--more"]
     if any(a.startswith("-") for a in given) or len(given) > 1:
         print(__doc__)
         return 2
@@ -202,9 +210,20 @@ def main(arguments: list[str] | None = None) -> int:
         shutil.copyfile(EXAMPLE, path)
         print(f"I made you a first AI: {path.relative_to(ROOT)}. Open it, change what it looks at, and train it again.\n")
     try:
-        r = train(path)
+        extra: Iterable[dict[str, Any]] = ()
+        if more:
+            from road import more as october
+
+            if not october.there() and not input(f"That needs one download of {october.SIZE_MB} MB. OK? [y/n] ").strip().lower().startswith("y"):
+                return 0
+            october.fetch()
+            extra = october.launches()
+        r = train(path, extra=extra)
     except RuleError as exc:
         print(exc)
+        return 1
+    except (OSError, EOFError) as exc:
+        print(f"I couldn't get the extra day: {exc or 'nobody answered'}")
         return 1
     print(f"Done after {r['took']:.0f} s. On older launches it hadn't learned from it bought {r['bought']} times and made {r['average']:+.1f}% per trade, with all fees."
           + ("\nThat's no profit, so expect it to fail. Most first tries do, mine too." if r["average"] <= 0 else "\nDon't celebrate yet, I picked the best of a few settings for that number.")
