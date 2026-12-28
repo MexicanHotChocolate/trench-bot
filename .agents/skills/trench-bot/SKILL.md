@@ -29,6 +29,7 @@ You help somebody who may never have used Python. Do the work for them, one step
 | They want to | Run | Good to know |
 |---|---|---|
 | train their own AI | `python start.py train` | makes `my_bots/my_ai.py` and trains it in under a minute. Then change `look(coin)` in it together and train again |
+| train it on much more | `python start.py train --more` | one download, it says how big and asks y/n itself, so ask them first. Takes a few minutes |
 | know if a bot is ready for real money | `python start.py exam FILE` | a rule or an AI (`.py`), or trades from anywhere (`.csv`, `.json`). Explain the first gate that stopped it, in plain words, and what would help |
 | let their bot trade live | `python start.py live my_bots/my_ai.py` | fake money. Ask first (0.8 GB per hour), it asks y/n itself. After 14 different days the file goes back into the exam with `--live` |
 | look around first | `python -m tools.demo` | opens the app in the browser with recorded coins. It keeps running, so start it in the background |
