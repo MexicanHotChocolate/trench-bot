@@ -2551,6 +2551,7 @@ def main() -> int:
     from tests.big import check_big
     from tests.earn import check_earn
     from tests.feeds import check_feeds
+    from tests.gap import check_gap
     from tests.graduates import check_graduates
     from tests.history import check_history
     from tests.live import check_live
@@ -2582,6 +2583,7 @@ def main() -> int:
     check_words(check)
     check_playground(check)
     check_luck(check)
+    check_gap(check)
     check_pilot(check)
     check_earn(check)
     check_best_case(check)

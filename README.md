@@ -6,9 +6,22 @@
 
 <p align="center"><a href="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml"><img src="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT"></a> <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+"></p>
 
+## The backtest wins. Your bot loses. Why?
+
+**[Drop in two files from Freqtrade and find out](https://mexicanhotchocolate.github.io/trench-bot/gap/).** It pairs every backtest trade with the live one, shows you where the money went, and says what to do about it, with the Freqtrade command to copy. No install, and the files never leave your browser.
+
+[![An example with made-up trades: the backtest makes +117, the live bot +1, and most of the difference comes from trades that closed at another moment](images/gap.png)](https://mexicanhotchocolate.github.io/trench-bot/gap/)
+
+1. Drop in your bot's database: `tradesv3.sqlite`, or `tradesv3.dryrun.sqlite` if it runs with fake money
+2. Drop in the backtest of the same days. You don't have one? It gives you the command
+
+[How it works, and what it can't tell you](gap/README.md). People have asked this in Freqtrade's issues since 2018, and the usual answer is to go through your trades by hand.
+
 <p align="center"><a href="https://discord.gg/tcXUMtk5aD"><img src="images/discord.svg" alt="Join the Trench Bot Discord" width="100%"></a></p>
 
 <p align="center"><b>Want to be a contributor? <a href="https://discord.gg/tcXUMtk5aD">Join the Discord</a> and press "Apply as Builder".</b><br>It's also where you get the updates, and where you can show your bot.</p>
+
+## What this is all about
 
 ![The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, nobody is at the end yet](images/road.svg)
 
@@ -57,6 +70,7 @@ The [open issues](https://github.com/MexicanHotChocolate/trench-bot/issues) say 
 | **want to train your own AI** | `python start.py train` (it takes less than a minute) | Python |
 | **have a bot or a backtest**, for any market | `python start.py exam my_trades.csv` | Python |
 | **trade by hand** | the same with the trades you've exported, or take the whole exam [in your browser](https://mexicanhotchocolate.github.io/trench-bot/luck/) | Python, or only a browser |
+| **have a Freqtrade bot** that does worse than its backtest | drop two files into [this page](https://mexicanhotchocolate.github.io/trench-bot/gap/) | a browser |
 | **have an idea for a rule** | type it into [the playground](https://mexicanhotchocolate.github.io/trench-bot/playground/) and press Run | a browser |
 | **just want to look around** | `python start.py look`, or [guess if a crowd is real](https://mexicanhotchocolate.github.io/trench-bot/radar/), against my AI | Python, or only a browser |
 
