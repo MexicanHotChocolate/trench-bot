@@ -243,4 +243,31 @@ function words(j) {
   return ["This could be luck", why + more];
 }
 
-if (typeof module !== "undefined") module.exports = { BETS, PROOF, CantRead, read, gamblers, noise, futures, judge, words, toNumber, toMoment };
+// The exam: six gates between a bot and real money, for a list of trades. road/exam.py does exactly the same, a test compares them
+const ENOUGH = 50, LUCKY = 3, WORSE = 2, DAYS = 14;
+const NEXT = [
+  "Let it trade more often, or for longer. With so few trades even a coin flip looks like a genius.",
+  "It doesn't make money, or it stopped making any. Find out what has changed before you put more into it.",
+  "A few lucky trades carry everything. That can happen again, or never. Find out what those trades have in common before you trust it.",
+  "It only works if every order is fast and every price is perfect. Real ones aren't. It needs a bigger edge, or it has to hold longer.",
+  "It looks good, and it can still be luck. More trades decide that, not more tuning.",
+  `Now it has to do the same live, on paper or with fake money, on ${DAYS} different days.`];
+const signed = (v) => `${v < 0 ? "-" : "+"}${Math.abs(v).toFixed(1)}%`;
+
+function exam(t, tried = 1, live = false, most = 100) {
+  const r = t.result, n = r.length, average = mean(r), later = mean(r.slice(Math.floor(n / 2))), goal = PROOF * Math.max(1, Math.floor(tried));
+  const rest = n > LUCKY ? mean([...r].sort((a, b) => a - b).slice(0, -LUCKY)) : 0, worse = mean(r.map((x) => x - WORSE)), money = gamblers(r.map((x) => (x * 100) / most), t.opened, t.closed);
+  const days = !live ? null : t.timed ? new Set(t.opened.map((s) => Math.floor(s / 86400))).size : 0, count = (v) => v.toLocaleString("en-US");
+  const gates = [
+    ["Enough trades", n >= ENOUGH, `${count(n)} (it takes ${ENOUGH})`],
+    ["Still wins in the later half", average > 0 && later > 0, `${signed(average)} per trade, ${signed(later)} in the later half`],
+    [`Still wins without its best ${LUCKY}`, rest > 0, n > LUCKY ? signed(rest) : "not enough trades"],
+    ["Survives a bad day", worse > 0, `${signed(worse)} with late orders and worse prices`],
+    ["Can't be luck", money >= goal && average > 0, `a gambler made ${money.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} out of 1 (it takes ${count(goal)})`],
+    ["Did it live", days === null ? null : days >= DAYS && n >= ENOUGH, days === null ? "a backtest can't show that" : `on ${days} different day${days === 1 ? "" : "s"} (it takes ${DAYS})`],
+  ].map(([name, passed, seen]) => ({ name, passed, seen }));
+  const passed = gates.filter((g) => g.passed === true).length;
+  return { gates, passed, ready: passed === gates.length, next: passed === gates.length ? null : NEXT[gates.findIndex((g) => !g.passed)] };
+}
+
+if (typeof module !== "undefined") module.exports = { exam, BETS, PROOF, CantRead, read, gamblers, noise, futures, judge, words, toNumber, toMoment };
