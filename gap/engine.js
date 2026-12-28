@@ -205,4 +205,7 @@ function words(r) {
   return { top, text, guess };
 }
 
-if (typeof module !== "undefined") module.exports = { pick, CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
+// The live trades in the form that the exam reads
+const forExam = live => JSON.stringify({ strategy: { live: { trades: live.filter(t => t.close != null && t.result != null).map(t => ({ pair: t.pair, profit_ratio: t.result, stake_amount: 100, profit_abs: 100 * t.result, open_date: new Date(t.open).toISOString(), close_date: new Date(t.close).toISOString() })) } } });
+
+if (typeof module !== "undefined") module.exports = { pick, forExam, CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
