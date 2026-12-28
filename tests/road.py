@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +19,7 @@ from luck.engine import Trades, read
 from playground import engine
 from road import exam, learn
 from road import page as page_of
-from tools import honest, make_icon
+from tools import honest, make_icon, make_invite
 
 Check = Callable[[str, bool], None]
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,5 +135,7 @@ def check_road(check: Check) -> None:
     everywhere = [(ROOT / folder / "index.html").read_text(encoding="utf-8") for folder in ("luck", "playground", "radar")]
     check("front page: every page has the same logo and leads back to it", all(make_icon.PATH in p and '<a class="mark" href="https://mexicanhotchocolate.github.io/trench-bot/">' in p or '<nav><a href="https://mexicanhotchocolate.github.io/trench-bot/">' in p for p in everywhere) and make_icon.PATH in front
           and make_icon.PATH in (ROOT / "ui" / "desktop" / "index.html").read_text(encoding="utf-8") and (ROOT / "images" / "road.svg").read_text(encoding="utf-8") == make_icon.road())
+    check("front page: the invitation to the Discord is the same one everywhere, and people who don't want animations get none", (ROOT / "images" / "discord.svg").read_text(encoding="utf-8") == make_invite.banner() and make_invite.DISCORD in front
+          and all(set(re.findall(r"https://discord\.gg/\w+", text)) == {make_invite.LINK} for text in (front, page, (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8"))) and all("prefers-reduced-motion:reduce" in text for text in (front, make_invite.banner())))
     check("exam: copying an example doesn't change its result", copied.gates == first.gates and first.average > 10 and first.gates[2].passed is False)
     check("exam: nobody has passed so far, and the README says so", not any(c.ready for c in board) and "Nobody has passed it yet" in page)

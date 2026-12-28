@@ -20,7 +20,13 @@ h1{font-size:clamp(34px,5.2vw,68px);letter-spacing:-.02em;max-width:17ch}h2{font
 .field{background:var(--field);color:var(--on);padding:18px var(--edge) clamp(28px,4vw,52px)}.wrap{max-width:1240px;margin-inline:auto}
 nav{display:flex;gap:22px;justify-content:flex-end;align-items:center;font-size:15px;margin-bottom:clamp(22px,5vw,64px)}nav a:first-child{margin-right:auto;font:700 18px/1.4 var(--type);text-decoration:none;display:flex;gap:9px;align-items:center}nav svg{width:24px;height:24px}
 .intro{font-size:clamp(17px,1.5vw,20px);margin:20px 0 26px}
-.row{display:flex;flex-wrap:wrap;gap:12px}.go{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border:2px solid var(--on);font-weight:600;text-decoration:none}.go.first{background:var(--on);color:var(--field)}:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);grid-template-areas:"say come" "more come";column-gap:clamp(28px,4vw,64px);grid-template-rows:auto 1fr}.top h1{grid-area:say;font-size:clamp(34px,4.5vw,60px)}.more{grid-area:more}
+.come{grid-area:come;align-self:start;display:flex;flex-direction:column;align-items:center;text-align:center;background:var(--on);color:var(--field);padding:clamp(18px,2.2vw,30px);text-decoration:none;transition:transform .25s cubic-bezier(.2,0,0,1)}.come svg{width:min(210px,52vw);height:auto;overflow:visible}
+.come h2{font-size:clamp(30px,3.4vw,46px);letter-spacing:-.02em;margin:clamp(14px,1.8vw,24px) 0 8px}.come p{margin:0;font-size:17px}
+@media(hover:hover){.come:hover{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.come,.come:hover{transition:none;transform:none}}
+<!--MOVES-->
+.row{display:flex;flex-wrap:wrap;gap:12px}.go{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border:2px solid var(--on);font-weight:600;text-decoration:none}:focus-visible{outline:3px solid currentColor;outline-offset:3px}
 .road{background:#b8f5d0;padding:0 var(--edge)}.road img{display:block;width:100%;max-width:1240px;margin-inline:auto;height:auto}
 .band{padding:clamp(34px,5vw,72px) var(--edge)}.band+.band{border-top:1px solid var(--line)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,64px);align-items:start}
@@ -30,16 +36,21 @@ ol.gates{list-style:none;margin:0;padding:0}.gates li{display:grid;grid-template
 pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace}code{font:14px ui-monospace,Consolas,monospace}
 .wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:9px 0 9px 14px;border-top:1px solid var(--line);white-space:nowrap}thead th{border:0;font-weight:400;font-size:14px}th:first-child,td:first-child{text-align:left;padding-left:0;font-weight:600}
 .small{font-size:14px}
-@media(max-width:820px){.two,.three{grid-template-columns:minmax(0,1fr)}nav{gap:14px;font-size:14px}.road{overflow-x:auto}.road img{width:820px;max-width:none}}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr);grid-template-areas:"say" "come" "more"}.come{margin-top:22px}.two,.three{grid-template-columns:minmax(0,1fr)}nav{gap:14px;font-size:14px}.road{overflow-x:auto}.road img{width:820px;max-width:none}}
 @media(max-width:560px){nav .less{display:none}}
 </style>
 </head>
 <body>
 <div class="field"><div class="wrap">
-  <nav><a href="./"><!--MARK-->Trench Bot</a><a href="playground/index.html" class="less">Playground</a><a href="luck/index.html" class="less">Take the exam</a><a href="radar/index.html" class="less">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot">GitHub</a></nav>
-  <h1>Can an AI learn to trade with real money?</h1>
-  <p class="intro">I'm training models in every way I can think of: decision trees, small transformers built from scratch, big pretrained ones. The best looking one made +23.6% per trade, and on a day it had never seen it lost 8.8%. So six gates decide who may trade, and you can train yours in here too.</p>
-  <div class="row"><a class="go first" href="luck/index.html">Test my trades</a><a class="go" href="playground/index.html">Try a rule</a><a class="go" href="#train">Train an AI</a></div>
+  <nav><a href="./"><!--MARK-->Trench Bot</a><a href="playground/index.html" class="less">Playground</a><a href="luck/index.html" class="less">Take the exam</a><a href="radar/index.html" class="less">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot">GitHub</a><a href="https://discord.gg/tcXUMtk5aD">Discord</a></nav>
+  <div class="top"><h1>Can an AI learn to trade with real money?</h1>
+  <a class="come" href="https://discord.gg/tcXUMtk5aD">
+    <svg viewBox="0 0 200 200" aria-hidden="true"><!--LOGO--></svg>
+    <h2>Join the Discord</h2>
+    <p>Get the updates, show your bot, or apply to build this with me.</p>
+  </a>
+  <div class="more"><p class="intro">I'm training models in every way I can think of: decision trees, small transformers built from scratch, big pretrained ones. The best looking one made +23.6% per trade, and on a day it had never seen it lost 8.8%. So six gates decide who may trade, and you can train yours in here too.</p>
+  <div class="row"><a class="go" href="luck/index.html">Test my trades</a><a class="go" href="playground/index.html">Try a rule</a><a class="go" href="#train">Train an AI</a></div></div></div>
 </div></div>
 <div class="road"><img src="images/road.svg" width="1200" height="400" alt="The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, and nobody is at the end yet"></div>
 <div class="band"><div class="wrap two">
@@ -80,7 +91,7 @@ python start.py live my_bots/my_ai.py</pre>
 <div class="band"><div class="wrap two">
   <div>
     <h2>Nobody has passed it yet</h2>
-    <p>Yours can be the next one in this table, also if it fails. <a href="https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose">Show me how it went</a>, or <a href="https://discord.gg/tcXUMtk5aD">come to the Discord</a>.</p>
+    <p>Yours can be the next one in this table, also if it fails. <a href="https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose">Show me how it went</a>, or <a href="https://discord.gg/tcXUMtk5aD">join the Discord</a> and press "Apply as Builder".</p>
     <p>On the way I found out a few things about the coins as well: how one person <a href="radar/index.html">plays a whole crowd</a>, <a href="https://github.com/MexicanHotChocolate/trench-bot/blob/main/docs/findings.md">when they sell</a>, and <a href="https://github.com/MexicanHotChocolate/trench-bot/blob/main/docs/what-failed.md">everything that didn't work</a>.</p>
     <p class="small">By Sonny Rosas Bjugstad. AI has helped me a lot with this project. This is not financial advice, and most people lose money on these coins.</p>
   </div>

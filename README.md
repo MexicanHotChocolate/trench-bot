@@ -2,9 +2,13 @@
 
 <p align="center">Training AI models in every way I can think of,<br>until one of them is good enough to trade with real money.</p>
 
-<p align="center"><b><a href="https://mexicanhotchocolate.github.io/trench-bot/">Try it in the browser</a></b> or <a href="https://discord.gg/tcXUMtk5aD">come to the Discord</a></p>
+<p align="center"><b><a href="https://discord.gg/tcXUMtk5aD">Join the Discord</a></b> or <a href="https://mexicanhotchocolate.github.io/trench-bot/">try it in the browser</a></p>
 
 <p align="center"><a href="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml"><img src="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT"></a> <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+"></p>
+
+<p align="center"><a href="https://discord.gg/tcXUMtk5aD"><img src="images/discord.svg" alt="Join the Trench Bot Discord" width="100%"></a></p>
+
+<p align="center"><b>Want to be a contributor? <a href="https://discord.gg/tcXUMtk5aD">Join the Discord</a> and press "Apply as Builder".</b><br>It's also where you get the updates, and where you can show your bot.</p>
 
 ![The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, nobody is at the end yet](images/road.svg)
 
@@ -42,7 +46,7 @@ There's also a lot to harden in the code: the exam runs in Python and in JavaScr
 
 The [open issues](https://github.com/MexicanHotChocolate/trench-bot/issues) say which files each one is about and when it's done. New here? Start with a [good first issue](https://github.com/MexicanHotChocolate/trench-bot/issues?q=is%3Aopen+label%3A%22good+first+issue%22). For the hard ones look at [help wanted](https://github.com/MexicanHotChocolate/trench-bot/issues?q=is%3Aopen+label%3A%22help+wanted%22).
 
-Got a question, a wild idea or a bot to show? [Come to the Discord](https://discord.gg/tcXUMtk5aD).
+**Apply to be a contributor:** [join the Discord](https://discord.gg/tcXUMtk5aD), open #join-the-crew and press "Apply as Builder". It asks four questions. You don't have to apply to send a pull request, but in there you get the updates, somebody to ask, and a room only for builders.
 
 (There's no Trench Bot coin and there never will be. Nobody from here will ask for your wallet.)
 
