@@ -189,6 +189,7 @@ What's next: more days (I've [written](paper/predictions_december_26.md) [down](
 | [`playground/`](playground/README.md) | 1,483 real launches to train and test on |
 | [`radar/`](radar/README.md) | the crash radar, the best thing your AI can look at. Also on its own: `pip install git+https://github.com/MexicanHotChocolate/trench-bot` |
 | [`luck/`](luck/README.md) | gate 5: gamblers who bet on your trades. Without a real edge they get rich at most once in 100 times |
+| [`gap/`](gap/README.md) | why a Freqtrade bot makes less live than in its backtest, and what to do about it |
 | [`pilot/`](docs/pilot.md) | my own AI, the one that's supposed to become the final bot |
 | `strategies/`, `trainer/`, `execution/`, `ui/` | my 20 bots, how they learn from each other, the fake trades and the app ([as a pipeline](docs/pipeline.md)) |
 | [`paper/`](paper/README.md) | two papers, and predictions I made before I had the data |
