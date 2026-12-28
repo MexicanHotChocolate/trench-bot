@@ -27,11 +27,12 @@ def board(cards: list[Card]) -> str:
 
 def build(cards: list[Card]) -> str:
     from tools.make_icon import mark
+    from tools.make_invite import DISCORD, MOVES, scene
 
     page, first = (HERE / "page.html").read_text(encoding="utf-8"), next(c for c in cards if c.who == next(BOTS.glob("first*.py")).stem)
     icon = re.search(r'<link rel="icon" href="[^"]*">', (HERE.parent / "luck" / "page.html").read_text(encoding="utf-8"))
     assert icon is not None
-    for place, text in (("<!--ICON-->", icon[0]), ("<!--MARK-->", f'<svg viewBox="0 0 20 20" aria-hidden="true">{mark("currentColor", "var(--red)")}</svg>'), ("<!--CARD-->", card(first)), ("<!--BOARD-->", board(cards))):
+    for place, text in (("<!--ICON-->", icon[0]), ("<!--MARK-->", f'<svg viewBox="0 0 20 20" aria-hidden="true">{mark("currentColor", "var(--red)")}</svg>'), ("<!--CARD-->", card(first)), ("<!--MOVES-->", MOVES), ("<!--DIG-->", scene("currentColor", "var(--red)")), ("<!--DISCORD-->", f'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="{DISCORD}" fill="currentColor"/></svg>'), ("<!--BOARD-->", board(cards))):
         assert page.count(place) == 1, place
         page = page.replace(place, text)
     return page
