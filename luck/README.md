@@ -2,7 +2,7 @@
 
 You have a list of trades from a bot or a backtest, and it made money. Is that real? Most of the time nobody checks, because one huge win or 30 tries are enough to make anything look good.
 
-Download [`index.html`](index.html), open it and drop your file in. It stays in your browser. Or with Python (it only needs NumPy):
+Drop your file into [the page](https://mexicanhotchocolate.github.io/trench-bot/luck/) (it's `index.html` in this folder, so it works without internet too). It stays in your browser. That page also shows the other five gates of the [exam](../README.md#2-the-exam). Or with Python (it only needs NumPy):
 
 ```
 python -m luck trades.csv
