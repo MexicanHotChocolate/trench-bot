@@ -212,7 +212,7 @@ AI has helped me a lot with this project. What to build, what to test and what n
 
 ## Help me break it
 
-Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 586 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 604 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
 This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 
