@@ -121,7 +121,7 @@ def train(path: Path, say: Callable[[str], None] = print, extra: Iterable[dict[s
     look, hold = getattr(own, "look", None), float(getattr(own, "HOLD", HOLD_S))
     if not callable(look):
         raise RuleError(f"{path.name} needs a function called look(coin) that returns a list of numbers. {EXAMPLE.relative_to(ROOT)} is an example.")
-    coins = []
+    coins, inside = [], len(engine.recordings())
     for record in chain(extra, (c for c in engine.recordings() if c["start"] < NEWER)):
         at, x = moments(look, record, path.name)
         if len(at):
@@ -147,7 +147,7 @@ def train(path: Path, say: Callable[[str], None] = print, extra: Iterable[dict[s
     _, level, bought, average = max(choices)
     trees = _learn(coins, columns, SEEDS, SETTINGS)
     with trained(path).open("wb") as f:
-        np.savez_compressed(f, level=level, hold=hold, mark=_mark(path), start=trees.start, **trees.t)
+        np.savez_compressed(f, level=level, hold=hold, mark=_mark(path), more=len(coins) > inside, start=trees.start, **trees.t)
     return {"moments": sum(len(c["at"]) for c in coins), "coins": len(coins), "numbers": len(columns), "bought": bought, "average": average, "took": time.time() - began}
 
 
@@ -163,6 +163,12 @@ def _brain(path: Path) -> tuple[Callable[[Coin], Any], Any, float, float]:
     if mark != _mark(path):
         raise RuleError(f"{path.name} has changed since it was trained. Train it again:  python start.py train {path}")
     return look, trees, level, hold
+
+
+def learned_more(path: Path) -> bool:
+    """Has it learned the extra day? Then that day can't be its exam."""
+    with np.load(trained(path)) as z:
+        return "more" in z.files and bool(z["more"])
 
 
 def as_rule(path: Path) -> engine.Rule:
@@ -214,9 +220,8 @@ def main(arguments: list[str] | None = None) -> int:
         if more:
             from road import more as october
 
-            if not october.there() and not input(f"That needs one download of {october.SIZE_MB} MB. OK? [y/n] ").strip().lower().startswith("y"):
+            if not october.ask():
                 return 0
-            october.fetch()
             extra = october.launches()
         r = train(path, extra=extra)
     except RuleError as exc:
