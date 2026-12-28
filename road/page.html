@@ -42,7 +42,7 @@ pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;ov
 </head>
 <body>
 <div class="field"><div class="wrap">
-  <nav><a href="./"><!--MARK-->Trench Bot</a><a href="playground/index.html" class="less">Playground</a><a href="luck/index.html" class="less">Take the exam</a><a href="radar/index.html" class="less">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot">GitHub</a><a href="https://discord.gg/tcXUMtk5aD">Discord</a></nav>
+  <nav><a href="./"><!--MARK-->Trench Bot</a><a href="gap/index.html" class="less">Bot loses?</a><a href="playground/index.html" class="less">Playground</a><a href="luck/index.html" class="less">Take the exam</a><a href="radar/index.html" class="less">Crash game</a><a href="https://github.com/MexicanHotChocolate/trench-bot">GitHub</a><a href="https://discord.gg/tcXUMtk5aD">Discord</a></nav>
   <div class="top"><h1>Can an AI learn to trade with real money?</h1>
   <a class="come" href="https://discord.gg/tcXUMtk5aD">
     <svg viewBox="0 0 200 200" aria-hidden="true"><!--LOGO--></svg>
@@ -50,7 +50,16 @@ pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;ov
     <p>Get the updates, show your bot, or apply to build this with me.</p>
   </a>
   <div class="more"><p class="intro">I'm training models in every way I can think of: decision trees, small transformers built from scratch, big pretrained ones. The best looking one made +23.6% per trade, and on a day it had never seen it lost 8.8%. So six gates decide who may trade, and you can train yours in here too.</p>
-  <div class="row"><a class="go" href="luck/index.html">Test my trades</a><a class="go" href="playground/index.html">Try a rule</a><a class="go" href="#train">Train an AI</a></div></div></div>
+  <div class="row"><a class="go" href="gap/index.html">Why does my bot lose?</a><a class="go" href="luck/index.html">Test my trades</a><a class="go" href="playground/index.html">Try a rule</a><a class="go" href="#train">Train an AI</a></div></div></div>
+</div></div>
+<div class="band"><div class="wrap two">
+  <div>
+    <h2>The backtest wins. Your bot loses. Why?</h2>
+    <p>Drop in two files from Freqtrade. It pairs every backtest trade with the live one, shows you where the money went, and says what to do about it.</p>
+    <p>No install, and the files never leave your browser.</p>
+    <p style="margin-top:22px"><a class="go" href="gap/index.html">Find out why</a></p>
+  </div>
+  <a href="gap/index.html"><img src="images/gap.png" width="1180" height="700" style="display:block;width:100%;height:auto" alt="An example with made-up trades: the backtest makes +117, the live bot +1, and most of the difference comes from trades that closed at another moment"></a>
 </div></div>
 <div class="road"><img src="images/road.svg" width="1200" height="400" alt="The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, and nobody is at the end yet"></div>
 <div class="band"><div class="wrap two">
