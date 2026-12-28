@@ -14,6 +14,16 @@ I think nearly everybody who builds a bot, trains one, buys one or trades by han
 
 At the end of it is the final bot. **It doesn't exist yet.** I'm training mine in here, everything in this repo is part of that, and you can train yours on the same road. Everybody takes the same exam. Nobody has passed it yet, me included.
 
+## Build it with me
+
+I'm opening up Trench Bot, and I'm looking for people to build it with me. I'm 16 and AI has helped me a lot with this project, so I need people who find what we both missed. Python, JavaScript, trading, design or just breaking things, all of it helps.
+
+It's unpaid. But if your work gets merged, your name is on the project for good, and you can put what you built on your resume or portfolio, with the commits to prove it.
+
+Want in? [Tell me what you'd like to do](https://github.com/MexicanHotChocolate/trench-bot/issues/new?title=I%27d+like+to+help), or pick something from [how to help](CONTRIBUTING.md). A Discord and social media are coming, the links will be right here.
+
+(There's no Trench Bot coin and there never will be. Nobody from here will ask for your wallet.)
+
 ## Where do you start?
 
 | You... | Do this | You need |
@@ -148,7 +158,7 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 - [How my AI works, and how its good result fell apart](docs/pilot.md)
 - [What I predicted, and what came out](paper/results.md), also when I was wrong
 
-An AI assistant wrote most of the code. What to build, what to test and what not to believe was my part.
+AI has helped me a lot with this project. What to build, what to test and what not to believe was my part.
 
 ## Help me break it
 
