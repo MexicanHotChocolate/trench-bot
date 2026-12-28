@@ -8,11 +8,11 @@
 
 ## The backtest wins. Your bot loses. Why?
 
-**[Drop in two files from Freqtrade and find out](https://mexicanhotchocolate.github.io/trench-bot/gap/).** It pairs every backtest trade with the live one, shows you where the money went, and says what to do about it, with the Freqtrade command to copy. No install, and the files never leave your browser.
+**[Drop in your Freqtrade folder and find out](https://mexicanhotchocolate.github.io/trench-bot/gap/).** It pairs every backtest trade with the live one, shows you where the money went, and says what to do about it, with the Freqtrade command to copy. No install, and the files never leave your browser.
 
 [![An example with made-up trades: the backtest makes +117, the live bot +1, and most of the difference comes from trades that closed at another moment](images/gap.png)](https://mexicanhotchocolate.github.io/trench-bot/gap/)
 
-Drop in your whole Freqtrade folder and it finds the files, or choose them yourself: the database (`tradesv3.sqlite`) and the backtest of the same days. You don't have one? It gives you the command. After that your live trades go right through [the exam](#2-the-exam), so you also see if the bot is any good.
+It finds the files in the folder by itself, or you choose them: the database (`tradesv3.sqlite`) and the backtest of the same days. You don't have one? It gives you the command. After that your live trades go right through [the exam](#2-the-exam), so you also see if the bot is any good.
 
 With Trench Bot on the same computer it's one line, and it even runs the missing backtest for you:
 
@@ -21,6 +21,8 @@ python start.py gap
 ```
 
 [How it works, and what it can't tell you](gap/README.md). People have asked this in Freqtrade's issues since 2018, and the usual answer is to go through your trades by hand.
+
+**I need real bots.** So far it has only seen made-up ones, where I knew what was wrong. If you run Freqtrade, put yours through and [tell me if the answer makes sense](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose). The button "Copy the result" gives you a text without your coins or your settings in it.
 
 <p align="center"><a href="https://discord.gg/tcXUMtk5aD"><img src="images/discord.svg" alt="Join the Trench Bot Discord" width="100%"></a></p>
 
@@ -159,6 +161,8 @@ If you beat them, [show me](https://github.com/MexicanHotChocolate/trench-bot/is
 
 My own bots do the same with a whole app around them: [how that works](docs/live.md).
 
+You already have a bot running in Freqtrade? Then you don't need any of this. `python start.py gap` takes its live trades, compares them with the backtest and sends them through the exam.
+
 ## 4. The final bot
 
 My AI looks at every coin on pump.fun twice a second and asks one question: **does buying right now pay?** After 500 new coins it trains again, and the new version has to beat the old one. It has to earn every bigger bet: [only while its last 50 coins are up](docs/pilot.md#it-has-to-earn-it). On that day in October this rule would have stopped every single one of its 185 bets.
@@ -187,6 +191,7 @@ What's next: more days (I've [written](paper/predictions_december_26.md) [down](
 | [`playground/`](playground/README.md) | 1,483 real launches to train and test on |
 | [`radar/`](radar/README.md) | the crash radar, the best thing your AI can look at. Also on its own: `pip install git+https://github.com/MexicanHotChocolate/trench-bot` |
 | [`luck/`](luck/README.md) | gate 5: gamblers who bet on your trades. Without a real edge they get rich at most once in 100 times |
+| [`gap/`](gap/README.md) | why a Freqtrade bot makes less live than in its backtest, and what to do about it |
 | [`pilot/`](docs/pilot.md) | my own AI, the one that's supposed to become the final bot |
 | `strategies/`, `trainer/`, `execution/`, `ui/` | my 20 bots, how they learn from each other, the fake trades and the app ([as a pipeline](docs/pipeline.md)) |
 | [`paper/`](paper/README.md) | two papers, and predictions I made before I had the data |
@@ -207,7 +212,7 @@ AI has helped me a lot with this project. What to build, what to test and what n
 
 ## Help me break it
 
-Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 586 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 604 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
 This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 
