@@ -46,7 +46,7 @@ pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;ov
   <div>
     <h2>+21% per trade. And it still fails.</h2>
     <p>This is the first AI that you get when you train one here. It has traded 871 launches that it had never seen, and it made a lot of money. It would be easy to stop there and call it a winner.</p>
-    <p>But everybody takes the same exam: a rule, an AI, the trades of any other bot, or the ones you made by hand. Take away its three best trades and there's nothing left.</p>
+    <p>But everybody takes the same exam: a rule, an AI, the trades of any other bot, or the ones you made by hand. Take away its three best trades and there's nothing left. And on a second day it loses 7.9% per trade.</p>
     <p>The final bot is the first one that gets through all six gates. It doesn't exist yet. I'm training mine on the same road, and it gets through one.</p>
   </div>
   <div><ol class="gates"><li class=no><b>FAIL</b><div><b>1. Enough trades</b><span>46 (it takes 50)</span></div></li><li><b>pass</b><div><b>2. Wins on coins it has never seen</b><span>+21.1% per trade on 871 launches</span></div></li><li class=no><b>FAIL</b><div><b>3. Still wins without its best 3</b><span>-4.6%</span></div></li><li><b>pass</b><div><b>4. Survives a bad day</b><span>+17.8% with late orders and worse prices</span></div></li><li class=no><b>FAIL</b><div><b>5. Can&#x27;t be luck</b><span>a gambler made 2.3 out of 1 (it takes 100)</span></div></li><li><b>-</b><div><b>6. Did it live</b><span>a backtest can&#x27;t show that</span></div></li></ol><p class="said">Not ready: 2 of 6</p></div>
@@ -62,7 +62,7 @@ pre{background:var(--field);color:var(--on);padding:16px 18px;margin:0 0 14px;ov
 <div class="band" id="train"><div class="wrap two">
   <div>
     <h2>Train your own AI</h2>
-    <p>You only write down what it looks at. It learns the rest from 612 real launches, with all fees and late orders, in a few seconds.</p>
+    <p>You only write down what it looks at. It learns the rest from 612 real launches, with all fees and late orders, in a few seconds. Or from 11,149 launches of two different months in about a minute, if you add <code>--more</code>.</p>
     <p><a href="https://github.com/MexicanHotChocolate/trench-bot/releases/latest">Download it</a>, unzip it and double-click <code>start.bat</code> (on Linux or a Mac: <code>python start.py</code>). You need <a href="https://www.python.org/downloads/">Python 3.12 or newer</a>, and no keys, no wallet and no sign-up.</p>
     <p>Or let your AI assistant do it: open the folder in Claude Code and type <code>/trench-bot</code>. In Codex it's <code>$trench-bot</code>, and in Gemini CLI or Antigravity you just say "set up trench-bot".</p>
   </div>
@@ -84,7 +84,7 @@ python start.py live my_bots/my_ai.py</pre>
     <p>On the way I found out a few things about the coins as well: how one person <a href="radar/index.html">plays a whole crowd</a>, <a href="https://github.com/MexicanHotChocolate/trench-bot/blob/main/docs/findings.md">when they sell</a>, and <a href="https://github.com/MexicanHotChocolate/trench-bot/blob/main/docs/what-failed.md">everything that didn't work</a>.</p>
     <p class="small">By Sonny Rosas Bjugstad. An AI assistant wrote most of the code. This is not financial advice, and most people lose money on these coins.</p>
   </div>
-  <div class="wide"><table><thead><tr><th>Who</th><th>Gates</th><th>Per trade</th><th>Trades</th></tr></thead><tbody><tr><td>first_ai</td><td>2 of 6</td><td>+21.1%</td><td>46</td></tr><tr><td>follow_the_crowd</td><td>1 of 6</td><td>-3.1%</td><td>408</td></tr><tr><td>my 20 bots with rules, live on paper</td><td>1 of 6</td><td>-3.7%</td><td>1,847</td></tr><tr><td>take_profit</td><td>1 of 6</td><td>-4.0%</td><td>590</td></tr><tr><td>buy_everything</td><td>1 of 6</td><td>-6.7%</td><td>798</td></tr><tr><td>the AI pilot</td><td>1 of 6</td><td>-8.8%</td><td>185</td></tr><tr><td>listen_to_the_radar</td><td>1 of 6</td><td>-10.3%</td><td>359</td></tr><tr><td>real_crowds_only</td><td>1 of 6</td><td>-10.6%</td><td>160</td></tr><tr><td>ride_the_scammer</td><td>0 of 6</td><td>-3.4%</td><td>29</td></tr><tr><td>late_and_strong</td><td>0 of 6</td><td>-8.9%</td><td>19</td></tr></tbody></table></div>
+  <div class="wide"><table><thead><tr><th>Who</th><th>Gates</th><th>Per trade</th><th>Trades</th></tr></thead><tbody><tr><td>first_ai</td><td>2 of 6</td><td>+21.1%</td><td>46</td></tr><tr><td>more_ai</td><td>1 of 6</td><td>-0.1%</td><td>298</td></tr><tr><td>follow_the_crowd</td><td>1 of 6</td><td>-3.1%</td><td>408</td></tr><tr><td>my 20 bots with rules, live on paper</td><td>1 of 6</td><td>-3.7%</td><td>1,847</td></tr><tr><td>take_profit</td><td>1 of 6</td><td>-4.0%</td><td>590</td></tr><tr><td>buy_everything</td><td>1 of 6</td><td>-6.7%</td><td>798</td></tr><tr><td>the AI pilot</td><td>1 of 6</td><td>-8.8%</td><td>185</td></tr><tr><td>listen_to_the_radar</td><td>1 of 6</td><td>-10.3%</td><td>359</td></tr><tr><td>real_crowds_only</td><td>1 of 6</td><td>-10.6%</td><td>160</td></tr><tr><td>ride_the_scammer</td><td>0 of 6</td><td>-3.4%</td><td>29</td></tr><tr><td>late_and_strong</td><td>0 of 6</td><td>-8.9%</td><td>19</td></tr></tbody></table></div>
 </div></div>
 </body>
 </html>

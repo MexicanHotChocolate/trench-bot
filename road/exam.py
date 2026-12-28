@@ -6,6 +6,7 @@
     python start.py exam                     my own AI. It fails
     python start.py exam --all               everybody who has taken it so far
 
+--more: it also has to win on a whole second day, October 15 (one download of 15 MB, takes a minute or two). For rules, and for AIs that haven't learned that day.
 --tried 30: you tried 30 versions before this one. With enough tries one always looks good, so the fifth gate gets harder.
 
 Six gates. A backtest can pass five of them at most, because the last one is the only place where nobody can cheat, not even by accident.
@@ -17,9 +18,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -71,11 +73,11 @@ def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: fl
         Gate(GATES[2], some and rest > 0, f"{rest:+.1f}%" if n > LUCKY else "not enough trades"),
         Gate(GATES[3], some and worse > 0, f"{worse:+.1f}% with late orders and worse prices" if some else "no trades"),
         Gate(GATES[4], money >= goal and average > 0, f"a gambler made {money:,.1f} out of 1 (it takes {goal:,.0f})"),
-        Gate(GATES[5], None if live_days is None else live_days >= DAYS and n >= ENOUGH, "a backtest can't show that" if live_days is None else f"on {live_days} different days (it takes {DAYS})")), average, n)
+        Gate(GATES[5], None if live_days is None else live_days >= DAYS and n >= ENOUGH, "a backtest can't show that" if live_days is None else f"on {live_days} different day{'s' if live_days != 1 else ''} (it takes {DAYS})")), average, n)
 
 
-def of_rule(path: Path, tried: int | None = None) -> Card:
-    """Plays the newer launches, which nobody may learn from, twice: with normal orders and on a bad day."""
+def of_rule(path: Path, tried: int | None = None, second_day: Iterable[dict[str, Any]] = ()) -> Card:
+    """Plays the newer launches, which nobody may learn from, twice: with normal orders and on a bad day. If there is a ``second_day`` it has to win on that one too."""
     from road.learn import is_ai, player
 
     if is_ai(path):
@@ -88,7 +90,12 @@ def of_rule(path: Path, tried: int | None = None) -> Card:
         same = lambda p: p.read_bytes().replace(b"\r\n", b"\n")  # noqa: E731
         tried = 1 if any(same(path) == same(p) for p in [*RULES.glob("*.py"), *BOTS.glob("*.py")]) else None
     good, late = ([t for c in newer if (t := play(c, delay)) is not None] for delay in (engine.DELAY, LATE))
-    return grade(path.stem, [t.result for t in good], [t.result - WORSE for t in late], engine.gamblers(good), (remember(path) if good else 1) if tried is None else tried, None, f" on {len(newer)} launches")
+    card = grade(path.stem, [t.result for t in good], [t.result - WORSE for t in late], engine.gamblers(good), (remember(path) if good else 1) if tried is None else tried, None, f" on {len(newer)} launches")
+    other = [t.result for c in second_day if (t := play(c, engine.DELAY)) is not None]
+    if not other:
+        return card
+    seen = Gate(GATES[1], bool(card.average > 0 and np.mean(other) > 0), f"{card.gates[1].seen}, and {np.mean(other):+.1f}% on another day ({len(other):,} trades)")
+    return Card(card.who, (card.gates[0], seen, *card.gates[2:]), card.average, card.trades)
 
 
 def of_trades(who: str, t: Trades, tried: int = 1, live: bool = False) -> Card:
@@ -149,6 +156,7 @@ def main(arguments: list[str] | None = None) -> int:
     ask = argparse.ArgumentParser(prog="python start.py exam", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("file", type=Path, nargs="?")
     ask.add_argument("--live", action="store_true", help="these trades were made live, on paper or for real")
+    ask.add_argument("--more", action="store_true", help="it also has to win on a second day")
     ask.add_argument("--tried", type=int, help="how many versions you tried, this one included")
     ask.add_argument("--stake", type=float, help="what went into every trade, if the file doesn't say it")
     ask.add_argument("--all", action="store_true", help="everybody who has taken it so far")
@@ -159,14 +167,22 @@ def main(arguments: list[str] | None = None) -> int:
         elif a.file is None:
             print(tell(of_mine()))
         elif a.file.suffix == ".py":
-            print(tell(of_rule(a.file, a.tried)))
+            day: Iterable[dict[str, Any]] = ()
+            if a.more:
+                from road import learn, more
+
+                if learn.is_ai(a.file) and learn.trained(a.file).exists() and learn.learned_more(a.file):
+                    print("It has already learned that day, so it can't be the test. This is the exam without it.\n")
+                elif more.ask():
+                    day = more.launches()
+            print(tell(of_rule(a.file, a.tried, day)))
         else:
             print(tell(of_trades(a.file.name, read(a.file.read_text(encoding="utf-8-sig"), a.stake), a.tried or 1, a.live)))
     except (CantRead, engine.RuleError) as exc:
         print(exc)
         return 1
-    except (OSError, UnicodeDecodeError) as exc:
-        print(f"I can't open {a.file}: {exc}")
+    except (OSError, UnicodeDecodeError, EOFError) as exc:
+        print(f"That didn't work ({a.file}): {exc}")
         return 1
     return 0
 

@@ -2555,6 +2555,7 @@ def main() -> int:
     from tests.history import check_history
     from tests.live import check_live
     from tests.luck import check_luck
+    from tests.more import check_more
     from tests.new_day import check_new_day
     from tests.past_day import check_past_day
     from tests.pilot import check_pilot
@@ -2588,6 +2589,7 @@ def main() -> int:
     check_new_day(check)
     check_big(check)
     check_road(check)
+    check_more(check)
     check_live(check, LAUNCH_LOGS)
     check_start(check)
     check_skill(check)
