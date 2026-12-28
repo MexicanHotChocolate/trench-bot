@@ -161,6 +161,8 @@ If you beat them, [show me](https://github.com/MexicanHotChocolate/trench-bot/is
 
 My own bots do the same with a whole app around them: [how that works](docs/live.md).
 
+You already have a bot running in Freqtrade? Then you don't need any of this. `python start.py gap` takes its live trades, compares them with the backtest and sends them through the exam.
+
 ## 4. The final bot
 
 My AI looks at every coin on pump.fun twice a second and asks one question: **does buying right now pay?** After 500 new coins it trains again, and the new version has to beat the old one. It has to earn every bigger bet: [only while its last 50 coins are up](docs/pilot.md#it-has-to-earn-it). On that day in October this rule would have stopped every single one of its 185 bets.
