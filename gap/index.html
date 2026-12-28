@@ -252,9 +252,10 @@ function command(live, wanted = null) {
   const name = (wanted && stats.has(wanted)) ? wanted : (strategies.sort((a, b) => stats.get(b).last - stats.get(a).last || stats.get(b).count - stats.get(a).count)[0] || "YourStrategy");
   const scoped = stats.has(name) ? live.filter(t => t.strategy === name) : live;
   const [first, last] = spanRange(scoped);
+  if (!Number.isFinite(first) || !Number.isFinite(last)) throw new CantRead("The trades in this database don't have dates I can read.");
   const range = `${day(first, 0)}-${day(last, 1)}`;
   const rawTf = scoped.find(t => t.timeframe)?.timeframe;
-  const candle = rawTf ? minutes(rawTf) : 5, frame = candle % 1440 === 0 ? `${candle / 1440}d` : candle % 60 === 0 ? `${candle / 60}h` : `${candle}m`;
+  const candle = rawTf ? minutes(rawTf) : 5, frame = candle % 10080 === 0 ? `${candle / 10080}w` : candle % 1440 === 0 ? `${candle / 1440}d` : candle % 60 === 0 ? `${candle / 60}h` : `${candle}m`;
   const latestCoin = [...scoped].sort((a, b) => (b.close ?? b.open ?? 0) - (a.close ?? a.open ?? 0)).find(t => t.coin)?.coin;
   const coinList = [...new Set(scoped.map(t => t.coin).filter(Boolean))];
   const forPairs = coinList.length > 1 && latestCoin ? scoped.filter(t => t.coin === latestCoin) : scoped;
@@ -330,6 +331,7 @@ function compare(back, all) {
   const from = Math.max(back.start, liveFirst - afterWin), to = Math.min(back.end, liveLast);
   const inside = t => t.open >= from && t.open <= to, b = back.trades.filter(inside), l = live.filter(inside);
   if (!l.length || to <= from) throw new CantRead(`Your backtest and your bot don't share a single day. Run the backtest again for the days your bot was live:\n${command(live, same.length ? back.name : null).text}`);
+  if (!l.some(t => t.close != null && t.result != null)) throw new CantRead(live.some(t => t.close != null && t.result != null) ? "Your bot hasn't closed a single trade in those days yet." : "Your bot hasn't closed a single trade yet.");
 
   const tr = n => `${n} trade${n === 1 ? "" : "s"}`;
   const span = isoDay(from) === isoDay(to) ? isoDay(from) : `${isoDay(from)} to ${isoDay(to)}`;
@@ -778,7 +780,7 @@ function exam(t, tried = 1, live = false, most = 100) {
 
 if (typeof module !== "undefined") module.exports = { exam, BETS, PROOF, WINDOW, CantRead, read, decisions, gamblers, noise, futures, judge, words, toNumber, toMoment };
 
-return { read, exam };
+return { read, exam, CantRead };
 })();
 </script>
 <script id="mine" type="application/json">/*MINE*/</script>
@@ -802,6 +804,9 @@ function renderFixes() {
 }
 
 function show(r, live, example) {
+  const same = live.filter(t => t.strategy === r.name), scoped = same.length ? same : live;
+  const worst = scoped.reduce((m, t) => Math.min(m, t.result ?? 0), 0), most = worst < -1 ? Math.ceil(-100 * worst) : 100;
+  const e = EXAM.exam(EXAM.read(forExam(scoped)), 1, true, most);
   for (const id of ["answer", "examband"]) $(id).hidden = false;
   $("listband").hidden = !r.trades.some(t => t.gap < -1e-6);
   const w = words(r), coin = r.coin ? " " + r.coin : "";
@@ -822,9 +827,7 @@ function show(r, live, example) {
   }
   shown = { r, live }; $("vol").checked = r.volumePairList; renderFixes();
   $("share").textContent = summary(r);
-  const same = live.filter(t => t.strategy === r.name), scoped = same.length ? same : live;
-  const worst = scoped.reduce((m, t) => Math.min(m, t.result ?? 0), 0), most = worst < -1 ? Math.ceil(-100 * worst) : 100;
-  const e = EXAM.exam(EXAM.read(forExam(scoped)), 1, true, most); $("gates").replaceChildren();
+  $("gates").replaceChildren();
   $("examtext").textContent = e.ready ? "Its live trades get through all six gates. Nobody has done that before, so please show me." : `The live trades get through ${e.passed} of 6 gates. ${e.next}`;
   e.gates.forEach((g, k) => { const li = put($("gates"), "li", null, g.passed ? "" : "no"); put(li, "b", g.passed ? "pass" : "FAIL"); const d = put(li, "div"); put(d, "b", `${k + 1}. ${g.name}`); put(d, "span", g.seen); });
   $("list").replaceChildren();
@@ -870,7 +873,7 @@ async function take(files, quiet) {
       $("has2").textContent = "\u2713"; $("is2").textContent = `${best.name}: ${best.back.trades.length} trades of ${best.back.name}${more}`;
       if (db) { show(compare(best.back, db.live), db.live, false); $("next").hidden = true; if (!quiet) $("answer").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" }); }
     }
-  } catch (e) { if (!(e instanceof CantRead)) console.error(e); say(e instanceof CantRead ? e.message : `Something in these files is different from what I know (${e.message}). Please tell me about it on GitHub.`); }
+  } catch (e) { const known = e instanceof CantRead || e instanceof EXAM.CantRead; if (!known) console.error(e); say(known ? e.message : `Something in these files is different from what I know (${e.message}). Please tell me about it on GitHub.`); }
 }
 
 // A whole folder: only the files that could be it, and not the gigabytes of prices next to them
