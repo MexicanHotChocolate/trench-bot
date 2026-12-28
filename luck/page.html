@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Is your bot good or just lucky?</title>
-<meta name="description" content="Drop in the trades of any trading bot or backtest and see if the profit is real or luck. Runs in your browser, nothing is uploaded.">
-<meta property="og:title" content="Is your bot good or just lucky?">
-<meta property="og:description" content="Drop in any list of trades. It tells you if the profit is real or luck, and it can't be fooled by one huge win.">
+<title>Is your trading ready for real money? Take the exam</title>
+<meta name="description" content="Drop in the trades of any bot, backtest or your own, and send them through six gates. Runs in your browser, nothing is uploaded.">
+<meta property="og:title" content="Is your trading ready for real money?">
+<meta property="og:description" content="Drop in any list of trades. Six gates stop the usual ways to fool yourself, and one huge win gets nobody through.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 26 26'%3E%3Crect x='-3' y='-3' width='26' height='26' rx='6' fill='%2315181b'/%3E%3Cpath d='M2 15.5 7 9l3.5 3.5L15 7.2' fill='none' stroke='%23e8eaed' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='17' cy='4.8' r='2.4' fill='%23ff5a45'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
@@ -27,6 +27,7 @@ button,input[type=number]{font:600 16px/1.1 Inter,system-ui,sans-serif;min-heigh
 .plot{position:relative;margin:14px 0 4px}.plot{padding-right:108px}svg{display:block;width:100%;height:190px;overflow:visible}.plot b{position:absolute;left:calc(100% - 102px);font-size:14px;line-height:1.3}#tip{position:absolute;top:0;font-size:14px;pointer-events:none;background:var(--on);color:var(--field);padding:4px 8px;white-space:nowrap}
 table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 0 7px 10px;border-top:1px solid var(--line)}thead th{border:0;font-weight:400;font-size:14px}th:first-child{text-align:left;padding-left:0;font-weight:600}
 .band{padding:clamp(28px,4vw,56px) var(--edge)}.band+.band{border-top:1px solid var(--line)}ul{margin:0 0 12px;padding-left:20px;max-width:62ch}li{margin-bottom:6px}.more{margin-top:clamp(24px,3vw,40px)}code{font:14px ui-monospace,Consolas,monospace}
+#then{margin-top:10px}ol.gates{list-style:none;margin:10px 0 0;padding:0;max-width:none}.gates li{display:grid;grid-template-columns:56px 1fr;padding:9px 0;border-top:1px solid var(--line);margin:0}.gates b{font-family:var(--type)}.gates span{display:block;font-size:15px}.no{color:var(--red)}input[type=checkbox]{width:22px;height:22px;accent-color:var(--on)}#live+label{flex:1}
 @media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}nav{gap:16px;font-size:14px}}
 @media(max-width:480px){nav a:nth-child(4){display:none}}
 </style>
@@ -34,8 +35,8 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
 <body>
 <div class="field"><div class="wrap">
   <nav><a href="https://mexicanhotchocolate.github.io/trench-bot/"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15.5 7 9l3.5 3.5L15 7.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17" cy="4.8" r="2.4" fill="var(--red)"/></svg>Trench Bot</a><a href="../playground/index.html">Playground</a><a href="../radar/index.html">Crash game</a></nav>
-  <h1>Is your bot good or just lucky?</h1>
-  <p class="intro">Drop in its trades, from any bot, backtest or market. It stays in your browser, nothing gets uploaded.</p>
+  <h1>Is your trading ready for real money?</h1>
+  <p class="intro">Drop in the trades of any bot, any backtest, or the ones you made by hand. They stay in your browser, nothing gets uploaded.</p>
   <div class="two">
     <div>
       <div id="drop">
@@ -44,18 +45,27 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
       </div>
       <div class="row set"><label for="tried">Versions you tried, this one included</label><input type="number" id="tried" min="1" step="1" value="1" inputmode="numeric"></div>
       <div class="row set"><label for="most">The most one trade can lose, in %</label><input type="number" id="most" min="0" step="any" value="100" inputmode="decimal"></div>
+      <div class="row set"><input type="checkbox" id="live"><label for="live">These trades were made live (on paper or for real), not in a backtest</label></div>
       <div class="row set" id="stakerow" hidden><label for="stake">What went into every trade</label><input type="number" id="stake" min="0" step="any" inputmode="decimal"></div>
       <p class="set" style="margin-bottom:10px">Or look at one of these:</p>
       <div class="row"><button id="mine">My own bots</button><button id="flip">The best of 50 coin flippers</button></div>
       <p class="hint set" id="about"></p>
     </div>
     <div>
-      <div aria-live="polite"><div class="big" id="what"></div><p id="why"></p></div>
-      <div class="plot" id="plot"><svg id="chart" viewBox="0 0 1000 190" preserveAspectRatio="none" role="img"></svg><b id="lall"></b><b id="lbest"></b><span id="tip" hidden></span></div>
-      <p class="hint" id="scale"></p>
-      <table id="facts"><tbody></tbody></table>
+      <div aria-live="polite"><div class="big" id="ready"></div><p id="then"></p></div>
+      <ol class="gates" id="gates"></ol>
     </div>
   </div>
+</div></div>
+<div class="band" id="luckband"><div class="wrap two">
+    <div>
+      <h2 id="what"></h2><p id="why"></p>
+      <table id="facts"><tbody></tbody></table>
+    </div>
+    <div>
+      <div class="plot" id="plot"><svg id="chart" viewBox="0 0 1000 190" preserveAspectRatio="none" role="img"></svg><b id="lall"></b><b id="lbest"></b><span id="tip" hidden></span></div>
+      <p class="hint" id="scale"></p>
+    </div>
 </div></div>
 <div class="band" id="details"><div class="wrap two">
   <div>
@@ -71,7 +81,7 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
 </div></div>
 <div class="band"><div class="wrap two">
   <div>
-    <h2>How it works</h2>
+    <h2>How the fifth gate works</h2>
     <p>A gambler starts with 1 and bets a small share of it on every trade in your list. If your bot has no edge, that money can't be expected to grow. So the chance that it ever gets to 100 is at most 1 in 100, no matter how wild the results are or how often you look.</p>
     <p>If you tried 30 versions and show me the best one, it has to get to 3,000. With enough tries one always looks good.</p>
     <p>It bets small, because I assume that a trade can lose everything. If you have a stop that really holds at 5%, put in 5 and it can bet 20 times as much. Don't put in what your worst trade lost, that's cheating yourself.</p>
@@ -81,7 +91,7 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
     <h2>What it can't see</h2>
     <p>It believes your numbers. If a backtest forgot the fees, or sold at a price nobody would have gotten, the profit isn't real and I can't tell. My own bot made that mistake too.</p>
     <p>A proof is about these trades. The market can be a different one tomorrow. And if nothing is proven, that doesn't mean there's no edge, small ones just need a lot of trades.</p>
-    <p>For the command line: <code>python -m luck trades.csv</code>. <a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/luck">How it's built</a></p>
+    <p>For the command line: <code>python start.py exam trades.csv</code>. That one also takes rules and AIs. <a href="https://github.com/MexicanHotChocolate/trench-bot/tree/main/luck">How it's built</a></p>
   </div>
 </div></div>
 <script>/*ENGINE*/</script>
@@ -97,13 +107,13 @@ function look() {
   const tried = Math.max(1, Math.floor(Number($("tried").value) || 1)), stake = Number($("stake").value) || null, most = Number($("most").value) || 100;
   try {
     const trades = read(text, stake);
-    show(judge(trades, tried, most), trades);
+    show(judge(trades, tried, most), trades, exam(trades, tried, $("live").checked, most));
   } catch (e) {
     if (!(e instanceof CantRead)) throw e;
     if (e.message.startsWith("I found the profit")) $("stakerow").hidden = false;
-    $("what").textContent = "I can't read that";
-    $("why").textContent = e.message;
-    $("plot").hidden = $("scale").hidden = $("facts").hidden = $("details").hidden = true;
+    $("ready").textContent = "I can't read that";
+    $("then").textContent = e.message;
+    $("gates").hidden = $("luckband").hidden = $("details").hidden = true;
   }
 }
 
@@ -115,11 +125,23 @@ function points(id, list) {
   $(id).replaceChildren(...list.map((x) => { const li = document.createElement("li"); li.textContent = x; return li; }));
 }
 
-function show(j, t) {
+function show(j, t, x) {
+  $("ready").textContent = x.ready ? "All six gates" : `Not ready: ${x.passed} of ${x.gates.length}`;
+  $("then").textContent = x.ready ? "Nothing in here could prove you wrong. That doesn't mean that you'll win tomorrow, and what you do with your money is up to you." : x.next;
+  $("gates").replaceChildren(...x.gates.map((g, i) => {
+    const li = document.createElement("li"), mark = document.createElement("b"), box = document.createElement("div"), name = document.createElement("b"), seen = document.createElement("span");
+    mark.textContent = g.passed ? "pass" : g.passed === null ? "-" : "FAIL";
+    name.textContent = `${i + 1}. ${g.name}`;
+    seen.textContent = g.seen;
+    if (g.passed === false) li.className = "no";
+    box.append(name, seen);
+    li.append(mark, box);
+    return li;
+  }));
   const [what, why] = words(j), only = j.few === 1 ? "one trade" : `${j.few} trades`;
   $("what").textContent = what;
   $("why").textContent = why + (j.few ? ` All of the profit comes from ${only}.` : "");
-  $("plot").hidden = $("scale").hidden = $("facts").hidden = $("details").hidden = false;
+  $("gates").hidden = $("luckband").hidden = $("details").hidden = false;
   rows("facts", [
     [`Average of ${plural(j.trades, "trade")}`, pct(j.average)], ["Where the true average probably is", `${pct(j.low)} to ${pct(j.high)}`], ["A typical trade", pct(j.typical)], ["Average without the best trade", pct(j.without_best)],
     ["Trades that won", `${Math.round(100 * j.won)}%`], ["First half, second half", `${pct(j.first_half)}, ${pct(j.second_half)}`], ["What the gambler has", `${j.money < 1000 ? j.money.toFixed(2) : Math.round(Math.min(j.money, 1e9)).toLocaleString("en-US")} of ${j.goal.toLocaleString("en-US")}`]]);
@@ -164,7 +186,8 @@ $("plot").onpointermove = (e) => {
 };
 $("plot").onpointerleave = () => { $("tip").hidden = true; };
 
-function use(content, about, tried = 1) {
+function use(content, about, tried = 1, live = false) {
+  $("live").checked = live;
   text = content;
   $("about").textContent = about;
   $("tried").value = tried;
@@ -187,9 +210,9 @@ function flippers() {
 
 $("choose").onclick = () => $("file").click();
 $("file").onchange = () => { open($("file").files[0]); $("file").value = ""; };
-$("mine").onclick = () => use($("example").textContent, "1,847 paper trades of my own bots over two weeks in November 2026.");
+$("mine").onclick = () => use($("example").textContent, "1,847 paper trades of my own bots over two weeks in November 2026.", 1, true);
 $("flip").onclick = () => use(flippers(), "Made up: 50 bots flip a coin 200 times, and this is the luckiest one. The usual 95% range is above zero, so many would say it has an edge. It doesn't.", 50);
-$("tried").oninput = $("most").oninput = $("stake").oninput = look;
+$("live").onchange = $("tried").oninput = $("most").oninput = $("stake").oninput = look;
 for (const kind of ["dragover", "dragenter"]) addEventListener(kind, (e) => { e.preventDefault(); $("drop").classList.add("over"); });
 for (const kind of ["dragleave", "drop"]) addEventListener(kind, () => $("drop").classList.remove("over"));
 addEventListener("drop", (e) => { e.preventDefault(); open(e.dataTransfer.files[0]); });

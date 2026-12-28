@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
 
-from luck.engine import Trades
+from luck.engine import Trades, read
 from playground import engine
 from road import exam, learn
 from road import page as page_of
@@ -35,6 +38,32 @@ def _said(main: Callable[[list[str]], int], *arguments: str) -> tuple[int, str]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         return main(list(arguments)), out.getvalue()
+
+
+def _in_the_browser(check: Check) -> None:
+    """luck/engine.js gives the same answers as road/exam.py, gate by gate and word by word."""
+    if not shutil.which("node"):
+        return
+    rng, cases = np.random.default_rng(4), []
+    for k in range(120):
+        n, start = int(rng.integers(1, 400)), 1_760_000_000 + int(rng.integers(0, 10**6))
+        r = np.round(rng.normal(rng.choice([-3, 0, 2, 6, 15]), rng.choice([2, 10, 40]), n).clip(-100, 900), 2)
+        r[rng.integers(0, n, int(rng.integers(0, 4)))] = 700
+        opened = start + np.sort(rng.integers(0, 86_400 * int(rng.choice([2, 13, 40])), n))
+        lines = [f"{datetime.fromtimestamp(int(o), UTC).isoformat()},{datetime.fromtimestamp(int(o) + 60, UTC).isoformat()},{x}" for o, x in zip(opened, r, strict=True)]
+        text = "\n".join(["opened_at,closed_at,roi_pct", *lines] if k % 5 else ["roi_pct", *map(str, r)])
+        cases.append((text, int(rng.choice([1, 1, 30])), bool(k % 2), float(rng.choice([100, 100, 250]))))
+    here = [exam.of_trades("x", read(text), tried, live, most) for text, tried, live, most in cases]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        file = Path(tmp) / "cases.json"
+        file.write_text(json.dumps(cases), encoding="utf-8")
+        script = 'const e = require("./luck/engine.js"); console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).map(([t, n, l, m]) => e.exam(e.read(t), n, l, m))))'
+        there = json.loads(subprocess.run(["node", "-e", script, str(file)], capture_output=True, text=True, encoding="utf-8", cwd=ROOT, check=True).stdout)
+    wrong = [(k, a, b) for k, (x, y) in enumerate(zip(here, there, strict=True)) for a, b in zip([(g.name, g.passed, g.seen) for g in x.gates], [(g["name"], g["passed"], g["seen"]) for g in y["gates"]], strict=True) if a != b]
+    for line in wrong[:5]:
+        print("   ", line)
+    many = {x.passed for x in here}
+    check("exam: the website says exactly the same as Python, for 120 made-up traders", not wrong and all(x.passed == y["passed"] and x.ready == y["ready"] for x, y in zip(here, there, strict=True)) and len(many) >= 5)
 
 
 def check_road(check: Check) -> None:
@@ -67,6 +96,7 @@ def check_road(check: Check) -> None:
     early = at < 30
     check("train: what an AI sees never depends on what comes later", early.sum() > 5 and np.array_equal(at, at2) and np.array_equal(x[early], x2[early]) and not np.array_equal(x[~early], x2[~early]))
 
+    _in_the_browser(check)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         own = Path(tmp) / "own.py"
         shutil.copyfile(learn.EXAMPLE, own)

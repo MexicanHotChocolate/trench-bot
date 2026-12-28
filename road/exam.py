@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BOTS = Path(__file__).parent / "bots"
 ENOUGH, LUCKY, WORSE, LATE, DAYS = 50, 3, 2.0, 5, 14
 # trades it takes, best trades that get taken away, points that every trade gets worse on a bad day, blocks an order needs then (1.1 s), days of live trading
+LATER = "Still wins in the later half"  # what the second gate is called for a list of trades: nobody knows which of them were unseen
 GATES = ("Enough trades", "Wins on coins it has never seen", f"Still wins without its best {LUCKY}", "Survives a bad day", "Can't be luck", "Did it live")
 
 
@@ -98,12 +99,13 @@ def of_rule(path: Path, tried: int | None = None, second_day: Iterable[dict[str,
     return Card(card.who, (card.gates[0], seen, *card.gates[2:]), card.average, card.trades)
 
 
-def of_trades(who: str, t: Trades, tried: int = 1, live: bool = False) -> Card:
-    """The later half has to win as well: nobody can say here which trades were used to build the strategy, but usually it's the older ones."""
+def of_trades(who: str, t: Trades, tried: int = 1, live: bool = False, most: float = 100.0) -> Card:
+    """``most``: what one trade can lose at most, in % of its stake (a stop that really holds). luck/engine.js does exactly the same on the website, a test compares
+    them. The later half has to win as well: nobody can say here which trades were used to build the strategy, but usually it's the older ones."""
     r = t.result
     later = r[len(r) // 2:]
-    card = grade(who, r, r - WORSE, gamblers(r, t.opened, t.closed), tried, (len(set((t.opened // 86_400).tolist())) if t.timed else 0) if live else None)
-    half = Gate(GATES[1], bool(r.mean() > 0 and later.mean() > 0), f"{r.mean():+.1f}% per trade, {later.mean():+.1f}% in the later half")
+    card = grade(who, r, r - WORSE, gamblers(r * (100 / most), t.opened, t.closed), tried, (len(set((t.opened // 86_400).tolist())) if t.timed else 0) if live else None)
+    half = Gate(LATER, bool(r.mean() > 0 and later.mean() > 0), f"{r.mean():+.1f}% per trade, {later.mean():+.1f}% in the later half")
     return Card(who, (card.gates[0], half, *card.gates[2:]), card.average, card.trades)
 
 
@@ -115,24 +117,27 @@ def of_mine() -> Card:
     return grade("the AI pilot", r, r - WORSE, gamblers(r, at, at), 1, None, f" on {unseen['coins']:,} launches of October 15")
 
 
-NEXT = {
-    GATES[0]: "Let it trade more often, or for longer. With so few trades even a coin flip looks like a genius.",
-    GATES[1]: "It doesn't make money yet, after all fees. Change what it looks at:  python start.py train",
-    GATES[2]: "A few lucky trades carry everything. That can happen again, or never. Find out what those trades have in common before you trust it.",
-    GATES[3]: "It only works if every order is fast and every price is perfect. Real ones aren't. It needs a bigger edge, or it has to hold longer.",
-    GATES[4]: "It looks good, and it can still be luck. More trades decide that, not more tuning.",
-    GATES[5]: f"Now it has to do the same live, with fake money, on {DAYS} different days:  python start.py live MY_BOT.py"}
+NEXT = (
+    "Let it trade more often, or for longer. With so few trades even a coin flip looks like a genius.",
+    "It doesn't make money yet, after all fees. Change what it looks at:  python start.py train",
+    "A few lucky trades carry everything. That can happen again, or never. Find out what those trades have in common before you trust it.",
+    "It only works if every order is fast and every price is perfect. Real ones aren't. It needs a bigger edge, or it has to hold longer.",
+    "It looks good, and it can still be luck. More trades decide that, not more tuning.",
+    f"Now it has to do the same live, with fake money, on {DAYS} different days:  python start.py live MY_BOT.py")
+
+LOST_IT = "It doesn't make money, or it stopped making any. Find out what has changed before you put more into it."  # the second one for a list of trades
 
 
 def tell(card: Card) -> str:
     lines = [f"THE EXAM: {card.who}", ""]
-    lines += [f"  {'pass' if g.passed else ' -  ' if g.passed is None else 'FAIL'}  {n}. {g.name:{max(map(len, GATES))}}  {g.seen}" for n, g in enumerate(card.gates, 1)]
+    lines += [f"  {'pass' if g.passed else ' -  ' if g.passed is None else 'FAIL'}  {n}. {g.name:{max(len(x.name) for x in card.gates)}}  {g.seen}" for n, g in enumerate(card.gates, 1)]
     lines.append("")
     if card.ready:
         return "\n".join([*lines, "6 of 6. You're the first one I know of. Please open an issue and show me: https://github.com/MexicanHotChocolate/trench-bot/issues",
                           "It means that nothing in here could prove you wrong. It doesn't mean that you'll win tomorrow. What you do with your money is up to you."])
-    stopped = next(g for g in card.gates if not g.passed)
-    return "\n".join([*lines, f"NOT READY FOR REAL MONEY: {card.passed} of {len(GATES)}", f"Next: {NEXT[stopped.name]}"])
+    stopped = next(k for k, g in enumerate(card.gates) if not g.passed)
+    advice = LOST_IT if stopped == 1 and card.gates[1].name == LATER else NEXT[stopped]
+    return "\n".join([*lines, f"NOT READY FOR REAL MONEY: {card.passed} of {len(GATES)}", f"Next: {advice}"])
 
 
 def table(cards: Sequence[Card]) -> str:
@@ -158,6 +163,7 @@ def main(arguments: list[str] | None = None) -> int:
     ask.add_argument("--live", action="store_true", help="these trades were made live, on paper or for real")
     ask.add_argument("--more", action="store_true", help="it also has to win on a second day")
     ask.add_argument("--tried", type=int, help="how many versions you tried, this one included")
+    ask.add_argument("--most", type=float, default=100.0, help="what one trade can lose at most, in %% of its stake, if a stop really holds")
     ask.add_argument("--stake", type=float, help="what went into every trade, if the file doesn't say it")
     ask.add_argument("--all", action="store_true", help="everybody who has taken it so far")
     a = ask.parse_args(arguments)
@@ -177,7 +183,7 @@ def main(arguments: list[str] | None = None) -> int:
                     day = more.launches()
             print(tell(of_rule(a.file, a.tried, day)))
         else:
-            print(tell(of_trades(a.file.name, read(a.file.read_text(encoding="utf-8-sig"), a.stake), a.tried or 1, a.live)))
+            print(tell(of_trades(a.file.name, read(a.file.read_text(encoding="utf-8-sig"), a.stake), a.tried or 1, a.live, a.most)))
     except (CantRead, engine.RuleError) as exc:
         print(exc)
         return 1
