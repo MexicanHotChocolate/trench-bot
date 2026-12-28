@@ -27,7 +27,7 @@ def sheet(width: float, height: float) -> str:
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 @page{{size:{width}pt {height}pt;margin:0}}*{{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 body{{margin:0;position:relative;width:{width}pt;height:{height - 1}pt;overflow:hidden;color:#e0230f;font-family:Arial,Helvetica,sans-serif}}
-b{{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-52deg);white-space:nowrap;text-align:center;line-height:1.05;opacity:.2;font-size:{height / 7.2:.0f}pt;font-weight:900}}
+b{{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-52deg);white-space:nowrap;text-align:center;line-height:1.05;opacity:.2;font-size:{height / 13:.0f}pt;font-weight:900}}
 small{{display:block;font-size:{height / 27:.0f}pt}}i{{position:absolute;left:-40%;width:180%;transform:rotate(-52deg);white-space:nowrap;font:700 7.5pt Arial,Helvetica,sans-serif;opacity:.3;letter-spacing:.04em}}
 </style></head><body>{rows}<b>{OWNER.upper()}<small>{HOME}</small></b></body></html>"""
 
