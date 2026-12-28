@@ -15,7 +15,7 @@ from luck.engine import CantRead, judge, read, words
 
 def report(j: dict[str, Any]) -> str:
     what, why = words(j)
-    lines = [what.upper(), why, "", f"{j['trades']:,} trades" + (f" in {j['things']:,} different coins or markets" if j["things"] > 1 else "") + f", {j['won']:.0%} of them won",
+    lines = [what.upper(), why, "", f"{j['trades']:,} trades" + (f" ({j['decisions']:,} {'decision' if j['decisions'] == 1 else 'decisions'})" if j["decisions"] < j["trades"] else "") + (f" in {j['things']:,} different coins or markets" if j["things"] > 1 else "") + f", {j['won']:.0%} of them won",
              f"  on average        {j['average']:+8.1f}%   (95% range {j['low']:+.1f} to {j['high']:+.1f})", f"  a typical one     {j['typical']:+8.1f}%", f"  without the best  {j['without_best']:+8.1f}%   (the best one made {j['best']:+,.0f}%)",
              f"  first half        {j['first_half']:+8.1f}%", f"  second half       {j['second_half']:+8.1f}%", f"  the gamblers' 1   {j['money']:8.2f}    (proof is {j['goal']:,.0f})"]
     if j["few"]:

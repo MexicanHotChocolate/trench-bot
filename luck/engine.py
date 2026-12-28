@@ -27,6 +27,7 @@ BETS, PROOF = (0.02, 0.05, 0.1, 0.2, 0.35, 0.5), 100.0  # like the bot's own pro
 DRAWS, SEED = 1000, 7
 SHARES = (0.01, 0.05, 0.1, 0.25)  # of the whole account in one trade
 LEAST = 20
+WINDOW = 3600  # seconds: with only one time per trade we don't know which were open together, so trades within an hour of the one before count as one decision
 
 NAMES = {  # what other programs call their columns, the best one first
     "percent": ("roi_pct", "profit_pct", "pnl_pct", "return_pct", "net_pnl_%", "profit_%", "pnl_%", "return_%", "roi_%", "net_p&l_%", "p&l_%", "gain_%", "change_%", "roi", "profit_percent", "return_percent", "percent"),
@@ -54,6 +55,7 @@ class Trades:
     who: list[str]
     notes: list[str] = field(default_factory=list)  # how the file was read
     timed: bool = True
+    one_time: bool = False  # only one time per trade was given, so close trades count as one decision
 
 
 def _name(text: str) -> str:
@@ -163,17 +165,48 @@ def read(text: str, stake: float | None = None) -> Trades:
     closed = [_moment(rows[i].get(column["closed"])) if column["closed"] else math.nan for i in good]
     either = [o if math.isfinite(o) else c for o, c in zip(opened, closed, strict=True)]
     timed = all(math.isfinite(t) for t in either)
+    one_time = False
     if timed:
         begin = np.array(either)
         end = np.array([c if math.isfinite(c) and c >= o else o for o, c in zip(either, closed, strict=True)])
-        if not column["closed"] or not column["opened"]:
-            notes.append("only one time per trade, so I assume that no two were open at once")
+        one_time = not any(math.isfinite(o) and math.isfinite(c) for o, c in zip(opened, closed, strict=True))
     else:
         begin = end = np.arange(len(good), dtype=float)
         notes.append("no times I can read, so I take the trades in the order of the file, one after the other")
     order = np.argsort(begin, kind="stable")
+    ordered_result = np.array([results[good[i]] for i in order])
+    ordered_begin = begin[order]
+    if one_time:
+        n_groups = len(decisions(ordered_result, ordered_begin))
+        n_trades = len(ordered_result)
+        notes.append(f"only one time per trade, so trades within an hour of each other count as one decision ({n_groups:,} {'decision' if n_groups == 1 else 'decisions'} out of {n_trades:,} {'trade' if n_trades == 1 else 'trades'}). Give me the opening and the closing time and I can be exact")
     name = lambda kind, other: [str(rows[good[i]].get(column[kind]) or other) if column[kind] else other for i in order]  # noqa: E731
-    return Trades(np.array([results[good[i]] for i in order]), begin[order], end[order], name("what", ""), name("who", "all"), notes, timed)
+    return Trades(ordered_result, ordered_begin, end[order], name("what", ""), name("who", "all"), notes, timed, one_time)
+
+
+def decisions(result: Sequence[float], opened: Sequence[float]) -> np.ndarray:
+    """Group sorted trades where a new decision starts more than WINDOW seconds after the last trade, returning each group's average result."""
+    if len(result) == 0:
+        return np.array([], dtype=float)
+    out: list[float] = []
+    total, count = float(result[0]), 1
+    for i in range(1, len(result)):
+        if float(opened[i]) - float(opened[i - 1]) > WINDOW:
+            out.append(total / count)
+            total, count = float(result[i]), 1
+        else:
+            total += float(result[i])
+            count += 1
+    out.append(total / count)
+    return np.array(out, dtype=float)
+
+
+def _gamble(bets: np.ndarray, opened: np.ndarray, closed: np.ndarray, one_time: bool) -> tuple[np.ndarray, float]:
+    if one_time:
+        grouped = decisions(bets, opened)
+        seq = np.arange(len(grouped), dtype=float)
+        return grouped, gamblers(grouped, seq, seq)
+    return bets, gamblers(bets, opened, closed)
 
 
 def follow(result: Sequence[float], opened: Sequence[float], closed: Sequence[float]) -> tuple[float, float, float]:
@@ -273,7 +306,8 @@ def judge(t: Trades, tried: int = 1, most: float = 100.0) -> dict[str, Any]:
     best = np.sort(r)[::-1]
     left = np.cumsum(best[::-1])[::-1]  # what is left without the best 0, 1, 2 ... trades
     few = next((k for k in range(1, max(3, n // 20) + 1) if k < n and left[k] <= 0), None) if average > 0 else None
-    money = gamblers(bets, t.opened, t.closed)
+    grouped_bets, money = _gamble(bets, t.opened, t.closed, t.one_time)
+    n_decisions = len(grouped_bets)
     goal = PROOF * tried
     half = n // 2
     who: dict[str, list[int]] = {}
@@ -282,9 +316,9 @@ def judge(t: Trades, tried: int = 1, most: float = 100.0) -> dict[str, Any]:
     each = []
     for w, at in who.items():
         own = np.array(at)
-        each.append({"name": w, "trades": len(at), "average": float(r[own].mean()), "money": gamblers(bets[own], t.opened[own], t.closed[own]) if len(who) > 1 else money})
+        each.append({"name": w, "trades": len(at), "average": float(r[own].mean()), "money": _gamble(bets[own], t.opened[own], t.closed[own], t.one_time)[1] if len(who) > 1 else money})
     each.sort(key=lambda e: (e["trades"] < LEAST, -math.floor(e["money"] * 1e9 + 0.5), e["name"]))  # two lucky trades don't make the best bot
-    if n < LEAST:
+    if n_decisions < LEAST:
         verdict = "few"
     elif average <= 0:
         verdict = "loses"
@@ -294,9 +328,9 @@ def judge(t: Trades, tried: int = 1, most: float = 100.0) -> dict[str, Any]:
         verdict = "close"
     else:
         verdict = "luck"
-    return {"verdict": verdict, "trades": n, "things": len(set(t.what)), "won": float((r > 0).mean()), "average": average, "low": average - 1.96 * error, "high": average + 1.96 * error, "typical": float(np.sort(r)[n // 2]),
+    return {"verdict": verdict, "trades": n, "decisions": n_decisions, "things": len(set(t.what)), "won": float((r > 0).mean()), "average": average, "low": average - 1.96 * error, "high": average + 1.96 * error, "typical": float(np.sort(r)[n // 2]),
             "best": float(best[0]), "worst": float(best[-1]), "without_best": float(left[1] / (n - 1)) if n > 1 else 0.0, "few": few, "first_half": float(r[:half].mean()) if half else average, "second_half": float(r[half:].mean()),
-            "money": money, "goal": goal, "tried": tried, "most": float(most), "needed": still_needed(bets, goal) if average > 0 else None, "futures": futures(r), "who": each, "odd": odd(t), "notes": t.notes}
+            "money": money, "goal": goal, "tried": tried, "most": float(most), "needed": still_needed(grouped_bets, goal) if average > 0 else None, "futures": futures(r), "who": each, "odd": odd(t), "notes": t.notes}
 
 
 def words(j: dict[str, Any]) -> tuple[str, str]:
@@ -304,12 +338,15 @@ def words(j: dict[str, Any]) -> tuple[str, str]:
     chance = j["money"] / j["tried"]  # every try is another chance to get lucky
     many = f" after {j['tried']} tries" if j["tried"] > 1 else ""
     if j["verdict"] == "few":
+        if j["decisions"] < j["trades"]:
+            return "Too few trades", f"{j['decisions']:,} {'decision' if j['decisions'] == 1 else 'decisions'} out of {j['trades']:,} trades {'says' if j['decisions'] == 1 else 'say'} nothing, good or bad. Come back with at least {LEAST}, better a few hundred."
         return "Too few trades", f"{j['trades']} trades say nothing, good or bad. Come back with at least {LEAST}, better a few hundred."
     if j["verdict"] == "loses":
         return "It loses money", f"{j['average']:+.1f}% per trade on average." + (" It could still be bad luck, the range goes above zero." if j["high"] > 0 else " And that's no bad luck, the whole range is below zero.")
     if j["verdict"] == "real":
         return "That's not luck", f"Without a real edge you'd get this far at most once in {min(chance, 1e6):,.0f} times{many}. It only counts if the prices, the fees and the delays in these trades were real, and markets change."
-    more = f" About {j['needed']:,} more trades like these would be proof." if j["needed"] else " With results like these it would never become a proof, because the losses eat the wins."
+    unit = "decisions" if j["decisions"] < j["trades"] else "trades"
+    more = f" About {j['needed']:,} more {unit} like these would be proof." if j["needed"] else " With results like these it would never become a proof, because the losses eat the wins."
     if j["worst"] > -j["most"] / 4:
         more += f" It would go faster with a real limit: I assume that one trade can lose {j['most']:g}%, and your worst one lost {max(0.0, -j['worst']):.1f}%."
     if j["verdict"] == "close":

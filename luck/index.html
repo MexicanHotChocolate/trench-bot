@@ -97,6 +97,7 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
 <script>"use strict";
 // The same as engine.py, for the browser. tests/luck.py checks that both give the same answers.
 const BETS = [0.02, 0.05, 0.1, 0.2, 0.35, 0.5], PROOF = 100, DRAWS = 1000, SEED = 7, SHARES = [0.01, 0.05, 0.1, 0.25], LEAST = 20;
+const WINDOW = 3600; // seconds: with only one time per trade we don't know which were open together, so trades within an hour of the one before count as one decision
 const NAMES = {
   percent: ["roi_pct", "profit_pct", "pnl_pct", "return_pct", "net_pnl_%", "profit_%", "pnl_%", "return_%", "roi_%", "net_p&l_%", "p&l_%", "gain_%", "change_%", "roi", "profit_percent", "return_percent", "percent"],
   ratio: ["profit_ratio", "return_ratio", "pnl_ratio", "returnpct", "return"],
@@ -208,18 +209,49 @@ function read(text, stake = null) {
   if (!good.length) throw new CantRead("None of the rows has a result I can read.");
   const opened = good.map((i) => (column.opened ? toMoment(rows[i][column.opened]) : NaN)), closed = good.map((i) => (column.closed ? toMoment(rows[i][column.closed]) : NaN));
   const either = opened.map((o, k) => (Number.isFinite(o) ? o : closed[k])), timed = either.every(Number.isFinite);
-  let begin, end;
+  let begin, end, oneTime = false;
   if (timed) {
     begin = either;
     end = either.map((o, k) => (Number.isFinite(closed[k]) && closed[k] >= o ? closed[k] : o));
-    if (!column.closed || !column.opened) notes.push("only one time per trade, so I assume that no two were open at once");
+    oneTime = !opened.some((o, k) => Number.isFinite(o) && Number.isFinite(closed[k]));
   } else {
     begin = end = good.map((_, k) => k);
     notes.push("no times I can read, so I take the trades in the order of the file, one after the other");
   }
   const order = begin.map((_, k) => k).sort((a, b) => begin[a] - begin[b] || a - b);
+  const orderedResult = order.map((k) => results[good[k]]), orderedBegin = order.map((k) => begin[k]);
+  if (oneTime) {
+    const nGroups = decisions(orderedResult, orderedBegin).length, nTrades = orderedResult.length;
+    notes.push(`only one time per trade, so trades within an hour of each other count as one decision (${nGroups.toLocaleString("en-US")} ${nGroups === 1 ? "decision" : "decisions"} out of ${nTrades.toLocaleString("en-US")} ${nTrades === 1 ? "trade" : "trades"}). Give me the opening and the closing time and I can be exact`);
+  }
   const name = (kind, other) => order.map((k) => (column[kind] ? String(rows[good[k]][column[kind]] || other) : other));
-  return { result: order.map((k) => results[good[k]]), opened: order.map((k) => begin[k]), closed: order.map((k) => end[k]), what: name("what", ""), who: name("who", "all"), notes, timed };
+  return { result: orderedResult, opened: orderedBegin, closed: order.map((k) => end[k]), what: name("what", ""), who: name("who", "all"), notes, timed, one_time: oneTime };
+}
+
+function decisions(result, opened) {
+  if (!result.length) return [];
+  const out = [];
+  let total = result[0], count = 1;
+  for (let i = 1; i < result.length; i++) {
+    if (opened[i] - opened[i - 1] > WINDOW) {
+      out.push(total / count);
+      total = result[i];
+      count = 1;
+    } else {
+      total += result[i];
+      count += 1;
+    }
+  }
+  out.push(total / count);
+  return out;
+}
+
+function gamble(bets, opened, closed, oneTime) {
+  if (oneTime) {
+    const grouped = decisions(bets, opened), seq = grouped.map((_, i) => i);
+    return [grouped, gamblers(grouped, seq, seq)];
+  }
+  return [bets, gamblers(bets, opened, closed)];
 }
 
 function gamblers(result, opened, closed) {
@@ -314,23 +346,27 @@ function judge(t, tried = 1, most = 100) {
   const left = [];
   for (let k = 0, s = 0; k < n; k++) left[n - 1 - k] = s += sorted[k];
   const few = average > 0 ? left.findIndex((x, k) => k > 0 && k <= Math.max(3, Math.floor(n / 20)) && x <= 0) : -1;
-  const money = gamblers(bets, opened, closed), goal = PROOF * tried, half = Math.floor(n / 2), at = new Map();
+  const [groupedBets, money] = gamble(bets, opened, closed, t.one_time), nDecisions = groupedBets.length, goal = PROOF * tried, half = Math.floor(n / 2), at = new Map();
   who.forEach((w, i) => (at.has(w) ? at.get(w).push(i) : at.set(w, [i])));
   const own = (list, idx) => idx.map((i) => list[i]);
-  const each = [...at].map(([name, i]) => ({ name, trades: i.length, average: mean(own(r, i)), money: at.size > 1 ? gamblers(own(bets, i), own(opened, i), own(closed, i)) : money }));
+  const each = [...at].map(([name, i]) => ({ name, trades: i.length, average: mean(own(r, i)), money: at.size > 1 ? gamble(own(bets, i), own(opened, i), own(closed, i), t.one_time)[1] : money }));
   each.sort((a, b) => (a.trades < LEAST) - (b.trades < LEAST) || Math.floor(b.money * 1e9 + 0.5) - Math.floor(a.money * 1e9 + 0.5) || (a.name < b.name ? -1 : 1));
-  const verdict = n < LEAST ? "few" : average <= 0 ? "loses" : money >= goal ? "real" : money * 5 >= goal ? "close" : "luck";
-  return { verdict, trades: n, things: new Set(what).size, won, average, low: average - 1.96 * error, high: average + 1.96 * error, typical: sorted[Math.floor(n / 2)], best: sorted[n - 1], worst: sorted[0],
+  const verdict = nDecisions < LEAST ? "few" : average <= 0 ? "loses" : money >= goal ? "real" : money * 5 >= goal ? "close" : "luck";
+  return { verdict, trades: n, decisions: nDecisions, things: new Set(what).size, won, average, low: average - 1.96 * error, high: average + 1.96 * error, typical: sorted[Math.floor(n / 2)], best: sorted[n - 1], worst: sorted[0],
     without_best: n > 1 ? left[1] / (n - 1) : 0, few: few < 0 ? null : few, first_half: half ? mean(r.slice(0, half)) : average, second_half: mean(r.slice(half)), money, goal, tried,
-    most, needed: average > 0 ? stillNeeded(bets, goal) : null, futures: futures(r), who: each, odd: odd(t), notes: t.notes };
+    most, needed: average > 0 ? stillNeeded(groupedBets, goal) : null, futures: futures(r), who: each, odd: odd(t), notes: t.notes };
 }
 
 function words(j) {
   const signed = (v) => (v < 0 ? "-" : "+") + Math.abs(v).toFixed(1), whole = (v) => Math.round(v).toLocaleString("en-US"), chance = j.money / j.tried, many = j.tried > 1 ? ` after ${j.tried} tries` : "";
-  if (j.verdict === "few") return ["Too few trades", `${j.trades} trades say nothing, good or bad. Come back with at least ${LEAST}, better a few hundred.`];
+  if (j.verdict === "few") {
+    if (j.decisions < j.trades) return ["Too few trades", `${whole(j.decisions)} ${j.decisions === 1 ? "decision" : "decisions"} out of ${whole(j.trades)} trades ${j.decisions === 1 ? "says" : "say"} nothing, good or bad. Come back with at least ${LEAST}, better a few hundred.`];
+    return ["Too few trades", `${j.trades} trades say nothing, good or bad. Come back with at least ${LEAST}, better a few hundred.`];
+  }
   if (j.verdict === "loses") return ["It loses money", `${signed(j.average)}% per trade on average.${j.high > 0 ? " It could still be bad luck, the range goes above zero." : " And that's no bad luck, the whole range is below zero."}`];
   if (j.verdict === "real") return ["That's not luck", `Without a real edge you'd get this far at most once in ${whole(Math.min(chance, 1e6))} times${many}. It only counts if the prices, the fees and the delays in these trades were real, and markets change.`];
-  let more = j.needed ? ` About ${j.needed.toLocaleString("en-US")} more trades like these would be proof.` : " With results like these it would never become a proof, because the losses eat the wins.";
+  const unit = j.decisions < j.trades ? "decisions" : "trades";
+  let more = j.needed ? ` About ${j.needed.toLocaleString("en-US")} more ${unit} like these would be proof.` : " With results like these it would never become a proof, because the losses eat the wins.";
   if (j.worst > -j.most / 4) more += ` It would go faster with a real limit: I assume that one trade can lose ${j.most}%, and your worst one lost ${Math.max(0, -j.worst).toFixed(1)}%.`;
   if (j.verdict === "close") return ["Good sign, but no proof", `Without any edge you'd get this far at most once in ${whole(chance)} times${many}, and I want ${PROOF}.${more}`];
   const why = j.money <= 1.05 ? "A gambler who followed these trades would have made nothing, although the average is above zero."
@@ -352,10 +388,11 @@ const signed = (v) => `${v < 0 ? "-" : "+"}${Math.abs(v).toFixed(1)}%`;
 
 function exam(t, tried = 1, live = false, most = 100) {
   const r = t.result, n = r.length, average = mean(r), later = mean(r.slice(Math.floor(n / 2))), goal = PROOF * Math.max(1, Math.floor(tried));
-  const rest = n > LUCKY ? mean([...r].sort((a, b) => a - b).slice(0, -LUCKY)) : 0, worse = mean(r.map((x) => x - WORSE)), money = gamblers(r.map((x) => (x * 100) / most), t.opened, t.closed);
-  const days = !live ? null : t.timed ? new Set(t.opened.map((s) => Math.floor(s / 86400))).size : 0, count = (v) => v.toLocaleString("en-US");
+  const rest = n > LUCKY ? mean([...r].sort((a, b) => a - b).slice(0, -LUCKY)) : 0, worse = mean(r.map((x) => x - WORSE)), [grouped, money] = gamble(r.map((x) => (x * 100) / most), t.opened, t.closed, t.one_time);
+  const count = (v) => v.toLocaleString("en-US"), decisionsCount = grouped.length, days = !live ? null : t.timed ? new Set(t.opened.map((s) => Math.floor(s / 86400))).size : 0;
+  const gate1 = decisionsCount < n ? `${count(decisionsCount)} ${decisionsCount === 1 ? "decision" : "decisions"} out of ${count(n)} trades (it takes ${ENOUGH})` : `${count(n)} (it takes ${ENOUGH})`;
   const gates = [
-    ["Enough trades", n >= ENOUGH, `${count(n)} (it takes ${ENOUGH})`],
+    ["Enough trades", decisionsCount >= ENOUGH, gate1],
     ["Still wins in the later half", average > 0 && later > 0, `${signed(average)} per trade, ${signed(later)} in the later half`],
     [`Still wins without its best ${LUCKY}`, rest > 0, n > LUCKY ? signed(rest) : "not enough trades"],
     ["Survives a bad day", worse > 0, `${signed(worse)} with late orders and worse prices`],
@@ -366,7 +403,7 @@ function exam(t, tried = 1, live = false, most = 100) {
   return { gates, passed, ready: passed === gates.length, next: passed === gates.length ? null : NEXT[gates.findIndex((g) => !g.passed)] };
 }
 
-if (typeof module !== "undefined") module.exports = { exam, BETS, PROOF, CantRead, read, gamblers, noise, futures, judge, words, toNumber, toMoment };
+if (typeof module !== "undefined") module.exports = { exam, BETS, PROOF, WINDOW, CantRead, read, decisions, gamblers, noise, futures, judge, words, toNumber, toMoment };
 </script>
 <script id="example" type="text/csv">opened_at,closed_at,coin,bot,roi_pct
 2026-11-17T04:37:19Z,2026-11-17T04:38:51Z,0001,Bot_01,-3.38
@@ -2263,7 +2300,7 @@ function show(j, t, x) {
   $("why").textContent = why + (j.few ? ` All of the profit comes from ${only}.` : "");
   $("gates").hidden = $("luckband").hidden = $("details").hidden = false;
   rows("facts", [
-    [`Average of ${plural(j.trades, "trade")}`, pct(j.average)], ["Where the true average probably is", `${pct(j.low)} to ${pct(j.high)}`], ["A typical trade", pct(j.typical)], ["Average without the best trade", pct(j.without_best)],
+    [`Average of ${plural(j.trades, "trade")}${j.decisions < j.trades ? ` (${plural(j.decisions, "decision")})` : ""}`, pct(j.average)], ["Where the true average probably is", `${pct(j.low)} to ${pct(j.high)}`], ["A typical trade", pct(j.typical)], ["Average without the best trade", pct(j.without_best)],
     ["Trades that won", `${Math.round(100 * j.won)}%`], ["First half, second half", `${pct(j.first_half)}, ${pct(j.second_half)}`], ["What the gambler has", `${j.money < 1000 ? j.money.toFixed(2) : Math.round(Math.min(j.money, 1e9)).toLocaleString("en-US")} of ${j.goal.toLocaleString("en-US")}`]]);
   $("oddbox").hidden = !j.odd.length;
   points("odd", j.odd);
