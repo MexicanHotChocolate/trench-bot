@@ -6,7 +6,7 @@
 
 <p align="center"><a href="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml"><img src="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT"></a> <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+"></p>
 
-<p align="center"><a href="https://discord.gg/tcXUMtk5aD"><img src="images/discord.svg" alt="Come dig with me. Somebody is digging a trench, and the spot next to them is still free. Join the Trench Bot Discord" width="100%"></a></p>
+<p align="center"><a href="https://discord.gg/tcXUMtk5aD"><img src="images/discord.svg" alt="Join the Trench Bot Discord" width="100%"></a></p>
 
 <p align="center"><b>Want to be a contributor? <a href="https://discord.gg/tcXUMtk5aD">Join the Discord</a> and press "Apply as Builder".</b><br>It's also where you get the updates, and where you can show your bot.</p>
 
