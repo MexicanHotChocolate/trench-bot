@@ -1,6 +1,6 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="Trench Bot" height="64"></picture></p>
 
-<p align="center">A training ground for trading bots. Train one, or bring your own,<br>and find out if it's ready for real money <i>before</i> it costs you any.</p>
+<p align="center">Training AI models in every way I can think of,<br>until one of them is good enough to trade with real money.</p>
 
 <p align="center"><b><a href="https://mexicanhotchocolate.github.io/trench-bot/">Try it in the browser</a></b> or <a href="https://discord.gg/zMzrgR82ry">come to the Discord</a></p>
 
@@ -8,17 +8,35 @@
 
 ![The road: train a bot, then six gates, then real money. My AI has passed 1 of 6, nobody is at the end yet](images/road.svg)
 
-Every trading bot looks great in its own backtest. Mine made +23.6% per trade, and I was super happy. Then I tested it on a day it had never seen, and it lost 8.8%. Most of the profit had come from one single person, and the AI had learned them by heart.
+The goal is one AI that can trade with real money. I don't know which way of training gets there, so I'm trying all of them: small models built from scratch, big pretrained ones, and bots that keep learning while they run. And you can train yours in here too.
 
-I think nearly everybody who builds a bot, trains one, buys one or trades by hand runs into this, and most people find out with real money. So this is what I wish I'd had: one road from the first idea to a bot that may trade real money, with six gates on the way that don't let you fool yourself.
+The hard part is knowing when one is really good. Every trading bot looks great in its own backtest. Mine made +23.6% per trade, and I was super happy. Then I tested it on a day it had never seen, and it lost 8.8%. Most of the profit had come from one single person, and the AI had learned them by heart.
 
-At the end of it is the final bot. **It doesn't exist yet.** I'm training mine in here, everything in this repo is part of that, and you can train yours on the same road. Everybody takes the same exam. Nobody has passed it yet, me included.
+So every model goes through the same exam before it may touch real money: six gates that don't let you fool yourself. It works for any other bot as well, and for the trades you make by hand.
+
+At the end of it is the final bot. **It doesn't exist yet.** Nobody has passed it yet, me included.
+
+## Every way I've trained it so far
+
+| Method | How it learns | What came out |
+|---|---|---|
+| Decision trees ([the pilot](docs/pilot.md)) | from what buying at every single moment would have made | +23.6% per trade on my recordings, -8.8% on a day it had never seen |
+| The same on 18 times more coins (`more_ai`) | 11,149 launches from two different months | -0.1% per trade, the closest one so far |
+| Small transformers, [built from scratch](radar/README.md) | read a coin's trades like words in a sentence | good at seeing crashes coming, but a bot that only listens to them loses 10.3% per trade |
+| A model [pretrained on tables](big/README.md) | reads solved examples, no training at all | knows as much from 3,000 examples as my trees from 29,000, still loses |
+| A [1.7B language model](big/README.md) (Qwen3) that reads trades instead of text | thin new layers in a model that already learned from a big part of the internet | ready to go, I haven't trained it yet |
+| Learning while it runs | after 500 new coins it trains again, and the new one has to beat the old one | works, but it hasn't made the pilot profitable |
+| 20 bots with rules, no AI | they don't, that's the comparison | -3.7% per trade, live on paper |
+
+Everything else I tried is in [what didn't work](docs/what-failed.md). Know a way that's missing? [That's the most wanted one](https://github.com/MexicanHotChocolate/trench-bot/issues/19).
 
 ## Build it with me
 
-The six gates are supposed to stop every bot that only got lucky. I want you to prove them wrong.
+I'm looking for two kinds of people: those who can train a better model, and those who can prove that it isn't better.
 
-It can be done: [a bot with no edge at all gets 6 of 6](https://github.com/MexicanHotChocolate/trench-bot/issues/11) if it opens ten coins at once, because the exam counts one lucky moment ten times. Which other assumption breaks? Send it the strangest trade history you can come up with, or attack the statistics behind [gate 5](luck/README.md).
+For the first ones, [bring a way of training that nobody here has tried](https://github.com/MexicanHotChocolate/trench-bot/issues/19). The recorded coins, the fees and the late orders are all there, you only bring the idea.
+
+For the second ones, the six gates are supposed to stop every bot that only got lucky, and that can be broken: [a bot with no edge at all gets 6 of 6](https://github.com/MexicanHotChocolate/trench-bot/issues/11) if it opens ten coins at once, because the exam counts one lucky moment ten times. Which other assumption breaks? Send it the strangest trade history you can come up with, or attack the statistics behind [gate 5](luck/README.md).
 
 There's also a lot to harden in the code: the exam runs in Python and in JavaScript and both have to agree on every gate, the file reader has to cope with every export people throw at it, and the live trading has to survive a server that loses trades.
 
