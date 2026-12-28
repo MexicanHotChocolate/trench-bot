@@ -52,7 +52,8 @@ def _in_the_browser(check: Check) -> None:
         r[rng.integers(0, n, int(rng.integers(0, 4)))] = 700
         opened = start + np.sort(rng.integers(0, 86_400 * int(rng.choice([2, 13, 40])), n))
         lines = [f"{datetime.fromtimestamp(int(o), UTC).isoformat()},{datetime.fromtimestamp(int(o) + 60, UTC).isoformat()},{x}" for o, x in zip(opened, r, strict=True)]
-        text = "\n".join(["opened_at,closed_at,roi_pct", *lines] if k % 5 else ["roi_pct", *map(str, r)])
+        one = [f"{datetime.fromtimestamp(int(o), UTC).isoformat()},{x}" for o, x in zip(opened, r, strict=True)]
+        text = "\n".join(["time,roi_pct", *one] if k % 5 == 1 else ["opened_at,closed_at,roi_pct", *lines] if k % 5 else ["roi_pct", *map(str, r)])
         cases.append((text, int(rng.choice([1, 1, 30])), bool(k % 2), float(rng.choice([100, 100, 250]))))
     here = [exam.of_trades("x", read(text), tried, live, most) for text, tried, live, most in cases]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

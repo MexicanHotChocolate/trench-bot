@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import UTC, datetime, timedelta
 import functools
 import io
 import json
 import math
+import random
 import re
 import shutil
 import sqlite3
@@ -37,6 +39,7 @@ from luck.engine import (
     words,
 )
 from luck.page import build, example
+from road import exam as road_exam
 
 HOME = Path(__file__).resolve().parents[1]
 FREQTRADE = json.dumps({"strategy": {"Mine": {"trades": [
@@ -102,6 +105,36 @@ def check_luck(check: Callable[[str, bool], None]) -> None:
     lucky = judge(read(lists[3]))
     check("luck: a profit that is one lucky trade, and a list without losses, are pointed out", lucky["few"] == 1 and lucky["verdict"] == "luck" and lucky["without_best"] == -1.0 and "Not a single trade lost" in judge(read(lists[2]))["odd"][0])
 
+    # Issue 11: one time per trade groups decisions within an hour
+    flips_fn = lambda s: (lambda q: [q.choice((20.0, -20.0)) for _ in range(30)])(random.Random(s))  # noqa: E731
+    best_run = flips_fn(max(range(20), key=lambda s: sum(flips_fn(s))))
+    q_ten, t0 = random.Random(1), datetime(2026, 11, 1, tzinfo=UTC)
+    ten_rows = [((t0 + timedelta(days=k, seconds=j)).isoformat(), f"c{k}_{j}", f"{r + q_ten.uniform(-1, 1):.2f}") for k, r in enumerate(best_run) for j in range(10)]
+    ten_one = "time,coin,roi_pct\n" + "\n".join(f"{o},{c},{v}" for o, c, v in ten_rows)
+    ten_seq = "opened_at,closed_at,coin,roi_pct\n" + "\n".join(f"{o},{(datetime.fromisoformat(o) + timedelta(seconds=0.5)).isoformat()},{c},{v}" for o, c, v in ten_rows)
+    ten_over = "opened_at,closed_at,coin,roi_pct\n" + "\n".join(f"{o},{(datetime.fromisoformat(o) + timedelta(minutes=5)).isoformat()},{c},{v}" for o, c, v in ten_rows)
+    t_one, t_seq, t_over = read(ten_one), read(ten_seq), read(ten_over)
+    j_one, j_seq, j_over = judge(t_one), judge(t_seq), judge(t_over)
+    e_one, e_seq = road_exam.of_trades("ten", t_one, live=True), road_exam.of_trades("ten", t_seq, live=True)
+    check("luck: ten coins opened together with only one time count as 30 decisions out of 300 trades, failing gate 1 and gate 5",
+          t_one.one_time and "30 decisions out of 300 trades" in t_one.notes[-1] and j_one["decisions"] == 30 and j_one["verdict"] == "luck" and j_one["needed"] > 0
+          and e_one.gates[0].passed is False and "30 decisions out of 300 trades" in e_one.gates[0].seen and e_one.gates[4].passed is False and e_one.passed == 4)
+    check("luck: files with both opening and closing times stay unchanged to the last digit",
+          not t_seq.one_time and not t_over.one_time and j_seq["money"] == gamblers(t_seq.result, t_seq.opened, t_seq.closed) and j_over["money"] == gamblers(t_over.result, t_over.opened, t_over.closed)
+          and e_seq.ready and e_seq.gates[0].seen == "300 (it takes 50)")
+    daily_loss = "time,roi_pct\n" + "\n".join(f"{(t0 + timedelta(days=k)).isoformat()},{r}" for k, r in enumerate(rng.choice([-20.0, 20.0], 300)))
+    t_daily = read(daily_loss)
+    daily_edge = "time,roi_pct\n" + "\n".join(f"{(t0 + timedelta(days=k)).isoformat()},{r}" for k, r in enumerate([12.0, 9.0, -6.0, 15.0, -4.0] * 60))
+    t_edge = read(daily_edge)
+    e_edge = road_exam.of_trades("edge", t_edge, live=True)
+    few_groups = "time,roi_pct\n" + "\n".join(f"{(t0 + timedelta(days=k // 10, seconds=k % 10)).isoformat()},15.0" for k in range(50))
+    multi_one = "time,bot,roi_pct\n" + "\n".join(f"{(t0 + timedelta(days=k, seconds=j)).isoformat()},{'A' if j % 2 else 'B'},{r}" for k, r in enumerate(best_run) for j in range(10))
+    check("luck: 300 independent one-per-day trades lose no proof, and a real daily edge still passes gate 5",
+          judge(t_daily)["decisions"] == 300 and judge(t_daily)["money"] == gamblers(t_daily.result, t_daily.opened, t_daily.closed)
+          and judge(t_edge)["verdict"] == "real" and e_edge.gates[0].passed is True and e_edge.gates[0].seen == "300 (it takes 50)" and e_edge.gates[4].passed is True and e_edge.ready
+          and judge(read(few_groups))["verdict"] == "few" and "5 decisions out of 50 trades" in words(judge(read(few_groups)))[1]
+          and abs(judge(read(multi_one))["who"][0]["money"] - j_one["money"]) < 5.0)
+
     mine = judge(read(example()))
     page = (HOME / "luck" / "README.md").read_text(encoding="utf-8")
     top = mine["who"][0]
@@ -122,7 +155,7 @@ def check_luck(check: Callable[[str, bool], None]) -> None:
         check("luck: the command prints a report, and a missing file is no crash", codes == (0, 1) and "IT LOSES MONEY" in text.getvalue() and "Bot_10_g4" in text.getvalue() and "can't open" in text.getvalue())
         check("luck: index.html is built from the newest files", (HOME / "luck" / "index.html").read_text(encoding="utf-8") == build())
         if shutil.which("node"):
-            cases = [(example(), 1, 100), (FREQTRADE, 3, 100), (TRADINGVIEW, 1, 5), (BACKTESTING, 1, 100), (GERMAN, 1, 100), *((x, 2, 100) for x in lists)]
+            cases = [(example(), 1, 100), (FREQTRADE, 3, 100), (TRADINGVIEW, 1, 5), (BACKTESTING, 1, 100), (GERMAN, 1, 100), (ten_one, 1, 100), (daily_edge, 1, 100), (few_groups, 1, 100), (multi_one, 1, 100), *((x, 2, 100) for x in lists)]
             here = []
             for text_, tried, most in cases:
                 j = judge(read(text_), tried, float(most))
@@ -131,6 +164,11 @@ def check_luck(check: Callable[[str, bool], None]) -> None:
             script = 'const e = require("./luck/engine.js"); console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).map(([t, n, m]) => { const j = e.judge(e.read(t), n, m); return [j, e.words(j)]; })))'
             there = json.loads(subprocess.run(["node", "-e", script, str(file)], capture_output=True, text=True, encoding="utf-8", cwd=HOME, check=True).stdout)
             check("luck: the browser says exactly the same as Python", _same(here, there))
+            ex_file = Path(folder) / "ten.csv"
+            ex_file.write_text(ten_one, encoding="utf-8")
+            ex_js = json.loads(subprocess.run(["node", "-e", 'const e = require("./luck/engine.js"), t = e.read(require("fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify(e.exam(t, 1, true)))', str(ex_file)], capture_output=True, text=True, encoding="utf-8", cwd=HOME, check=True).stdout)
+            check("luck: ten_at_once fails gate 1 and gate 5 in the browser with the same words as Python",
+                  [(g.name, g.passed, g.seen) for g in e_one.gates] == [(g["name"], g["passed"], g["seen"]) for g in ex_js["gates"]] and e_one.passed == ex_js["passed"] == 4 and not ex_js["ready"])
     check("luck: the made-up futures are spread evenly", abs(float(noise(200_000).mean()) - 0.5) < 0.003 and abs(float((noise(200_000) < 0.1).mean()) - 0.1) < 0.003)
     _bots(check, rng)
 
