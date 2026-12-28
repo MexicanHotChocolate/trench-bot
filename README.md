@@ -2,7 +2,7 @@
 
 <p align="center">Training AI models in every way I can think of,<br>until one of them is good enough to trade with real money.</p>
 
-<p align="center"><b><a href="https://mexicanhotchocolate.github.io/trench-bot/">Try it in the browser</a></b> or <a href="https://discord.gg/zMzrgR82ry">come to the Discord</a></p>
+<p align="center"><b><a href="https://mexicanhotchocolate.github.io/trench-bot/">Try it in the browser</a></b> or <a href="https://discord.gg/tcXUMtk5aD">come to the Discord</a></p>
 
 <p align="center"><a href="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml"><img src="https://github.com/MexicanHotChocolate/trench-bot/actions/workflows/tests.yml/badge.svg" alt="tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license: MIT"></a> <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="python 3.12+"></p>
 
@@ -42,7 +42,7 @@ There's also a lot to harden in the code: the exam runs in Python and in JavaScr
 
 The [open issues](https://github.com/MexicanHotChocolate/trench-bot/issues) say which files each one is about and when it's done. New here? Start with a [good first issue](https://github.com/MexicanHotChocolate/trench-bot/issues?q=is%3Aopen+label%3A%22good+first+issue%22). For the hard ones look at [help wanted](https://github.com/MexicanHotChocolate/trench-bot/issues?q=is%3Aopen+label%3A%22help+wanted%22).
 
-Got a question, a wild idea or a bot to show? [Come to the Discord](https://discord.gg/zMzrgR82ry).
+Got a question, a wild idea or a bot to show? [Come to the Discord](https://discord.gg/tcXUMtk5aD).
 
 (There's no Trench Bot coin and there never will be. Nobody from here will ask for your wallet.)
 
