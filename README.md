@@ -47,6 +47,8 @@ def look(coin):
 
 `python start.py train` plays it through 612 real pump.fun launches, works out what buying at every single moment would have made (with all fees, and with orders that arrive late), and learns from that. If you'd rather write a rule yourself, that works too: [the playground](playground/README.md) has everything you can use, and seven examples.
 
+Those 612 launches come from a few hours, and an AI can learn a few hours by heart. `python start.py train --more` gets a whole extra day as well: 10,537 launches from October, one download of 15 MB (made from [pumpdata.fun's free day](https://huggingface.co/datasets/pumpdatafun/pump-fun-trades-sample), CC BY 4.0). Then my example AI makes 298 trades instead of 46, and -0.1% per trade instead of a lucky +21%. That's no profit yet, but nobody else in the table below gets that close with enough trades.
+
 `coin.chance` is my [crash radar](docs/findings.md). It says how likely it is that one person with a lot of wallets is behind the whole crowd.
 
 ## 2. The exam
@@ -67,7 +69,7 @@ NOT READY FOR REAL MONEY: 2 of 6
 Next: Let it trade more often, or for longer. With so few trades even a coin flip looks like a genius.
 ```
 
-+21% per trade on new coins! It would be easy to stop here and call it a winner. But take away its three best trades and it loses money.
++21% per trade on new coins! It would be easy to stop here and call it a winner. But take away its three best trades and it loses money. And with `--more` it has to win on a second day too, and there it loses 7.9% per trade.
 
 | Gate | What it stops |
 |---|---|
@@ -83,6 +85,7 @@ It takes rules, AIs, and the trades of any other bot as CSV or JSON, like Freqtr
 | Who | Gates | Average per trade | Trades |
 |---|---|---|---|
 | first_ai | 2 of 6 | +21.1% | 46 |
+| more_ai | 1 of 6 | -0.1% | 298 |
 | follow_the_crowd | 1 of 6 | -3.1% | 408 |
 | my 20 bots with rules, live on paper | 1 of 6 | -3.7% | 1,847 |
 | take_profit | 1 of 6 | -4.0% | 590 |
@@ -149,7 +152,7 @@ An AI assistant wrote most of the code. What to build, what to test and what not
 
 ## Help me break it
 
-Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 579 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 585 checks without internet (two of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
 This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 
