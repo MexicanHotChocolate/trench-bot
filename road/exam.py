@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 
-from luck.engine import PROOF, CantRead, Trades, gamblers, read
+from luck.engine import PROOF, CantRead, Trades, decisions as group_decisions, gamblers, read
 from playground import engine
 from playground.__main__ import RULES, load, remember
 
@@ -60,16 +60,17 @@ class Card:
         return self.passed == len(GATES)
 
 
-def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: float, tried: int = 1, live_days: int | None = None, where: str = "") -> Card:
+def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: float, tried: int = 1, live_days: int | None = None, where: str = "", decisions: int | None = None) -> Card:
     """``unseen``: the result of every trade in % that counts. ``bad_day``: the same with late orders and worse prices. ``money``: what the gamblers have made
     of 1 (luck/engine.py). ``live_days``: on how many different days they were made live, None for a backtest."""
     r, bad = np.asarray(unseen, float), np.asarray(bad_day, float)
     n, average = len(r), float(np.mean(r)) if len(r) else 0.0
     rest = float(np.sort(r)[:-LUCKY].mean()) if n > LUCKY else 0.0
     worse, goal = float(bad.mean()) if len(bad) else 0.0, PROOF * max(1, tried)
-    some = n > 0
+    some, count = n > 0, n if decisions is None else decisions
+    gate1 = f"{count:,} {'decision' if count == 1 else 'decisions'} out of {n:,} trades (it takes {ENOUGH})" if count < n else f"{n:,} (it takes {ENOUGH})"
     return Card(who, (
-        Gate(GATES[0], n >= ENOUGH, f"{n:,} (it takes {ENOUGH})"),
+        Gate(GATES[0], count >= ENOUGH, gate1),
         Gate(GATES[1], some and average > 0, f"{average:+.1f}% per trade{where}" if some else "no trades"),
         Gate(GATES[2], some and rest > 0, f"{rest:+.1f}%" if n > LUCKY else "not enough trades"),
         Gate(GATES[3], some and worse > 0, f"{worse:+.1f}% with late orders and worse prices" if some else "no trades"),
@@ -104,7 +105,14 @@ def of_trades(who: str, t: Trades, tried: int = 1, live: bool = False, most: flo
     them. The later half has to win as well: nobody can say here which trades were used to build the strategy, but usually it's the older ones."""
     r = t.result
     later = r[len(r) // 2:]
-    card = grade(who, r, r - WORSE, gamblers(r * (100 / most), t.opened, t.closed), tried, (len(set((t.opened // 86_400).tolist())) if t.timed else 0) if live else None)
+    bets = r * (100 / most)
+    if t.one_time:
+        grouped = group_decisions(bets, t.opened)
+        seq = np.arange(len(grouped), dtype=float)
+        money, count = gamblers(grouped, seq, seq), len(grouped)
+    else:
+        money, count = gamblers(bets, t.opened, t.closed), len(r)
+    card = grade(who, r, r - WORSE, money, tried, (len(set((t.opened // 86_400).tolist())) if t.timed else 0) if live else None, decisions=count)
     half = Gate(LATER, bool(r.mean() > 0 and later.mean() > 0), f"{r.mean():+.1f}% per trade, {later.mean():+.1f}% in the later half")
     return Card(who, (card.gates[0], half, *card.gates[2:]), card.average, card.trades)
 
@@ -153,7 +161,7 @@ def everybody(say: Callable[[str], None] = lambda _: None) -> list[Card]:
         cards.append(of_rule(path, tried=1))
     mine = read((ROOT / "results" / "paper_trades.csv").read_text(encoding="utf-8"))
     real = np.array([r > -99.9 for r in mine.result])  # an order that never went through is no trade
-    kept = Trades(mine.result[real], mine.opened[real], mine.closed[real], [w for w, k in zip(mine.what, real, strict=True) if k], [w for w, k in zip(mine.who, real, strict=True) if k], mine.notes, mine.timed)
+    kept = Trades(mine.result[real], mine.opened[real], mine.closed[real], [w for w, k in zip(mine.what, real, strict=True) if k], [w for w, k in zip(mine.who, real, strict=True) if k], mine.notes, mine.timed, mine.one_time)
     return [*cards, of_trades("my 20 bots with rules, live on paper", kept, live=True)]
 
 
