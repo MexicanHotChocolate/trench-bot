@@ -73,7 +73,7 @@ def grade(who: str, unseen: Sequence[float], bad_day: Sequence[float], money: fl
         Gate(GATES[2], some and rest > 0, f"{rest:+.1f}%" if n > LUCKY else "not enough trades"),
         Gate(GATES[3], some and worse > 0, f"{worse:+.1f}% with late orders and worse prices" if some else "no trades"),
         Gate(GATES[4], money >= goal and average > 0, f"a gambler made {money:,.1f} out of 1 (it takes {goal:,.0f})"),
-        Gate(GATES[5], None if live_days is None else live_days >= DAYS and n >= ENOUGH, "a backtest can't show that" if live_days is None else f"on {live_days} different days (it takes {DAYS})")), average, n)
+        Gate(GATES[5], None if live_days is None else live_days >= DAYS and n >= ENOUGH, "a backtest can't show that" if live_days is None else f"on {live_days} different day{'s' if live_days != 1 else ''} (it takes {DAYS})")), average, n)
 
 
 def of_rule(path: Path, tried: int | None = None, second_day: Iterable[dict[str, Any]] = ()) -> Card:
