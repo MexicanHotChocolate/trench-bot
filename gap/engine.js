@@ -111,6 +111,13 @@ function command(live) {
   return { name, range, text, first, last, pairs, fixed, data: `freqtrade download-data --timeframes ${frame} --timerange ${day(first, -Math.ceil(500 * candle / 1440) - 1)}-${day(last, 1)}`, both: `${text} --config user_data/config.json --config user_data/fixed_coins.json` };
 }
 
+// Out of many backtests, the one of this strategy that has the most days in common with the bot. If two have the same, the newer one.
+function pick(live, tests) {
+  const { name, first, last } = command(live);
+  const good = tests.map(t => { const b = fromBacktest(t.json, name); return { ...t, back: b, days: (b.name === name ? 1 : 0.01) * Math.max(0, Math.min(last, b.end) - Math.max(first, b.start)) }; });
+  return good.sort((a, b) => Math.abs(b.days - a.days) > 6e4 ? b.days - a.days : b.at - a.at)[0];
+}
+
 // ---- the answer ----
 const made = (t, a, b, fa, fb) => t.leverage * (t.short ? 1 - b * (1 + fb) / (a * (1 - fa)) : b * (1 - fb) / (a * (1 + fa)) - 1);
 const openAt = (list, when, but) => list.filter(t => t !== but && t.open <= when && (t.close == null || t.close > when));
@@ -198,4 +205,4 @@ function words(r) {
   return { top, text, guess };
 }
 
-if (typeof module !== "undefined") module.exports = { CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
+if (typeof module !== "undefined") module.exports = { pick, CantRead, unzip, backtestIn, sqlite, fromBacktest, fromLive, compare, command, advice, words, NAMES, WHY, made };
