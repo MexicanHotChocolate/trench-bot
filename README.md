@@ -16,11 +16,13 @@ At the end of it is the final bot. **It doesn't exist yet.** I'm training mine i
 
 ## Build it with me
 
-I'm opening up Trench Bot, and I'm looking for people to build it with me. I'm 16 and AI has helped me a lot with this project, so I need people who find what we both missed. Python, JavaScript, trading, design or just breaking things, all of it helps.
+The six gates are supposed to stop every bot that only got lucky. I want you to prove them wrong.
 
-It's unpaid. But if your work gets merged, your name is on the project for good, and you can put what you built on your resume or portfolio, with the commits to prove it.
+It can be done: [a bot with no edge at all gets 6 of 6](https://github.com/MexicanHotChocolate/trench-bot/issues/11) if it opens ten coins at once, because the exam counts one lucky moment ten times. Which other assumption breaks? Send it the strangest trade history you can come up with, or attack the statistics behind [gate 5](luck/README.md).
 
-Want in? [Tell me what you'd like to do](https://github.com/MexicanHotChocolate/trench-bot/issues/new?title=I%27d+like+to+help), or pick something from [how to help](CONTRIBUTING.md). A Discord and social media are coming, the links will be right here.
+There's also a lot to harden in the code: the exam runs in Python and in JavaScript and both have to agree on every gate, the file reader has to cope with every export people throw at it, and the live trading has to survive a server that loses trades.
+
+The [open issues](https://github.com/MexicanHotChocolate/trench-bot/issues) say which files each one is about and when it's done. New here? Start with a [good first issue](https://github.com/MexicanHotChocolate/trench-bot/issues?q=is%3Aopen+label%3A%22good+first+issue%22). For the hard ones look at [help wanted](https://github.com/MexicanHotChocolate/trench-bot/issues?q=is%3Aopen+label%3A%22help+wanted%22).
 
 (There's no Trench Bot coin and there never will be. Nobody from here will ask for your wallet.)
 
