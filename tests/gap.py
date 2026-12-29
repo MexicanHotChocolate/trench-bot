@@ -329,10 +329,17 @@ def check_gap(check: Callable[[str, bool], None]) -> None:
         c2.append({"db": str(f2 / "open1w.sqlite"), "cmd": True})
         _database(f2 / "bad_dates.sqlite", [{**bots["price"][1][0], "open_date": "", "close_date": None}]).close()
         c2.append({"db": str(f2 / "bad_dates.sqlite"), "back": str(f2 / "open1w.zip")})
+        ddl_db = f2 / "ddl_comments.sqlite"
+        con_ddl = sqlite3.connect(ddl_db)
+        con_ddl.execute("CREATE TABLE trades (-- leading comment\nid INTEGER PRIMARY KEY, pair TEXT DEFAULT 'a,b' /* inline */, open_date TEXT, close_date TEXT, open_rate REAL, close_rate REAL, close_profit REAL, exit_reason TEXT, strategy TEXT, timeframe INT, is_open INT, is_short INT, leverage REAL, fee_open REAL, fee_close REAL, stake_currency TEXT, CONSTRAINT chk_id CHECK (id > 0))")
+        con_ddl.execute("INSERT INTO trades (id, pair, open_date, close_date, open_rate, close_rate, close_profit, exit_reason, strategy, timeframe, is_open, is_short, leverage, fee_open, fee_close, stake_currency) VALUES (1, 'BTC/USDT', '2026-11-01 01:00:00', '2026-11-01 02:00:00', 100, 102, 0.02, 'roi', 'CommentBot', 5, 0, 0, 1.0, 0, 0, 'USDT')")
+        con_ddl.commit()
+        con_ddl.close()
+        c2.append({"db": str(ddl_db), "cmd": True})
 
         (f2 / "c2.json").write_text(json.dumps(c2), encoding="utf-8")
         ran2 = subprocess.run(["node", str(HOME / "tests" / "gap_in_node.js"), str(f2 / "c2.json")], capture_output=True, text=True, encoding="utf-8", check=True)
-        o_fut, o_dca, o_dca_no, o_two, o_1m, o_1h, o_4h, o_1d, o_old, o_half, o_20k, o_vol, o_open1w, o_cmd1w, o_baddate = json.loads(ran2.stdout)
+        o_fut, o_dca, o_dca_no, o_two, o_1m, o_1h, o_4h, o_1d, o_old, o_half, o_20k, o_vol, o_open1w, o_cmd1w, o_baddate, o_ddl = json.loads(ran2.stdout)
     check("gap: futures shorts with leverage put funding only in rest and keep the sum exact",
           o_fut["biggest"] == "rest" and math.isclose(o_fut["parts"]["rest"]["money"], -120.0, abs_tol=1e-6) and all(math.isclose(o_fut["parts"][k]["money"], 0.0, abs_tol=1e-6) for k in ("missed", "extra", "entry", "exit", "moment", "fees")) and math.isclose(sum(p["money"] for p in o_fut["parts"].values()), o_fut["gap"], abs_tol=1e-6))
     check("gap: partial exits and multiple entries average orders and say when it can't be exact",
@@ -357,3 +364,5 @@ def check_gap(check: Callable[[str, bool], None]) -> None:
     check("gap: all-open db, bad dates, and 1w timeframe give clean messages",
           "closed a single trade" in o_open1w.get("error", "") and "dates I can read" in o_baddate.get("error", "")
           and bool(auto_1w) and "1w" in auto_1w[0] and "--timeframes 1w" in o_cmd1w["data"])
+    check("gap: sqlite tables with SQL comments and commas in defaults parse cleanly",
+          o_ddl.get("name") == "CommentBot" and o_ddl.get("pairs") == ["BTC/USDT"])
