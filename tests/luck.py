@@ -164,6 +164,13 @@ def check_luck(check: Callable[[str, bool], None]) -> None:
             script = 'const e = require("./luck/engine.js"); console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).map(([t, n, m]) => { const j = e.judge(e.read(t), n, m); return [j, e.words(j)]; })))'
             there = json.loads(subprocess.run(["node", "-e", script, str(file)], capture_output=True, text=True, encoding="utf-8", cwd=HOME, check=True).stdout)
             check("luck: the browser says exactly the same as Python", _same(here, there))
+            tie_csv = "\n".join(["opened_at,closed_at,roi_pct", "2026-01-01T00:00:00Z,2026-01-01T01:00:00Z,5.5", "2026-01-01T02:00:00Z,2026-01-01T03:00:00Z,-2.0", "2026-01-02T00:00:00Z,2026-01-02T01:00:00Z,-12.25", "2026-01-03T00:00:00Z,2026-01-03T01:00:00Z,12.25"])
+            e_tie = road_exam.of_trades("tie", read(tie_csv), 1, True)
+            tie_file = Path(folder) / "tie.csv"
+            tie_file.write_text(tie_csv, encoding="utf-8")
+            ex_tie = json.loads(subprocess.run(["node", "-e", 'const e = require("./luck/engine.js"), t = e.read(require("fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify({ gates: e.exam(t, 1, true).gates, words: e.words(e.judge(t)) }))', str(tie_file)], capture_output=True, text=True, encoding="utf-8", cwd=HOME, check=True).stdout)
+            check("luck: half-to-even rounding matches Python in exam gates and summary words",
+                  [(g.name, g.passed, g.seen) for g in e_tie.gates] == [(g["name"], g["passed"], g["seen"]) for g in ex_tie["gates"]] and list(words(judge(read(tie_csv)))) == ex_tie["words"])
             ex_file = Path(folder) / "ten.csv"
             ex_file.write_text(ten_one, encoding="utf-8")
             ex_js = json.loads(subprocess.run(["node", "-e", 'const e = require("./luck/engine.js"), t = e.read(require("fs").readFileSync(process.argv[1], "utf8")); console.log(JSON.stringify(e.exam(t, 1, true)))', str(ex_file)], capture_output=True, text=True, encoding="utf-8", cwd=HOME, check=True).stdout)
