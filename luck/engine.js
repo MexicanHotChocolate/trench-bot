@@ -261,8 +261,16 @@ function judge(t, tried = 1, most = 100) {
     most, needed: average > 0 ? stillNeeded(groupedBets, goal) : null, futures: futures(r), who: each, odd: odd(t), notes: t.notes };
 }
 
+function roundAbs(v, d = 1) {
+  const s = 10 ** d, a = Math.abs(v), f = a * s, k = Math.floor(f);
+  const tie = d === 0 ? a % 1 === 0.5 : d === 1 && Math.abs((a * 4) % 2) === 1 && f - k === 0.5;
+  return tie ? (k % 2 === 0 ? k : k + 1) / s : Number(a.toFixed(d));
+}
+const fmtNum = (v, d = 1, comma = true) => `${v < 0 ? "-" : ""}${comma ? roundAbs(v, d).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : roundAbs(v, d).toFixed(d)}`;
+const fmtSigned = (v) => `${v < 0 ? "-" : "+"}${roundAbs(v, 1).toFixed(1)}`;
+
 function words(j) {
-  const signed = (v) => (v < 0 ? "-" : "+") + Math.abs(v).toFixed(1), whole = (v) => Math.round(v).toLocaleString("en-US"), chance = j.money / j.tried, many = j.tried > 1 ? ` after ${j.tried} tries` : "";
+  const signed = fmtSigned, whole = (v) => fmtNum(v, 0), chance = j.money / j.tried, many = j.tried > 1 ? ` after ${j.tried} tries` : "";
   if (j.verdict === "few") {
     if (j.decisions < j.trades) return ["Too few trades", `${whole(j.decisions)} ${j.decisions === 1 ? "decision" : "decisions"} out of ${whole(j.trades)} trades ${j.decisions === 1 ? "says" : "say"} nothing, good or bad. Come back with at least ${LEAST}, better a few hundred.`];
     return ["Too few trades", `${j.trades} trades say nothing, good or bad. Come back with at least ${LEAST}, better a few hundred.`];
@@ -271,11 +279,11 @@ function words(j) {
   if (j.verdict === "real") return ["That's not luck", `Without a real edge you'd get this far at most once in ${whole(Math.min(chance, 1e6))} times${many}. It only counts if the prices, the fees and the delays in these trades were real, and markets change.`];
   const unit = j.decisions < j.trades ? "decisions" : "trades";
   let more = j.needed ? ` About ${j.needed.toLocaleString("en-US")} more ${unit} like these would be proof.` : " With results like these it would never become a proof, because the losses eat the wins.";
-  if (j.worst > -j.most / 4) more += ` It would go faster with a real limit: I assume that one trade can lose ${j.most}%, and your worst one lost ${Math.max(0, -j.worst).toFixed(1)}%.`;
+  if (j.worst > -j.most / 4) more += ` It would go faster with a real limit: I assume that one trade can lose ${j.most}%, and your worst one lost ${fmtNum(Math.max(0, -j.worst), 1, false)}%.`;
   if (j.verdict === "close") return ["Good sign, but no proof", `Without any edge you'd get this far at most once in ${whole(chance)} times${many}, and I want ${PROOF}.${more}`];
   const why = j.money <= 1.05 ? "A gambler who followed these trades would have made nothing, although the average is above zero."
     : chance <= 1.05 ? `With ${j.tried.toLocaleString("en-US")} tries one gets this far anyway, also without any edge.`
-      : `Without any edge you'd still get this far up to once in ${chance.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} times${many}, and I want ${PROOF}.`;
+      : `Without any edge you'd still get this far up to once in ${fmtNum(chance, 1)} times${many}, and I want ${PROOF}.`;
   return ["This could be luck", why + more];
 }
 
@@ -288,7 +296,7 @@ const NEXT = [
   "It only works if every order is fast and every price is perfect. Real ones aren't. It needs a bigger edge, or it has to hold longer.",
   "It looks good, and it can still be luck. More trades decide that, not more tuning.",
   `Now it has to do the same live, on paper or with fake money, on ${DAYS} different days.`];
-const signed = (v) => `${v < 0 ? "-" : "+"}${Math.abs(v).toFixed(1)}%`;
+const signed = (v) => `${fmtSigned(v)}%`;
 
 function exam(t, tried = 1, live = false, most = 100) {
   const r = t.result, n = r.length, average = mean(r), later = mean(r.slice(Math.floor(n / 2))), goal = PROOF * Math.max(1, Math.floor(tried));
@@ -300,7 +308,7 @@ function exam(t, tried = 1, live = false, most = 100) {
     ["Still wins in the later half", average > 0 && later > 0, `${signed(average)} per trade, ${signed(later)} in the later half`],
     [`Still wins without its best ${LUCKY}`, rest > 0, n > LUCKY ? signed(rest) : "not enough trades"],
     ["Survives a bad day", worse > 0, `${signed(worse)} with late orders and worse prices`],
-    ["Can't be luck", money >= goal && average > 0, `a gambler made ${money.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} out of 1 (it takes ${count(goal)})`],
+    ["Can't be luck", money >= goal && average > 0, `a gambler made ${fmtNum(money, 1)} out of 1 (it takes ${count(goal)})`],
     ["Did it live", days === null ? null : days >= DAYS && n >= ENOUGH, days === null ? "a backtest can't show that" : `on ${days} different day${days === 1 ? "" : "s"} (it takes ${DAYS})`],
   ].map(([name, passed, seen]) => ({ name, passed, seen }));
   const passed = gates.filter((g) => g.passed === true).length;
