@@ -74,9 +74,14 @@ function sqlite(bytes, wal) {
   return name => {
     const found = [...rows(1)].find(r => r[0] === "table" && r[1] === name);
     if (!found) return null;
-    const parts = [""]; let deep = 0;
-    for (const c of found[4].slice(found[4].indexOf("(") + 1, found[4].lastIndexOf(")"))) { deep += (c === "(") - (c === ")"); if (c === "," && !deep) parts.push(""); else parts[parts.length - 1] += c; }
-    const names = parts.map(x => x.trim()).filter(x => !/^(primary|foreign|unique|check|constraint)\b/i.test(x)).map(x => x.match(/^["`[]?(\w+)/)[1]);
+    const ddl = found[4].replace(/\/\*[\s\S]*?\*\/|--[^\n]*/g, "");
+    const parts = [""]; let deep = 0, q = "";
+    for (const c of ddl.slice(ddl.indexOf("(") + 1, ddl.lastIndexOf(")"))) {
+      if (q) { if (c === q) q = ""; parts[parts.length - 1] += c; continue; }
+      if (c === "'" || c === '"') q = c; else deep += (c === "(") - (c === ")");
+      if (c === "," && !deep) parts.push(""); else parts[parts.length - 1] += c;
+    }
+    const names = parts.map(x => x.trim()).filter(x => x && !/^(primary|foreign|unique|check|constraint)\b/i.test(x)).map(x => x.match(/^["`[]?(\w+)/)?.[1]).filter(Boolean);
     return [...rows(found[3])].map(r => Object.fromEntries(names.map((n, k) => [n, r[k] ?? (n === "id" ? r.id : null)])));
   };
 }
