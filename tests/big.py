@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import site
+import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -66,6 +70,7 @@ def check_big(check: Check) -> None:
 def _with_torch(check: Check, coins: list) -> None:
     import torch
 
+    from big import judge
     from big.judge import verdict
     from big.model import TINY, Big
     from big.train import question_loss, train
@@ -89,4 +94,21 @@ def _with_torch(check: Check, coins: list) -> None:
             blind = torch.allclose(model(later, real)[0][:, :20], said[:, :20], atol=1e-5)
     whole, learning = model.size()
     check("big: the miniature learns, never looks ahead, and is the same after it was saved", after < before and same and blind and facts["step"] == stopped == 16 and learning < whole)
+    if sys.platform == "win32" and sys.prefix != sys.base_prefix:
+        import psutil
+
+        other = str(Path(site.getusersitepackages()).parents[1]).lower()
+        check("big: PyTorch takes no files from another Python on this PC", not [m.path for m in psutil.Process().memory_maps() if m.path.lower().startswith(other)])
+    asked, out, real_everything = [], io.StringIO(), judge.everything
+    judge.everything = lambda *_a, **_k: asked.append("loaded")
+    try:
+        with contextlib.redirect_stdout(out):
+            missing = judge.main(["nofile.safetensors"])
+            try:
+                helped = judge.main(["--help"])
+            except SystemExit as exc:
+                helped = exc.code
+    finally:
+        judge.everything = real_everything
+    check("big: the judge has a help page, and without a file it says so before it loads anything", missing == 1 and helped == 0 and not asked and "There is no file nofile.safetensors" in out.getvalue() and "usage:" in out.getvalue())
     check("big: it only wins if it beats the small net and its own twin with random numbers", verdict(0.94, 0.935, None).startswith("Not worth it") and "--fresh" in verdict(0.95, 0.93, None) and "it's the size" in verdict(0.95, 0.93, 0.945) and verdict(0.95, 0.93, 0.94).startswith("Worth it"))
