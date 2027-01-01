@@ -2563,6 +2563,7 @@ def main() -> int:
     from tests.playground import check_playground
     from tests.radar_days import check_days, check_round, check_words
     from tests.radar_simple import check_simple
+    from tests.record import check_record
     from tests.road import check_road
     from tests.skill import check_skill
     from tests.stamp import check_stamp
@@ -2593,6 +2594,7 @@ def main() -> int:
     check_road(check)
     check_more(check)
     check_live(check, LAUNCH_LOGS)
+    check_record(check, LAUNCH_LOGS)
     check_start(check)
     check_skill(check)
     check_stamp(check)
