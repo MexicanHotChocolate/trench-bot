@@ -155,7 +155,8 @@ def walk(x: np.ndarray, y: np.ndarray, coin: np.ndarray, first: int) -> tuple[np
         a = first + int((last - first) * part)
         test = np.flatnonzero((coin >= a) & (coin < first + int((last - first) * (part + 0.15 if part < PARTS[-1] else 1))))
         asked.append(test)
-        said.append(trees(x[coin < a], y[coin < a], x[test]))
+        known = ~np.isnan(x[coin < a]).all(0)  # a number nobody ever wrote down helps nobody
+        said.append(trees(x[coin < a][:, known], y[coin < a], x[test][:, known]))
     return np.concatenate(asked), np.concatenate(said)
 
 
