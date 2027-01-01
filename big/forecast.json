@@ -1,0 +1,78 @@
+{
+ "October": {
+  "chronos": {
+   "without": 24.86,
+   "with": 24.9,
+   "low": -0.16,
+   "high": 0.25
+  },
+  "chronos, dealt wrong": {
+   "without": 24.86,
+   "with": 24.98,
+   "low": -0.07,
+   "high": 0.29
+  },
+  "kronos": {
+   "without": 24.86,
+   "with": 25.07,
+   "low": -0.01,
+   "high": 0.43
+  },
+  "kronos, dealt wrong": {
+   "without": 24.86,
+   "with": 24.92,
+   "low": -0.09,
+   "high": 0.21
+  },
+  "both": {
+   "without": 24.86,
+   "with": 24.99,
+   "low": -0.09,
+   "high": 0.38
+  },
+  "both, dealt wrong": {
+   "without": 24.86,
+   "with": 24.84,
+   "low": -0.2,
+   "high": 0.15
+  }
+ },
+ "December": {
+  "chronos": {
+   "without": 10.24,
+   "with": 10.44,
+   "low": -0.29,
+   "high": 0.73
+  },
+  "chronos, dealt wrong": {
+   "without": 10.24,
+   "with": 10.12,
+   "low": -0.53,
+   "high": 0.29
+  },
+  "kronos": {
+   "without": 10.24,
+   "with": 10.11,
+   "low": -0.55,
+   "high": 0.34
+  },
+  "kronos, dealt wrong": {
+   "without": 10.24,
+   "with": 10.45,
+   "low": -0.2,
+   "high": 0.62
+  },
+  "both": {
+   "without": 10.24,
+   "with": 10.01,
+   "low": -0.62,
+   "high": 0.28
+  },
+  "both, dealt wrong": {
+   "without": 10.24,
+   "with": 10.16,
+   "low": -0.48,
+   "high": 0.32
+  }
+ }
+}
