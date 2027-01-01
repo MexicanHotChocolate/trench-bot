@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import start
+from tests.stranger import hears
 
 Check = Callable[[str, bool], None]
 
@@ -56,6 +57,7 @@ def check_start(check: Check) -> None:
     finally:
         start.run, start.set_up = real[:2]
     check("start: if nobody can answer it starts nothing and doesn't crash", ends == [0] * 5 and not ran and alone.getvalue().count("Nobody is here") == 4)
+    check("start: the test on fresh computers knows 10 launches from none", hears("10 launches and 98 trades heard") and hears("1,200 launches and 5 trades heard") and not hears("0 launches and 0 trades heard") and not hears(""))
     went: list[str] = []
     real_why, installs = start.why, start.set_up
     start.why, start.set_up = (lambda rest, _: (went.append(f"gap {rest}"), 0)[1]), (lambda: went.append("set up"))
