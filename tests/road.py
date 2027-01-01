@@ -114,6 +114,8 @@ def check_road(check: Check) -> None:
         own.write_text("HOLD = 10\n\n\ndef look(coin):\n    return [coin.price, coin.wallets, coin.recent(5).sol]\n", encoding="utf-8")
         done = _said(learn.main, str(own))
         after = _said(exam.main, str(own), "--tried", "3")
+        gone = [_said(exam.main, str(Path(tmp) / name)) for name in ("nofile.csv", "nofile.py")]
+    check("exam: a file that isn't there is said in words", all(code == 1 and "There is no file" in text and "Errno" not in text for code, text in gone))
     check("train: without training, or changed since then, it says what to do", untrained[0] == stale[0] == 1 and "hasn't learned anything yet" in untrained[1] and "has changed since it was trained" in stale[1])
     check("train: a mistake in the file is said in words", uneven[0] == broken[0] == 1 and "same amount of numbers" in uneven[1] and "AttributeError" in broken[1])
     check("train: a new AI learns in one go and can take the exam", done[0] == 0 and "looks at 3 numbers" in done[1] and "always sells after 10 s" in done[1] and after[0] == 0 and "of 6" in after[1] and "(it takes 300)" in after[1])
