@@ -208,8 +208,6 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 - [How my AI works, and how its good result fell apart](docs/pilot.md)
 - [What I predicted, and what came out](paper/results.md), also when I was wrong
 
-AI has helped me a lot with this project. What to build, what to test and what not to believe was my part.
-
 ## Help me break it
 
 Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 624 checks without internet (four of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
