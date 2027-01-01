@@ -42,6 +42,20 @@ def check_start(check: Check) -> None:
             start.main(["past"], ask)  # without pyarrow it asks first, with it it begins
         finally:
             start.run, start.set_up, start.PAST = real
+    def nobody(_question: str) -> str:
+        raise EOFError
+
+    def menu_then_nobody(question: str) -> str:
+        return "3" if question.startswith("What") else nobody(question)
+
+    ran, alone = [], io.StringIO()
+    try:
+        start.run, start.set_up = (lambda *a: (ran.append(a), 0)[1]), (lambda: None)
+        with contextlib.redirect_stdout(alone):
+            ends = [start.main([what], nobody) for what in ("live", "bot", "luck")] + [start.main([], nobody), start.main([], menu_then_nobody)]
+    finally:
+        start.run, start.set_up = real[:2]
+    check("start: if nobody can answer it starts nothing and doesn't crash", ends == [0] * 5 and not ran and alone.getvalue().count("Nobody is here") == 4)
     went: list[str] = []
     real_why, installs = start.why, start.set_up
     start.why, start.set_up = (lambda rest, _: (went.append(f"gap {rest}"), 0)[1]), (lambda: went.append("set up"))
