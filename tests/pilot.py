@@ -171,6 +171,10 @@ def _drift(check: Check) -> None:
         likes = {t: drift.likeness(lines, t) for t in range(3, now + 1)}
         weights.append(drift.weigh(likes[now], drift.learn_how(lines, likes, now)))
     check("pilot: it finds out which old parts of the market are like today, without looking at what comes next", weights[0][mood[:now] == 0].min() > 3 * weights[0][mood[:now] == 1].max() and np.array_equal(*weights))
+    r, page = json.loads(drift.OUT.read_text(encoding="utf-8")), (Path(__file__).resolve().parents[1] / "docs" / "what-failed.md").read_text(encoding="utf-8")
+    october, december = r["October"]["learned"], r["December"]["learned"]
+    told = f"(it knew {october['with']:.1f}% of what happens instead of {october['without']:.1f}%)", f"{december['with']:.1f}% instead of {december['without']:.1f}%", f"only got to {r['December']['newer counts more']['with']:.1f}%"
+    check("pilot: the page says honestly that forgetting old coins didn't help", not drift.verdict(r) and all(t in page for t in told))
 
 
 def _steps(check: Check) -> None:
