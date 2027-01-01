@@ -10,7 +10,7 @@ by at least 0.01 too. A model that's 20,000 times bigger has to be better, other
 
 from __future__ import annotations
 
-import sys
+import argparse
 from pathlib import Path
 from typing import Any
 
@@ -65,11 +65,13 @@ def verdict(big: float, small: float, twin: float | None) -> str:
     return f"Worth it: {big:.3f}, the small net {small:.3f}, the random twin {twin:.3f}. Next it has to show it on a day nobody has seen."
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print(__doc__)
-        return 2
-    file = Path(sys.argv[1])
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m big.judge", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("file", type=Path, help="what python -m big.train has saved, for example data/big/Qwen3-1.7B-Base.safetensors")
+    file = parser.parse_args(arguments).file
+    if not file.is_file():
+        print(f"There is no file {file}. Train it first:  python -m big.train")
+        return 1
     twin = file.with_name(file.stem + "-fresh.safetensors")
     coins, held = older(everything(HOME / "past", pays=False))
     print(f"{len(held):,} coins to judge, {sum(x.crash for x in held)} of them crashed", flush=True)

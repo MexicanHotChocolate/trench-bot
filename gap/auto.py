@@ -196,7 +196,11 @@ def run_it(bot: Bot, ask: Callable[[str], str]) -> bool:
         print(f"I can't find the program Freqtrade here. Run these two in {bot.root} yourself, with this in user_data/{CONFIG}:\n\n{coins}\n\nThen come back.")
         return False
     print(f"That runs in {bot.root}. It downloads the prices of {len(bot.pairs)} coins, and it writes user_data/{CONFIG}, a small config with the coins that your bot has traded. Your own config stays as it is.")
-    if not ask("Run it? [y/n] ").strip().lower().startswith("y"):
+    try:
+        if not ask("Run it? [y/n] ").strip().lower().startswith("y"):
+            return False
+    except EOFError:  # nobody is here to answer
+        print("\nNobody said yes, so I'm not running it.")
         return False
     (bot.root / "user_data").mkdir(exist_ok=True)
     (bot.root / "user_data" / CONFIG).write_text(coins + "\n", encoding="utf-8")

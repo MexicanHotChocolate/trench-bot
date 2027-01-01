@@ -48,7 +48,11 @@ def fetch(say: Callable[[str], None] = print) -> None:
 
 def ask() -> bool:
     """Is it there, or may I get it? Says no if nobody answers."""
-    if not there() and not input(f"That needs one download of {SIZE_MB} MB. OK? [y/n] ").strip().lower().startswith("y"):
+    try:
+        if not there() and not input(f"That needs one download of {SIZE_MB} MB. OK? [y/n] ").strip().lower().startswith("y"):
+            return False
+    except EOFError:
+        print("\nNobody said yes, so I'm not downloading it.")
         return False
     fetch()
     return True

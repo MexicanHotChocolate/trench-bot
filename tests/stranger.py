@@ -8,6 +8,7 @@ trade live for a few minutes, with fake money: the new AI, and a rule that buys 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +27,11 @@ def start(*arguments: str, answers: str = "") -> str:
     if done.returncode:
         raise SystemExit(f"python start.py {' '.join(arguments)} ended with {done.returncode}")
     return done.stdout
+
+
+def hears(said: str) -> bool:
+    """Any number of launches but zero. "10 launches" ends with "0 launches" too, so the whole number counts."""
+    return any(int(n.replace(",", "")) for n in re.findall(r"([\d,]+) launches and", said))
 
 
 def app_opens() -> bool:
@@ -54,7 +60,7 @@ def main() -> int:
              "the new AI takes the exam": "THE EXAM: my_ai" in start("exam", "my_bots/my_ai.py"), "the menu opens and closes": "What do you want to do?" in start(answers="q\n"), "the app opens": app_opens()}
     if "--live" in sys.argv:
         said = start("live", "my_bots/my_ai.py", "--minutes", "3", answers="y\n")
-        looks["it hears the market live"] = "launches and" in said and "0 launches and" not in said
+        looks["it hears the market live"] = hears(said)
         start("live", "playground/rules/buy_everything.py", "--minutes", "5", answers="y\n")
         trades = HOME / "my_bots" / "buy_everything.live.csv"
         looks["a bot really buys and sells live"] = trades.exists() and len(trades.read_text(encoding="utf-8").splitlines()) > 3

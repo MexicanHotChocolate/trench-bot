@@ -78,8 +78,17 @@ def why(rest: list[str], ask: Callable[[str], str]) -> int:
     return auto.main(rest, ask)
 
 
+def answer(ask: Callable[[str], str], question: str) -> str | None:
+    """None if nobody can answer, for example because another program started this one."""
+    try:
+        return ask(question).strip()
+    except EOFError:
+        print("\nNobody is here to answer, so I'm not starting anything.")
+        return None
+
+
 def yes(ask: Callable[[str], str], question: str) -> bool:
-    return ask(f"{question} [y/n] ").strip().lower().startswith("y")
+    return (answer(ask, f"{question} [y/n] ") or "").lower().startswith("y")
 
 
 def do(what: str, rest: list[str], ask: Callable[[str], str] = input) -> int:
@@ -109,7 +118,7 @@ def do(what: str, rest: list[str], ask: Callable[[str], str] = input) -> int:
     if what == "past":
         return past(ask)
     if what == "luck":
-        file = rest[0] if rest else ask("Drop your file with trades in here (CSV or JSON) and press Enter: ").strip().strip('"')
+        file = rest[0] if rest else (answer(ask, "Drop your file with trades in here (CSV or JSON) and press Enter: ") or "").strip('"')
         return run("-m", "luck", file) if file else 0
     print(__doc__)
     return 2
@@ -141,7 +150,10 @@ def main(arguments: list[str], ask: Callable[[str], str] = input) -> int:
         name = names[int(wish) - 1] if wish.isdigit() and 1 <= int(wish) <= len(names) else wish
         if name in MENU:
             question = {"exam": "A file with trades (CSV or JSON), a rule or an AI (.py)? Or press Enter and watch mine fail: ", "live": "Which one? A rule or an AI (.py). Press Enter for my_bots/my_ai.py: "}.get(name)
-            file = (ask(question).strip().strip('"') if question else "") or ("my_bots/my_ai.py" if name == "live" else "")
+            said = answer(ask, question) if question else ""
+            if said is None:
+                return 0
+            file = said.strip('"') or ("my_bots/my_ai.py" if name == "live" else "")
             do(name, [file] if file else [], ask)
         else:
             print(f"Please type a number from 1 to {len(names)}, or q.")

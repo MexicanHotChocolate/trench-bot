@@ -195,6 +195,9 @@ def main(arguments: list[str] | None = None) -> int:
     except (CantRead, engine.RuleError) as exc:
         print(exc)
         return 1
+    except FileNotFoundError:
+        print(f"There is no file {a.file}. Is the name right?")
+        return 1
     except (OSError, UnicodeDecodeError, EOFError) as exc:
         print(f"That didn't work ({a.file}): {exc}")
         return 1
