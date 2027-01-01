@@ -90,6 +90,9 @@ def _charts(check: Check, coins: list[pilot.Coin]) -> None:
     finally:
         forecast.trees = real
     check("big: the trees only learn from coins before the ones they are asked about", len(seen) == 4 and all(a < b for a, b in seen) and len(set(asked)) == len(asked) and coin[asked].min() == 52 and coin[asked].max() == 99)
+    r, page = json.loads(forecast.OUT.read_text(encoding="utf-8")), (Path(__file__).resolve().parents[1] / "big" / "README.md").read_text(encoding="utf-8")
+    rows = {"nothing": [r[d]["both"]["without"] for d in r], **{n: [r[d][k]["with"] for d in r] for n, k in (("Chronos-3", "chronos"), ("Kronos", "kronos"), ("both", "both"), ("Chronos-3, dealt wrong", "chronos, dealt wrong"), ("Kronos, dealt wrong", "kronos, dealt wrong"))}}
+    check("big: the page says how the two chart models did", all(f"| {n} | {a:.2f}% | {b:.2f}% |" in page for n, (a, b) in rows.items()) and not any(forecast.verdict(r, n) for n in forecast.NAMES))
     good, bad = {"with": 24.0, "without": 23.0, "low": 0.4}, {"with": 23.0, "without": 23.0, "low": -0.5}
     check("big: a forecast only helps if it does on both days, and not if the wrong ones do too", forecast.verdict({"October": {"a": good, "a, dealt wrong": bad}, "December": {"a": good}}, "a")
           and not any(forecast.verdict({"October": {"a": x, "a, dealt wrong": y}, "December": {"a": z}}, "a") for x, y, z in ((bad, bad, good), (good, good, good), (good, bad, bad))))
