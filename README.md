@@ -48,7 +48,7 @@ At the end of it is the final bot. **It doesn't exist yet.** Nobody has passed i
 | The same on 18 times more coins (`more_ai`) | 11,149 launches from two different months | -0.1% per trade, the closest one so far |
 | Small transformers, [built from scratch](radar/README.md) | read a coin's trades like words in a sentence | good at seeing crashes coming, but a bot that only listens to them loses 10.3% per trade |
 | A model [pretrained on tables](big/README.md) | reads solved examples, no training at all | knows as much from 3,000 examples as my trees from 29,000, still loses |
-| A [1.7B language model](big/README.md) (Qwen3) that reads trades instead of text | thin new layers in a model that already learned from a big part of the internet | ready to go, I haven't trained it yet |
+| A [1.7B language model](big/README.md) (Qwen3) that reads trades instead of text | thin new layers in a model that already learned from a big part of the internet | learned my coins by heart. On new ones it gets 0.611, my small net 0.923 |
 | Learning while it runs | after 500 new coins it trains again, and the new one has to beat the old one | works, but it hasn't made the pilot profitable |
 | 20 bots with rules, no AI | they don't, that's the comparison | -3.7% per trade, live on paper |
 
@@ -210,7 +210,7 @@ This is a real coin. 218 wallets bought it, and 21 seconds after the launch 186 
 
 ## Help me break it
 
-Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 624 checks without internet (four of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
+Train something, send it through the exam and [tell me how it went](https://github.com/MexicanHotChocolate/trench-bot/issues/new/choose), also if it failed. If you think a gate is too easy or unfair, even better. `python -X utf8 -m tests.offline_checks` runs 635 checks without internet (five of them only if PyTorch is there), and GitHub runs them on Windows and Linux after every push. [How to help](CONTRIBUTING.md).
 
 This is not financial advice. Most people lose money on these coins, and so far every bot in here would have too.
 

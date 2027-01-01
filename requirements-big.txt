@@ -2,3 +2,4 @@
 transformers==5.27.1
 peft==0.22.0
 safetensors==0.8.0
+chronos-forecasting==3.0.0  # only for python -m big.forecast

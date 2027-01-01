@@ -18,7 +18,7 @@ import numpy as np
 from solders.pubkey import Pubkey
 
 import radar.watch as watch
-from pilot import grow, reality, stress, train
+from pilot import drift, grow, reality, stress, train
 from pilot.look import (
     HOLD_S,
     LATE,
@@ -130,6 +130,7 @@ def check_pilot(check: Check) -> None:
           and LATE * SLOT_S > 1 and 60 * 5 * SLOT_S > HOLD_S and np.allclose(results(late, np.array([10])), results(jump, np.array([10]))))
     _trees(check)
     _steps(check)
+    _drift(check)
     _files(check, pilot)
     _bot(check)
     _market(check)
@@ -156,6 +157,24 @@ def _trees(check: Check) -> None:
     y = np.nan_to_num(x[:, 0]) * np.nan_to_num(x[:, 1]) + np.isnan(x[:, 2])
     models = [HistGradientBoostingRegressor(max_iter=20, random_state=s, early_stopping=False).fit(x, y) for s in range(2)]
     check("pilot: its own trees say the same as scikit-learn's, also where a number is missing", np.allclose(Trees.of(models)(x), np.mean([m.predict(x) for m in models], 0), atol=1e-5))
+
+
+def _drift(check: Check) -> None:
+    """A market with two moods. What works in one of them fails in the other (pilot/drift.py)."""
+    rng, mood = np.random.default_rng(0), np.r_[np.zeros(6), np.ones(8), np.zeros(10)]
+    part, now = np.repeat(np.arange(24), 200), 20
+    x = rng.normal(size=(len(part), 3))
+    y = np.where(mood[part] == 0, 2, -2) * x[:, 0] + rng.normal(size=len(x))
+    weights = []
+    for answers in (y, np.where(part >= now, 99 * rng.normal(size=len(y)), y)):
+        lines = drift.Lines(x, answers, part)
+        likes = {t: drift.likeness(lines, t) for t in range(3, now + 1)}
+        weights.append(drift.weigh(likes[now], drift.learn_how(lines, likes, now)))
+    check("pilot: it finds out which old parts of the market are like today, without looking at what comes next", weights[0][mood[:now] == 0].min() > 3 * weights[0][mood[:now] == 1].max() and np.array_equal(*weights))
+    r, page = json.loads(drift.OUT.read_text(encoding="utf-8")), (Path(__file__).resolve().parents[1] / "docs" / "what-failed.md").read_text(encoding="utf-8")
+    october, december = r["October"]["learned"], r["December"]["learned"]
+    told = f"(it knew {october['with']:.1f}% of what happens instead of {october['without']:.1f}%)", f"{december['with']:.1f}% instead of {december['without']:.1f}%", f"only got to {r['December']['newer counts more']['with']:.1f}%"
+    check("pilot: the page says honestly that forgetting old coins didn't help", not drift.verdict(r) and all(t in page for t in told))
 
 
 def _steps(check: Check) -> None:

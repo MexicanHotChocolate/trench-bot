@@ -1,0 +1,30 @@
+{
+ "October": {
+  "newer counts more": {
+   "without": 24.98,
+   "with": 24.96,
+   "low": -0.43,
+   "high": 0.36
+  },
+  "learned": {
+   "without": 24.98,
+   "with": 24.93,
+   "low": -0.4,
+   "high": 0.27
+  }
+ },
+ "December": {
+  "newer counts more": {
+   "without": 14.57,
+   "with": 6.97,
+   "low": -11.45,
+   "high": -4.17
+  },
+  "learned": {
+   "without": 14.57,
+   "with": 11.24,
+   "low": -5.54,
+   "high": -1.31
+  }
+ }
+}
