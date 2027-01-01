@@ -55,10 +55,11 @@ class Attention(nn.Module):
         self.heads = heads
         self.q_proj, self.k_proj, self.v_proj, self.out_proj = (nn.Linear(size, size) for _ in range(4))
 
-    def forward(self, ask: Tensor, past: Tensor, causal: bool) -> Tensor:
+    def forward(self, ask: Tensor, past: Tensor, seen: Tensor | None = None) -> Tensor:
+        """Everybody only sees what came before, or what is in ``seen``."""
         q, k, v = (f(x).unflatten(-1, (self.heads, -1)).transpose(1, 2) for f, x in ((self.q_proj, ask), (self.k_proj, past), (self.v_proj, past)))
         many = q.shape[-2]
-        return self.out_proj(F.scaled_dot_product_attention(turned(q, many), turned(k, many), v, is_causal=causal).transpose(1, 2).flatten(2))
+        return self.out_proj(F.scaled_dot_product_attention(turned(q, many), turned(k, many), v, attn_mask=seen, is_causal=seen is None).transpose(1, 2).flatten(2))
 
 
 class Forward(nn.Module):
@@ -77,7 +78,7 @@ class Block(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         y = self.norm1(x)
-        x = x + self.self_attn(y, y, True)
+        x = x + self.self_attn(y, y)
         return x + self.ffn(self.norm2(x))
 
 
@@ -127,11 +128,14 @@ class Kronos(nn.Module):
             x = layer(x)
         return self.norm(x)
 
-    def rough(self, x: Tensor) -> Tensor:
-        return self.head["proj_s1"](x[:, -1])
+    def rough(self, x: Tensor, last: Tensor) -> Tensor:
+        """What comes after candle number ``last`` of every row."""
+        return self.head["proj_s1"](x[torch.arange(len(x), device=x.device), last])
 
-    def fine(self, x: Tensor, rough: Tensor) -> Tensor:
-        return self.head["proj_s2"](self.dep_layer["norm"](x[:, -1:] + self.dep_layer["cross_attn"](self.embedding["emb_s1"](rough), x, False))[:, 0])
+    def fine(self, x: Tensor, last: Tensor, rough: Tensor) -> Tensor:
+        seen = torch.arange(x.shape[1], device=x.device) <= last[:, None]
+        now = x[torch.arange(len(x), device=x.device), last][:, None]
+        return self.head["proj_s2"](self.dep_layer["norm"](now + self.dep_layer["cross_attn"](self.embedding["emb_s1"](rough), x, seen[:, None, None]))[:, 0])
 
 
 def load(device: str, name: str = MODEL, words: str = CANDLES) -> tuple[Candles, Kronos]:
@@ -159,16 +163,21 @@ def drawn(logits: Tensor, top: float, dice: torch.Generator | None) -> Tensor:
 
 
 @torch.inference_mode()
-def guess(nets: tuple[Candles, Kronos], candles: Tensor, clock: Tensor, ahead: int, times: int, top: float = 0.9, dice: torch.Generator | None = None) -> Tensor:
+def guess(nets: tuple[Candles, Kronos], candles: Tensor, long: Tensor, clock: Tensor, ahead: int, times: int, top: float = 0.9, dice: torch.Generator | None = None) -> Tensor:
     """``times`` possible futures of every row, each ``ahead`` candles long: (rows, times, ahead, 6). ``candles`` are open, high, low, close, volume and money
-    (rows, so far, 6), and ``clock`` also has the times of the candles that are guessed."""
+    (rows, room, 6). Only the first ``long`` of a row are real, and the room behind them has to be big enough for the future. ``clock`` has the time of all.
+
+    It only ever looks back, so it doesn't matter what is in that room. That way coins of any age fit into one batch."""
     words, net = nets
-    middle, spread = candles.mean(1, keepdim=True), candles.std(1, correction=0, keepdim=True) + 1e-5
-    rough, fine = (w.repeat_interleave(times, 0) for w in words.encode(((candles - middle) / spread).clamp(-CLIP, CLIP)))
-    clock = clock.repeat_interleave(times, 0)
-    for _ in range(ahead):
-        x = net.read(rough, fine, clock[:, :rough.shape[1]])
-        next_rough = drawn(net.rough(x), top, dice)
-        next_fine = drawn(net.fine(x, next_rough), top, dice)
-        rough, fine = torch.cat((rough, next_rough), 1), torch.cat((fine, next_fine), 1)
-    return words.decode(rough, fine)[:, -ahead:].unflatten(0, (-1, times)) * spread[:, None] + middle[:, None]
+    real = (torch.arange(candles.shape[1], device=candles.device) < long[:, None])[..., None]
+    middle = (candles * real).sum(1, keepdim=True) / long[:, None, None]
+    spread = ((candles - middle).pow(2) * real).sum(1, keepdim=True).div(long[:, None, None]).sqrt() + 1e-5
+    rough, fine = (w.repeat_interleave(times, 0) for w in words.encode(((candles - middle) / spread).clamp(-CLIP, CLIP) * real))
+    clock, long, row = clock.repeat_interleave(times, 0), long.repeat_interleave(times), torch.arange(len(rough), device=rough.device)
+    for k in range(ahead):
+        x, last = net.read(rough, fine, clock), long + k - 1
+        next_rough = drawn(net.rough(x, last), top, dice)
+        fine[row, last + 1] = drawn(net.fine(x, last, next_rough), top, dice)[:, 0]
+        rough[row, last + 1] = next_rough[:, 0]
+    future = long[:, None] + torch.arange(ahead, device=long.device)
+    return words.decode(rough, fine)[row[:, None], future].unflatten(0, (-1, times)) * spread[:, None] + middle[:, None]
