@@ -4,7 +4,7 @@ My own models are tiny. The two crash radars have 637 thousand numbers together,
 
 It's [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B-Base) (Apache 2.0). Every trade is one word, made of the same ten numbers that my radar reads. The model itself stays as it is, only thin layers in between learn (LoRA): 6.7 million of 1.4 billion numbers.
 
-**I haven't trained it yet.** It needs a real graphics card and hours, so it has to wait until I'm home. What I tested is the code, with a miniature.
+**I trained it on New Year's night, and it lost** ([what came out](#what-came-out)). It isn't in the bot.
 
 ## Is that a good idea?
 
@@ -14,6 +14,22 @@ Maybe not. In [a paper about number series](https://arxiv.org/abs/2406.16964) th
 2. its own twin with random numbers, by 0.01 too
 
 If it only beats the first one it's just the size. If it beats neither, the small one stays.
+
+### What came out
+
+It beat neither. Both big ones trained for almost four hours each, 6,000 steps on 10,561 coins, and then all three judged 3,943 coins that nobody had learned from. 1.0 would be perfect, 0.5 is a coin flip.
+
+| | Score | Day 1 (105 crashes) | Day 2 (22 crashes) | Day 3 (1 crash) |
+|---|---|---|---|---|
+| My small net | **0.923** | 0.96 | 0.85 | 0.96 |
+| The twin with random numbers | 0.878 | 0.95 | 0.84 | 0.85 |
+| Qwen3-1.7B | 0.611 | 0.85 | 0.66 | 0.29 |
+
+The third day has only one crash, so that column is mostly luck, and it makes the big one look worse than it is. But without that day it's still 0.75 against 0.90 for both others.
+
+It learned my coins by heart. On the ones it had trained with it gets 1.0, and so does its twin. There are only 409 crashes to learn from, and it saw each of them about 70 times. Why the twin copes with that so much better I don't know. What the model knows from the internet was no help here, just like in the paper.
+
+Maybe it would do better with fewer steps. But I only know that because I've looked at the judging coins now, so a second try needs new ones.
 
 ## The other one: pretrained on tables
 
@@ -87,6 +103,6 @@ It learns from my recordings and from every day in `data/past`. More days help m
 
 ## How it could trade one day
 
-It's too slow to look at every coin twice a second. But the small models can do that, and only ask the big one when an alarm is about to ring or a bot is about to buy. That's a few times a minute. I'll build that once it has won, not before.
+It's too slow to look at every coin twice a second. But the small models can do that, and only ask the big one when an alarm is about to ring or a bot is about to buy. That's a few times a minute. I only wanted to build that if it wins, and it didn't.
 
 `lessons.py` turns coins into words and questions, `model.py` is the model, `train.py` teaches it, and `judge.py` decides. `kronos.py` is a shorter version of the original, which also has the MIT license (it's at the top of the file).
