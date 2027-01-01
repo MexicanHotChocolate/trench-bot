@@ -36,6 +36,20 @@ As a second opinion for the crash radar it isn't worth it. On coins that nobody 
 
 `python -m big.table` repeats the duel.
 
+### Both together
+
+Each of them won about half of the duels, so they make different mistakes. So I asked both and took the plain average. I wrote down before what has to happen: they have to know more than my trees alone on October 15, surely above zero, and also more on my coins from December.
+
+| Knows before | October 15 | My coins from December |
+|---|---|---|
+| My trees | 25.9% | 19.3% |
+| Pretrained on tables | 26.0% | 20.5% |
+| Both together | **26.6%** | **20.5%** |
+
+That's the first one of these ideas that passed, but only just (the difference in October is somewhere between +0.05 and +1.24, and in December it can still be luck). **It still loses money:** the 10% of the moments they like most lost 3.3% in October and 3.5% in December, the trees' best 3.5% and 3.2%. So it isn't in the bot. (The numbers are a bit different from the other tables because other moments were drawn.)
+
+`python -m big.together` repeats it (about 10 minutes, without a graphics card).
+
 ## Two that have seen millions of charts
 
 [Chronos-3](https://github.com/amazon-science/chronos-forecasting) (Amazon, Apache 2.0) learned from all kinds of number series, and [Kronos](https://github.com/shiyu-coder/Kronos) (MIT) from the candles of 45 stock exchanges. I didn't train them on my coins. They see the chart of a coin up to one moment and guess the next 30 seconds, and my trees get those guesses as extra numbers. Before I saw any result I wrote down when that counts as help: on both days, and not if the same guesses help just as much when they're dealt to the wrong moments.

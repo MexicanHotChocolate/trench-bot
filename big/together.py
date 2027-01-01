@@ -1,4 +1,4 @@
-"""Do my trees and the pretrained table model know more together?  python -m big.together  (about 20 minutes, no graphics card needed)
+"""Do my trees and the pretrained table model know more together?  python -m big.together  (about 10 minutes, no graphics card needed)
 
 In big/table.py each of them won about half of the duels. So they make different mistakes, and the average of two that are wrong in different ways can be
 better than both. That's all this does: the plain average, nothing in it is tuned.
