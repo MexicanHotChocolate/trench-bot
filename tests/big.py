@@ -113,6 +113,10 @@ def _together(check: Check) -> None:
     both = (said["one"] + said["other"]) / 2
     r = forecast.more_known(d["y"][asked], coin[asked], said["one"], both)
     check("big: together they only get asked about later coins, each question once, and a number nobody knows is left out", len(honest) == 4 and all(honest) and len(set(asked)) == len(asked) == 360 and widths == {2})
+    r2, page = json.loads(together.OUT.read_text(encoding="utf-8")), (Path(__file__).resolve().parents[1] / "big" / "README.md").read_text(encoding="utf-8")
+    rows = [(n, *(f"{r2[d][k]['with']:.1f}%" for d in ("October", "December"))) for n, k in (("My trees", "trees"), ("Pretrained on tables", "pretrained"))]
+    check("big: the page says what both know together, and that it still loses money", together.verdict(r2) and all(f"| {n} | {a} | {b} |" in page for n, a, b in rows) and "| Both together | **{:.1f}%** | **{:.1f}%** |".format(*(r2[d]["together"]["with"] for d in ("October", "December")))
+          in page and "lost {:.1f}% in October and {:.1f}% in December, the trees' best {:.1f}% and {:.1f}%".format(*(-r2[d][k]["best"]["10%"] for k in ("together", "trees") for d in ("October", "December"))) in page)
     check("big: two that are wrong in different ways know more together, and that is measured right", r["low"] > 0 and abs(r["with"] - 75) < 5 and together.best(d["made"][asked], said["one"])["5%"] > together.best(d["made"][asked], said["other"])["5%"])
 
 
