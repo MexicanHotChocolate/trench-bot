@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from big import forecast
 from big.lessons import (
     CRASH,
     HEAD,
@@ -63,8 +64,54 @@ def check_big(check: Check) -> None:
     told = duel(x[:400], y[:400], x[400:], y[400:], {"knows it all": (100, 300), "has no idea": (100, 300)}, {"knows it all": lambda a, _b, q: (asked_with.append(a.copy()), 3 * q[:, 0])[1], "has no idea": lambda a, b, q: (asked_with.append(a.copy()), np.full(len(q), b.mean()))[1]})
     check("big: in the table duel everybody gets the same examples, and a number nobody knows is left out", [a.shape for a in asked_with] == [(100, 3), (300, 3)] * 2 and np.array_equal(asked_with[0], asked_with[2]) and np.array_equal(asked_with[1], asked_with[3])
           and min(told["knows it all"].values()) > 80 and max(told["has no idea"].values()) < 1)
+    _charts(check, [c for c in buys.values() if len(c["raw"]) > 30])
     if all(importlib.util.find_spec(m) for m in ("torch", "transformers", "peft", "safetensors")):
         _with_torch(check, coins)
+        _kronos(check)
+
+
+def _charts(check: Check, coins: list[pilot.Coin]) -> None:
+    """What Chronos and Kronos get to see, and who wins (big/forecast.py)."""
+    blind, right = True, True
+    for c in coins:
+        raw, at = c["raw"], int(c["at"][len(c["at"]) // 2])
+        line, rows = forecast.seconds(raw, at), forecast.candles(raw, at)
+        blind &= np.array_equal(line, forecast.seconds(raw[:at + 1], at), equal_nan=True) and np.array_equal(rows, forecast.candles(raw[:at + 1], at))
+        spent = raw[:at + 1, 1][raw[:at + 1, 6] > raw[at, 6] - forecast.CANDLE_S * forecast.MOST / forecast.SLOT_S].sum()
+        right &= abs(line[-1]) < 1e-6 and abs(rows[-1, 3] - 1) < 1e-6 and bool((rows[:, 1] >= rows[:, [0, 3]].max(1)).all() and (rows[:, 2] <= rows[:, [0, 3]].min(1)).all()) and np.isclose(rows[:, 5].sum(), spent, rtol=1e-3)
+    check("big: a chart ends right now with the price 1, has every trade in it and nothing from later", len(coins) > 5 and blind and right)
+    told = list(forecast.batches(np.array([1, 2, 1, 1, 2, 1]), 3))
+    check("big: only coins that fit together are asked together, always the same number, and nobody is forgotten", [b.tolist() for b in told] == [[0, 2, 3], [5, 5, 5], [1, 4, 1]])
+    seen, real = [], forecast.trees
+    forecast.trees = lambda a, b, q: (seen.append((a[:, 0].max(), q[:, 0].min())), np.zeros(len(q)))[1]
+    try:
+        coin = np.repeat(np.arange(100), 2)
+        asked, _ = forecast.walk(coin[:, None].astype(float), np.zeros(200), coin, 20)
+    finally:
+        forecast.trees = real
+    check("big: the trees only learn from coins before the ones they are asked about", len(seen) == 4 and all(a < b for a, b in seen) and len(set(asked)) == len(asked) and coin[asked].min() == 52 and coin[asked].max() == 99)
+    good, bad = {"with": 24.0, "without": 23.0, "low": 0.4}, {"with": 23.0, "without": 23.0, "low": -0.5}
+    check("big: a forecast only helps if it does on both days, and not if the wrong ones do too", forecast.verdict({"October": {"a": good, "a, dealt wrong": bad}, "December": {"a": good}}, "a")
+          and not any(forecast.verdict({"October": {"a": x, "a, dealt wrong": y}, "December": {"a": z}}, "a") for x, y, z in ((bad, bad, good), (good, good, good), (good, bad, bad))))
+
+
+def _kronos(check: Check) -> None:
+    import torch
+
+    from big import kronos
+
+    small = {"d_model": 16, "s1_bits": 4, "s2_bits": 4, "n_heads": 4, "ff_dim": 32, "d_in": 6, "n_enc_layers": 2, "n_dec_layers": 2, "n_layers": 2}
+    torch.manual_seed(0)
+    nets = kronos.Candles(small).eval(), kronos.Kronos(small).eval()
+    rows, when = torch.rand(3, 30, 6) + 1, torch.ones(3, 30, 5, dtype=torch.long)
+    long = torch.tensor([6, 15, 25])
+    together = kronos.guess(nets, rows, long, when, 5, 2, top=0.0)
+    alone = torch.cat([kronos.guess(nets, rows[i:i + 1, :n + 5], long[i:i + 1], when[i:i + 1, :n + 5], 5, 2, top=0.0) for i, n in enumerate(long.tolist())])
+    later = rows.clone()
+    for i, n in enumerate(long.tolist()):
+        later[i, n:] = 999
+    check("big: Kronos says the same about a coin alone and in a batch with older ones, and never looks at what comes later", together.shape == (3, 2, 5, 6) and torch.allclose(together, alone, atol=1e-4)
+          and torch.allclose(together, kronos.guess(nets, later, long, when, 5, 2, top=0.0), atol=1e-4))
 
 
 def _with_torch(check: Check, coins: list) -> None:
