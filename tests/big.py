@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from big import forecast
+from big import forecast, together
 from big.lessons import (
     CRASH,
     HEAD,
@@ -64,6 +64,7 @@ def check_big(check: Check) -> None:
     told = duel(x[:400], y[:400], x[400:], y[400:], {"knows it all": (100, 300), "has no idea": (100, 300)}, {"knows it all": lambda a, _b, q: (asked_with.append(a.copy()), 3 * q[:, 0])[1], "has no idea": lambda a, b, q: (asked_with.append(a.copy()), np.full(len(q), b.mean()))[1]})
     check("big: in the table duel everybody gets the same examples, and a number nobody knows is left out", [a.shape for a in asked_with] == [(100, 3), (300, 3)] * 2 and np.array_equal(asked_with[0], asked_with[2]) and np.array_equal(asked_with[1], asked_with[3])
           and min(told["knows it all"].values()) > 80 and max(told["has no idea"].values()) < 1)
+    _together(check)
     _charts(check, [c for c in buys.values() if len(c["raw"]) > 30])
     if all(importlib.util.find_spec(m) for m in ("torch", "transformers", "peft", "safetensors")):
         _with_torch(check, coins)
@@ -96,6 +97,23 @@ def _charts(check: Check, coins: list[pilot.Coin]) -> None:
     good, bad = {"with": 24.0, "without": 23.0, "low": 0.4}, {"with": 23.0, "without": 23.0, "low": -0.5}
     check("big: a forecast only helps if it does on both days, and not if the wrong ones do too", forecast.verdict({"October": {"a": good, "a, dealt wrong": bad}, "December": {"a": good}}, "a")
           and not any(forecast.verdict({"October": {"a": x, "a, dealt wrong": y}, "December": {"a": z}}, "a") for x, y, z in ((bad, bad, good), (good, good, good), (good, bad, bad))))
+
+
+def _together(check: Check) -> None:
+    """Two that are wrong in different ways (big/together.py)."""
+    rng = np.random.default_rng(0)
+    coin = np.repeat(np.arange(400), 4)
+    x = rng.normal(size=(len(coin), 3))
+    x[:, 2] = np.nan
+    d = {"x": x, "y": x[:, 0] + x[:, 1], "made": x[:, 0], "coin": coin, "ask": np.tile([True, False, True, False], 400)}
+    honest = [(coin[a].max() < coin[b].min() and d["ask"][b].all()) for a, b in together.parts(d, 100)]
+    widths = set()
+    with contextlib.redirect_stdout(io.StringIO()):
+        asked, said = together.walk(d, 100, {"one": lambda a, _b, q: (widths.add(a.shape[1]), q[:, 0])[1], "other": lambda _a, _b, q: q[:, 1]})
+    both = (said["one"] + said["other"]) / 2
+    r = forecast.more_known(d["y"][asked], coin[asked], said["one"], both)
+    check("big: together they only get asked about later coins, each question once, and a number nobody knows is left out", len(honest) == 4 and all(honest) and len(set(asked)) == len(asked) == 360 and widths == {2})
+    check("big: two that are wrong in different ways know more together, and that is measured right", r["low"] > 0 and abs(r["with"] - 75) < 5 and together.best(d["made"][asked], said["one"])["5%"] > together.best(d["made"][asked], said["other"])["5%"])
 
 
 def _kronos(check: Check) -> None:
