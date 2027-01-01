@@ -1,4 +1,4 @@
-"""Two models that have seen millions of charts guess where a coin goes next.  python -m big.forecast  (about 20 minutes with a graphics card)
+"""Two models that have seen millions of charts guess where a coin goes next.  python -m big.forecast  (about 12 minutes with a graphics card)
 
 Chronos-3 (https://github.com/amazon-science/chronos-forecasting, Apache 2.0, 311 MB) learned from all kinds of number series, Kronos (big/kronos.py, MIT,
 115 MB) from the candles of 45 stock exchanges. Neither gets trained on my coins. They only see the chart up to a moment, and what they guess for the next

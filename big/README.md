@@ -53,7 +53,7 @@ How much of what happened did the trees know before?
 
 So neither of them helps. All of these differences are small enough to be luck, and the wrong guesses do about as well as the right ones. The chart of a new coin doesn't look like anything they know, or there's simply nothing in it that my trees don't see already. They were the small versions, and I didn't try what happens if they learn from my coins first.
 
-`python -m big.forecast` repeats it (about 20 minutes on my card).
+`python -m big.forecast` repeats it (about 12 minutes on my card).
 
 ## How to run it
 
